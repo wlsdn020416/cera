@@ -65,16 +65,17 @@ type Client struct {
 	w   io.Writer
 	wmu sync.Mutex
 
-	mu       sync.Mutex
-	nextID   uint64
-	pending  map[uint64]chan rpcReply
-	framed   bool
-	streams  map[uint32]*Stream
-	events   map[uint32]*Events
-	early    map[uint32][][]byte // 채널 번호를 알기 전에 온 데이터
-	jsonTail map[uint32][]byte
-	closed   bool
-	closeErr error
+	mu          sync.Mutex
+	nextID      uint64
+	pending     map[uint64]chan rpcReply
+	framed      bool
+	streams     map[uint32]*Stream
+	events      map[uint32]*Events
+	early       map[uint32][][]byte // 채널 번호를 알기 전에 온 데이터
+	closedEarly map[uint32]bool     // 채널 등록 전에 온 CLOSE
+	jsonTail    map[uint32][]byte
+	closed      bool
+	closeErr    error
 
 	cmd   *exec.Cmd
 	done  chan struct{}
@@ -124,7 +125,7 @@ func Dial(ctx context.Context, opt Options) (*Client, error) {
 func newClient(r io.Reader, w io.Writer) *Client {
 	c := &Client{
 		w: w, pending: map[uint64]chan rpcReply{}, streams: map[uint32]*Stream{},
-		events: map[uint32]*Events{}, early: map[uint32][][]byte{}, jsonTail: map[uint32][]byte{},
+		events: map[uint32]*Events{}, early: map[uint32][][]byte{}, closedEarly: map[uint32]bool{}, jsonTail: map[uint32][]byte{},
 		done: make(chan struct{}),
 	}
 	go c.readLoop(r)
@@ -295,6 +296,9 @@ func (c *Client) handleFrame(f Frame) {
 	s := c.streams[f.Channel]
 	e := c.events[f.Channel]
 	if f.Kind == KindClose {
+		if s == nil && e == nil {
+			c.closedEarly[f.Channel] = true // 등록할 때 앞의 데이터를 다 넘긴 뒤 닫는다
+		}
 		delete(c.streams, f.Channel)
 		delete(c.events, f.Channel)
 		c.mu.Unlock()
@@ -402,25 +406,39 @@ func (c *Client) handleJSON(ch uint32, line []byte) {
 }
 
 // adopt는 새 채널을 등록하고, 먼저 와 있던 데이터를 넘긴다.
+// adoptStream과 adoptEvents는 응답보다 먼저 온 데이터를 넘긴 뒤 채널을 등록한다.
+// 등록은 "먼저 온 데이터가 더 없을 때" 잠금 안에서 한다. 그 전까지 새로 오는 데이터는
+// 읽기 루프가 계속 early에 쌓으므로, 넘기는 도중에 온 데이터가 앞질러 처리되지 않는다.
+// 등록 전에 CLOSE가 왔으면 데이터를 다 넘긴 뒤 닫는다(소비자가 무한히 기다리지 않게).
 func (c *Client) adoptStream(s *Stream) {
-	c.mu.Lock()
-	c.streams[s.Channel] = s
-	early := c.early[s.Channel]
-	delete(c.early, s.Channel)
-	c.mu.Unlock()
-	for _, p := range early {
-		s.q.push(p)
-	}
+	c.adopt(s.Channel, func(p []byte) { s.q.push(p) }, func() { c.streams[s.Channel] = s }, func() { s.q.close(io.EOF) })
 }
 
 func (c *Client) adoptEvents(e *Events) {
-	c.mu.Lock()
-	c.events[e.Channel] = e
-	early := c.early[e.Channel]
-	delete(c.early, e.Channel)
-	c.mu.Unlock()
-	for _, p := range early {
-		c.handleJSONChunk(e.Channel, p)
+	c.adopt(e.Channel, func(p []byte) { c.handleJSONChunk(e.Channel, p) }, func() { c.events[e.Channel] = e }, func() { e.q.close(io.EOF) })
+}
+
+func (c *Client) adopt(ch uint32, deliver func([]byte), register, closeQ func()) {
+	for {
+		c.mu.Lock()
+		early := c.early[ch]
+		delete(c.early, ch)
+		if len(early) == 0 {
+			closed := c.closedEarly[ch]
+			delete(c.closedEarly, ch)
+			if !closed {
+				register()
+			}
+			c.mu.Unlock()
+			if closed {
+				closeQ()
+			}
+			return
+		}
+		c.mu.Unlock()
+		for _, p := range early {
+			deliver(p)
+		}
 	}
 }
 
