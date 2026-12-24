@@ -354,7 +354,22 @@ func (e *Engine) agentArgv(t store.TaskRow) ([]string, string, error) {
 func claudeAllowed(check, ceraExe string) []string {
 	var cmds []string
 	if c := strings.TrimSpace(check); c != "" && !strings.ContainsAny(c, "\r\n") {
-		cmds = append(cmds, c, c+" *")
+		// Claude는 묶인 명령(a && b)을 부분마다 따로 검사하므로 각 부분도 허용한다.
+		parts := []string{c}
+		for _, sep := range []string{"&&", "||", ";", "|"} {
+			var next []string
+			for _, p := range parts {
+				next = append(next, strings.Split(p, sep)...)
+			}
+			parts = next
+		}
+		seen := map[string]bool{}
+		for _, p := range append([]string{c}, parts...) {
+			if p = strings.TrimSpace(p); p != "" && !seen[p] {
+				seen[p] = true
+				cmds = append(cmds, p, p+" *")
+			}
+		}
 	}
 	cmds = append(cmds, "git add *", "git commit *")
 	if ceraExe != "" {

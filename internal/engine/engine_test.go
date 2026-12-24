@@ -485,3 +485,12 @@ func TestSizeEscalationAndModelArgs(t *testing.T) {
 		t.Fatalf("codex label = %q", l)
 	}
 }
+
+func TestClaudeAllowedSplitsChainedCheck(t *testing.T) {
+	rules := strings.Join(claudeAllowed("node test.js && node stats.test.js", "cera"), "\n")
+	for _, want := range []string{"Bash(node test.js)", "PowerShell(node stats.test.js)", "Bash(node test.js && node stats.test.js)"} {
+		if !strings.Contains(rules, want) {
+			t.Fatalf("missing %s in\n%s", want, rules)
+		}
+	}
+}
