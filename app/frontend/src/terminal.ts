@@ -1,9 +1,8 @@
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { Watch, Unwatch } from '../wailsjs/go/main/App'
-import type { daemon } from '../wailsjs/go/models'
-import { EventsOn } from '../wailsjs/runtime/runtime'
-import { errorText, type HcTerminal } from './bridge'
+import { onEvent, errorText, type HcTerminal } from './bridge'
+import { byId } from './ui'
 
 interface Size {
   cols: number
@@ -28,6 +27,25 @@ export function terminalView() {
   const retry = document.querySelector<HTMLButtonElement>('#retry')!
   let current: Session | undefined
   let transition = Promise.resolve()
+  const expandButton = byId('expand')
+  let automatic = false
+
+  function expand(open = true) {
+    automatic = false
+    expandButton.setAttribute('aria-expanded', String(open))
+    byId('chevron').textContent = open ? '⌄' : '⌃'
+    byId('screen').classList.toggle('expanded', open)
+  }
+  expandButton.onclick = () => expand(expandButton.getAttribute('aria-expanded') !== 'true')
+
+  // 관찰 중인 PTY 크기는 고정하고 짧은 미리보기 창만 커서 위치로 옮긴다.
+  function follow() {
+    const term = current?.term
+    if (!term || term.buffer.active.viewportY !== term.buffer.active.baseY) return
+    const bottom = host.clientHeight * (term.buffer.active.cursorY + 1) / term.rows
+    viewport.scrollTop = bottom - viewport.clientHeight
+  }
+  new ResizeObserver(follow).observe(viewport)
 
   function showStatus(message: string, canRetry: boolean) {
     status.hidden = !message
@@ -49,14 +67,17 @@ export function terminalView() {
     session.state = 'watching'
     const info = await Watch(session.address)
     if (current !== session) return
+    const style = getComputedStyle(host)
     const term = new Terminal({
       disableStdin: true, cursorBlink: false, cursorInactiveStyle: 'none',
       cursorStyle: 'bar', scrollback: 2000, minimumContrastRatio: 4.5,
-      fontFamily: 'Consolas, "Malgun Gothic", monospace', fontSize: 14,
-      theme: { background: '#110f0c', foreground: '#f5ebd6', cursor: 'transparent' },
+      fontFamily: style.getPropertyValue('--font-mono').trim(), fontSize: 14,
+      theme: { background: style.getPropertyValue('--base').trim(),
+        foreground: style.getPropertyValue('--text').trim(), cursor: 'transparent' },
     })
     session.term = term
     term.open(host)
+    term.onWriteParsed(follow)
     const latest = session.size
     resize(session, info)
     if (latest) resize(session, latest)
@@ -88,13 +109,13 @@ export function terminalView() {
     })
   }
 
-  EventsOn('term:data', ({ address, data }: { address: string; data: string }) => {
+  onEvent('term:data', ({ address, data }: { address: string; data: string }) => {
     if (!current || current.address !== address || current.state !== 'watching') return
     const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0))
     if (current.term) current.term.write(bytes)
     else current.buffer.push(bytes)
   })
-  EventsOn('term:closed', ({ address, error }: { address: string; error: string }) => {
+  onEvent('term:closed', ({ address, error }: { address: string; error: string }) => {
     if (!current || current.address !== address || current.state !== 'watching') return
     current.state = 'closed'
     showStatus(error ? `터미널 연결 종료 · ${error}` : '터미널 연결이 종료되었습니다.', true)
@@ -102,9 +123,17 @@ export function terminalView() {
   retry.addEventListener('click', () => switchTo(current?.address))
 
   return {
-    select(worker?: daemon.Worker) {
-      watching.textContent = worker?.name || worker?.address || ''
-      if (current?.address !== worker?.address) switchTo(worker?.address)
+    expand,
+    autoExpand(blocked: boolean) {
+      if (blocked && expandButton.getAttribute('aria-expanded') !== 'true') {
+        expand()
+        automatic = true
+      } else if (!blocked && automatic) expand(false)
+    },
+    select(address?: string, label?: string) {
+      watching.textContent = label || address || ''
+      watching.title = address || ''
+      if (current?.address !== address) switchTo(address)
     },
     resize(t: HcTerminal) {
       if (current && current.address === t.address && current.state === 'watching') resize(current, t)

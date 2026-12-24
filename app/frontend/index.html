@@ -6,70 +6,111 @@
   <title>Cera · 벌집 작업실</title>
 </head>
 <body>
-  <header class="topbar">
-    <h1><span data-pixel="bee"></span>Cera</h1>
-    <div class="project">
-      <span data-pixel="folder"></span>
+  <header class="hud">
+    <h1><span data-bee></span>Cera</h1>
+    <label class="project"><span data-pixel="folder"></span>
       <select id="project" aria-label="프로젝트" disabled><option value="">프로젝트 없음</option></select>
-      <span data-pixel="down"></span>
-    </div>
-    <label class="filter"><input id="all" type="checkbox" />다른 터미널도 보기</label>
+    </label>
     <span id="hc" role="status">hc 확인 중</span>
+    <div class="gauges" aria-disabled="true">
+      <div title="작업 토큰"><b>꿀통 · 작업</b> 측정 준비 중</div>
+      <div title="조율 토큰"><b>밀랍통 · 조율</b> 측정 준비 중</div>
+    </div>
+    <button id="plan" class="cyan" disabled><span data-pixel="spark"></span>정찰벌 출동</button>
   </header>
   <div id="connection" role="status">데몬에 연결하는 중…</div>
   <main>
-    <aside class="panel" aria-labelledby="workers-title">
-      <header>
-        <span data-pixel="hive"></span>
-        <h2 id="workers-title">작업자</h2>
-        <span id="count">0</span>
+    <aside class="hive panel">
+      <header><span data-pixel="hive"></span><h2>벌집</h2><span id="run-state"></span>
+        <button id="start" disabled>▶ 실행</button>
+        <button id="stop" title="새 작업 배정만 멈춥니다" disabled>Ⅱ 멈춤</button>
       </header>
-      <div id="workers"></div>
-      <p id="empty-list" hidden>표시할 작업자가 없습니다.</p>
-      <template id="card">
-        <button class="worker" type="button">
-          <span class="avatar"></span>
-          <strong class="name"></strong>
-          <span class="status"></span>
-          <span class="meta"><span class="address"></span><span class="agent"></span></span>
-          <span class="where"><span data-pixel="pin"></span><span></span></span>
-        </button>
-      </template>
-    </aside>
-    <section class="panel monitor" aria-labelledby="term-title">
-      <header>
-        <span data-pixel="terminal"></span>
-        <h2 id="term-title">터미널</h2>
-        <strong id="watching"></strong>
-        <span id="size"></span>
-        <span class="readonly"><span data-pixel="lock"></span>보기 전용</span>
-      </header>
-      <div id="placeholder">
-        <span data-pixel="scene"></span>
-        <strong>작업자를 선택해 주세요</strong>
-        <span>선택한 작업자의 터미널이 여기에 표시됩니다.</span>
+      <select id="runs" aria-label="최근 실행" disabled><option>최근 실행 없음</option></select>
+      <div id="run-note" role="status"></div>
+      <div id="landscape">
+        <div id="comb" aria-hidden="true"></div>
+        <div class="flight" hidden><span data-bee="scout"></span></div>
+        <div id="meadow" aria-hidden="true"></div>
       </div>
+      <header class="list-head"><h2>작업 목록</h2><span id="count"></span><small>선택 <kbd>1–9</kbd></small></header>
+      <div id="tasks"></div>
+      <p id="no-tasks" class="hint">실행을 선택하면 작업이 표시됩니다.</p>
+    </aside>
+    <section class="editor panel">
+      <header role="tablist" aria-label="작업 내용">
+        <button role="tab" data-tab="diff" aria-selected="true">Diff</button>
+        <button role="tab" data-tab="report">보고</button>
+        <button role="tab" data-tab="spec">지시</button>
+        <button role="tab" data-tab="history">기록</button>
+        <span id="context"></span>
+      </header>
+      <div id="welcome">
+        <span data-pixel="scene"></span>
+        <h2>벌집 작업실</h2>
+        <p>작업을 선택하거나 정찰벌과 새 계획을 세워 보세요.</p>
+        <div><kbd>Tab</kbd> 다음 확인 작업 <kbd>I</kbd> 프롬프트</div>
+      </div>
+      <div id="content" role="tabpanel" tabindex="0" hidden></div>
+    </section>
+    <aside class="info panel">
+      <header><span data-pixel="card"></span><h2>작업 정보</h2><span id="badge" class="badge"></span></header>
+      <div id="details">
+        <p class="hint">선택한 작업의 정보와 리뷰 결과가 여기에 표시됩니다.</p>
+      </div>
+      <div id="decision" hidden>
+        <p id="decision-error" role="alert"></p>
+        <div id="actions">
+          <button id="approve">승인 ✓ <kbd>A</kbd></button>
+          <button id="reject">반려 <kbd>R</kbd></button>
+        </div>
+        <div id="rejection" hidden>
+          <input id="comment" aria-label="반려 의견" placeholder="반려 의견 입력 후 Enter" />
+          <button id="cancel" title="반려 취소 (Esc)">취소</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+  <section class="monitor">
+    <header>
+      <button id="expand" aria-controls="screen" aria-expanded="false"><span data-pixel="terminal"></span>터미널 <span id="chevron">⌃</span></button>
+      <span class="readonly"><span data-pixel="lock"></span>보기 전용</span>
+      <strong id="watching"></strong><span id="size"></span>
+      <label class="filter"><input id="all" type="checkbox" />다른 터미널도 보기</label>
+    </header>
+    <div id="screen">
+      <div id="placeholder">연결된 작업자 터미널이 없습니다.</div>
       <div id="viewport" hidden><div id="terminal"></div></div>
       <div id="stream-status" role="status" hidden>
-        <span></span>
-        <button id="retry" type="button">다시 보기</button>
+        <span></span><button id="retry">다시 보기</button>
       </div>
-    </section>
-    <section class="panel composer" aria-labelledby="prompt-title">
-      <header>
-        <span data-pixel="pencil"></span>
-        <h2 id="prompt-title"><label for="prompt">프롬프트</label></h2>
-        <span id="recipient"></span>
-      </header>
-      <div id="feedback" role="status"></div>
-      <textarea id="prompt" rows="3" placeholder="작업자에게 보낼 내용을 입력하세요." spellcheck="false" disabled></textarea>
-      <footer>
-        <span class="shortcut"><kbd>Enter</kbd> 전송</span>
-        <span class="shortcut"><kbd>Shift</kbd> + <kbd>Enter</kbd> 줄바꿈</span>
-        <button id="send" type="button" disabled>보내기 <span data-pixel="arrow"></span></button>
-      </footer>
-    </section>
-  </main>
+    </div>
+  </section>
+  <footer>
+    <div id="blocked" hidden>
+      <strong>⚠ 작업자가 답을 기다림(승인/질문/인증)</strong>
+      <button id="yes">예 <kbd>Y</kbd></button><button id="no">아니오 <kbd>N</kbd></button>
+      <button id="show-terminal">터미널 보기</button>
+    </div>
+    <div id="feedback" role="status"></div>
+    <div class="composer">
+      <select id="recipient" aria-label="받는 작업자" disabled><option>작업자 선택</option></select>
+      <textarea id="prompt" rows="1" aria-label="프롬프트" placeholder="작업자에게 보낼 내용을 입력하세요" spellcheck="false" disabled></textarea>
+      <small><kbd>Enter</kbd> 전송　<kbd>Shift + Enter</kbd> 줄바꿈</small>
+      <button id="send" disabled>보내기 <span data-pixel="arrow"></span></button>
+    </div>
+  </footer>
+  <dialog id="planner" aria-labelledby="plan-title">
+    <header><span data-bee="scout"></span><h2 id="plan-title">정찰벌 출동</h2></header>
+    <div id="plan-body">
+      <label for="goal">새 목표</label>
+      <textarea id="goal" autofocus rows="4" placeholder="어떤 작업을 맡길까요?"></textarea>
+      <div class="flight" hidden><span data-bee="scout"></span></div>
+      <p id="progress" role="status"></p>
+      <div id="proposal"></div>
+      <p id="plan-error" role="alert"></p>
+    </div>
+    <footer><button id="close">닫기</button><button class="cyan" id="submit-plan">계획 세우기</button></footer>
+  </dialog>
   <script type="module" src="./src/main.ts"></script>
 </body>
 </html>
