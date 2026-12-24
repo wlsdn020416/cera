@@ -9,6 +9,7 @@ import { settingsDialog } from './settings'
 import { sessionDialog } from './session'
 import { folderOpener, projectRemover } from './folder'
 import { promptBox, type Recipient } from './prompt'
+import { saveChoice, savedChoice, type Choice } from './remember'
 import { shortcuts } from './shortcuts'
 import { taskPanel } from './taskpanel'
 import { terminalView } from './terminal'
@@ -74,7 +75,8 @@ export function workspace() {
   let busy = false
   let generation = 0
   let failure = ''
-  let pendingFocus: string | undefined // 새로 띄운 터미널: 목록에 나타나면 고른다
+  let pendingFocus: string | undefined // 새로 띄웠거나 다시 나타날 터미널: 목록에 나타나면 고른다
+  let restored = false // 이 프로젝트의 지난 선택을 되살렸는지
 
   function controls() {
     const state = run?.state || ''
@@ -112,8 +114,13 @@ export function workspace() {
       other = pendingFocus
       task = undefined
       pendingFocus = undefined
+      saveChoice(project, { run: run?.id, address: other })
     }
-    if (other && !targets.some(t => t.address === other)) other = undefined
+    if (other && !targets.some(t => t.address === other)) {
+      // 데몬이나 hc가 재시작하면 목록이 잠시 빈다. 같은 터미널이 돌아오면 다시 고른다.
+      pendingFocus ??= other
+      other = undefined
+    }
     const index = other ? targets.findIndex(t => t.address === other) : tasks.findIndex(t => t.id === task?.id)
     const target: Recipient | undefined = targets[index]
     recipient.replaceChildren(...targets.map((t, i) => new Option(t.label, String(i))))
@@ -133,10 +140,17 @@ export function workspace() {
 
   function render(forceExpand = false) {
     const tasks = run?.tasks ?? []
+    recipients(forceExpand) // 기다리던 터미널이 나타나면 task가 바뀌므로 먼저 한다
     canvas.render(tasks, tasks.findIndex(t => t.id === task?.id))
-    recipients(forceExpand)
     void panel.select(project, task)
     controls()
+  }
+
+  // 사람이 고른 것만 기억한다.
+  function remember() {
+    restored = true
+    pendingFocus = undefined
+    if (project) saveChoice(project, { run: run?.id, task: task?.id, address: other })
   }
 
   function choose(index: number) {
@@ -144,13 +158,14 @@ export function workspace() {
     if (!next) return false
     other = undefined
     task = next
+    remember()
     render(true)
     return true
   }
 
-  function show(next?: daemon.RunView, reset = false) {
+  function show(next?: daemon.RunView, reset = false, choice?: Choice) {
     if (reset || next?.id !== run?.id) {
-      task = undefined
+      task = next?.tasks.find(t => t.id === choice?.task)
       other = undefined
     }
     run = next
@@ -171,7 +186,12 @@ export function workspace() {
       if (request !== generation) return
       runs = latest ?? []
       failure = ''
-      show(runs.find(r => r.id === run?.id) ?? runs[0])
+      if (!restored) {
+        restored = true
+        const saved = savedChoice(project)
+        pendingFocus ??= saved.address
+        show(runs.find(r => r.id === saved.run) ?? runs[0], true, saved)
+      } else show(runs.find(r => r.id === run?.id) ?? runs[0])
     } catch (e) {
       if (request !== generation) return
       failure = '실행 조회 실패 · ' + errorText(e)
@@ -185,6 +205,7 @@ export function workspace() {
     failure = ''
     runs = [result, ...runs.filter(r => r.id !== result.id)].sort((a, b) => b.id - a.id)
     show(result, true)
+    remember()
     void refresh()
   }
 
@@ -212,7 +233,11 @@ export function workspace() {
 
   start.onclick = () => void execute(StartRun)
   stop.onclick = () => void execute(StopRun)
-  dropdown.onchange = () => show(runs.find(r => r.id === Number(dropdown.value)), true)
+  dropdown.onchange = () => {
+    pendingFocus = undefined
+    show(runs.find(r => r.id === Number(dropdown.value)), true)
+    remember()
+  }
   byId('show-terminal').onclick = () => terminal.expand()
   recipient.onchange = () => {
     const index = Number(recipient.value)
@@ -224,12 +249,14 @@ export function workspace() {
         other = undefined
         run = owner
         task = owner.tasks.find(t => t.id === target.task)
+        remember()
         show(owner)
         return
       }
     }
     other = target.address
     task = undefined
+    remember()
     render(true)
   }
 
@@ -250,6 +277,8 @@ export function workspace() {
       workers.replace(next)
       if (path !== project) {
         project = path
+        restored = false
+        pendingFocus = undefined
         generation++
         runs = []
         failure = ''

@@ -1,0 +1,33 @@
+// 앱을 다시 켜도 고른 것이 유지되도록 화면 선택을 localStorage에 남긴다(WebView 사용자 폴더에 저장된다).
+// 저장소를 못 쓰거나 내용이 깨졌으면 기억이 없는 것으로 본다.
+
+export interface Choice {
+  run?: number
+  task?: number
+  address?: string // 작업 목록에 없는 터미널을 골랐을 때
+}
+
+const key = (name: string) => 'cera:' + name
+
+function load(name: string): unknown {
+  try { return JSON.parse(localStorage.getItem(key(name)) ?? 'null') } catch { return null }
+}
+
+function save(name: string, value: unknown) {
+  try { localStorage.setItem(key(name), JSON.stringify(value)) } catch { /* 기억하지 못해도 동작은 같다 */ }
+}
+
+export const savedProject = () => {
+  const value = load('project')
+  return typeof value === 'string' ? value : ''
+}
+export const saveProject = (path: string) => save('project', path)
+
+export const savedAll = () => load('all') === true
+export const saveAll = (all: boolean) => save('all', all)
+
+export function savedChoice(project: string): Choice {
+  const value = load('choice:' + project)
+  return value && typeof value === 'object' ? value as Choice : {}
+}
+export const saveChoice = (project: string, choice: Choice) => save('choice:' + project, choice)

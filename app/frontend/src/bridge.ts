@@ -1,6 +1,7 @@
 import { Connect, State } from '../wailsjs/go/main/App'
 import { costChanged } from './cost'
 import type { daemon } from '../wailsjs/go/models'
+import { saveAll, savedAll, savedProject, saveProject } from './remember'
 import { EventsOn } from '../wailsjs/runtime/runtime'
 
 export interface HcTerminal {
@@ -85,7 +86,8 @@ export function startBridge(view: View) {
     try {
       const info = await Connect()
       if (request !== generation) return
-      const previous = project.value
+      // 앱을 막 켰으면 지난번에 고른 프로젝트로 돌아간다.
+      const previous = project.value || savedProject()
       // 폴더 이름이 겹치면 상위 폴더 이름을 붙인다(예: bench/cera, Desktop/cera).
       const parts = (path: string) => path.split(/[\\/]/).filter(Boolean)
       const names = info.projects.map(path => parts(path).pop() || path)
@@ -171,13 +173,18 @@ export function startBridge(view: View) {
     notice.textContent = '브라우저 미리보기 · 프로젝트와 터미널을 연결하려면 Cera 데스크톱 앱에서 열어 주세요.'
     return
   }
+  all.checked = savedAll()
   project.addEventListener('change', () => {
+    if (project.value) saveProject(project.value)
     window.clearTimeout(debounce)
     view.ready(false)
     view.replace([], project.value)
     void refresh()
   })
-  all.addEventListener('change', refresh)
+  all.addEventListener('change', () => {
+    saveAll(all.checked)
+    void refresh()
+  })
   // 폴더 열기로 등록한 프로젝트를 목록에 넣고 고른다.
   window.addEventListener('cera:open-project', async event => {
     const path = (event as CustomEvent<string>).detail
