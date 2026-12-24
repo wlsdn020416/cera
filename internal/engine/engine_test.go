@@ -421,6 +421,12 @@ func TestClaudeArgvKeepsFirstMessageLast(t *testing.T) {
 	if argv[n-3] != "--session-id" || argv[n-2] != sid {
 		t.Fatalf("an option without variadic values must come right before the first message: %q", argv)
 	}
+	joined := strings.Join(argv, "\n")
+	for _, want := range []string{"Bash(git commit *)", "PowerShell(git add *)", `Bash("cera" report *)`, `PowerShell(& "cera" report *)`} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing allow rule %s in %q", want, argv)
+		}
+	}
 	for i, a := range argv {
 		if a == "--add-dir" && (i+2 >= n || argv[i+2] == argv[n-1]) {
 			t.Fatalf("--add-dir is directly followed by the first message: %q", argv)
