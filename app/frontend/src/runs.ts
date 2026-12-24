@@ -1,4 +1,5 @@
 import { Runs, StartRun, StopRun } from '../wailsjs/go/main/App'
+import { useCost } from './cost'
 import type { daemon, store } from '../wailsjs/go/models'
 import { errorText, sameProject } from './bridge'
 import { hive } from './hive'
@@ -113,6 +114,7 @@ export function workspace() {
     if (!run) dropdown.add(new Option('최근 실행 없음', ''))
     dropdown.value = run ? String(run.id) : ''
     dropdown.title = run?.goal || ''
+    useCost(project, run?.id ?? 0)
     render()
   }
 

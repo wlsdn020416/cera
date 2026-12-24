@@ -1,4 +1,5 @@
 import { Connect, State } from '../wailsjs/go/main/App'
+import { costChanged } from './cost'
 import type { daemon } from '../wailsjs/go/models'
 import { EventsOn } from '../wailsjs/runtime/runtime'
 
@@ -20,6 +21,7 @@ type LiveEvent = { seq: number } & (
   | { type: 'terminal_removed'; address: string }
   | { type: 'hc'; hc: daemon.HCStatus }
   | { type: 'tasks'; project: string }
+  | { type: 'cost'; project: string }
   | { type: 'missed' }
 )
 
@@ -142,7 +144,11 @@ export function startBridge(view: View) {
         if (event.project && sameProject(event.project, project.value)) {
           window.clearTimeout(debounce)
           debounce = window.setTimeout(view.tasks, 300)
+          costChanged()
         }
+        break
+      case 'cost':
+        if (event.project && sameProject(event.project, project.value)) costChanged()
         break
       case 'terminal':
         if (!view.update(event.terminal, project.value, all.checked)) void refresh()

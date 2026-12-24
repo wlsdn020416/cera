@@ -14,9 +14,6 @@
   --claude: #E07A5F;
   --codex: #3FA796;
   --opencode: #9B7EDE;
-  --font-ui: Pretendard, "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", Consolas, "SFMono-Regular", "Malgun Gothic", monospace;
-  --font-pixel: Galmuri9, Consolas, "Malgun Gothic", monospace;
   font: 14px/1.55 var(--font-ui);
   background: var(--base);
   color: var(--text);
