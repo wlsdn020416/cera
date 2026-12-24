@@ -39,15 +39,15 @@ type Daemon struct {
 	hcc      *hc.Client
 	hcErr    string
 	terms    map[string]hc.Terminal
-	projects map[string]*store.Store // 절대 경로 → 저장소
-	subs     map[*api.Conn]chan liveEvent
+	projects map[string]*store.Store // 등록 경로 → 저장소 (복원 실패 시 nil)
+	subs     map[*api.Conn]*subscription
 	sent     *recent // worker.send 멱등성 키(최근 것만)
 	liveSeq  uint64
 }
 
 type liveEvent struct {
-	Seq      uint64       `json:"seq"`
-	Type     string       `json:"type"` // terminal, terminal_removed, hc
+	Seq      uint64       `json:"seq,omitempty"`
+	Type     string       `json:"type"` // terminal, terminal_removed, hc, missed
 	Terminal *hc.Terminal `json:"terminal,omitempty"`
 	Address  string       `json:"address,omitempty"`
 	HC       *HCStatus    `json:"hc,omitempty"`
@@ -70,7 +70,7 @@ func New(cfg Config) *Daemon {
 	if cfg.Logger == nil {
 		cfg.Logger = log.New(os.Stderr, "cera daemon: ", log.LstdFlags)
 	}
-	return &Daemon{cfg: cfg, log: cfg.Logger, terms: map[string]hc.Terminal{}, projects: map[string]*store.Store{}, subs: map[*api.Conn]chan liveEvent{}, sent: newRecent(512)}
+	return &Daemon{cfg: cfg, log: cfg.Logger, terms: map[string]hc.Terminal{}, projects: map[string]*store.Store{}, subs: map[*api.Conn]*subscription{}, sent: newRecent(512)}
 }
 
 // DefaultHome은 데몬 설정 폴더다. CERA_HOME으로 바꿀 수 있다.
@@ -93,29 +93,37 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if c, err := api.Dial(ctx, d.cfg.Socket); err == nil {
 		c.Close()
 		return ErrRunning
+	} else if !errors.Is(err, api.ErrNotRunning) {
+		return err
 	}
 	l, err := api.Listen(d.cfg.Socket)
 	if err != nil {
 		return fmt.Errorf("listen %s: %w", d.cfg.Socket, err)
 	}
+	defer l.Close()
 	ctx, d.stop = context.WithCancel(ctx)
+	defer d.stop()
 	d.started = time.Now()
 	if err := os.MkdirAll(d.cfg.Home, 0o755); err != nil {
 		return err
 	}
-	d.loadProjects()
+	if err := d.loadProjects(); err != nil {
+		return fmt.Errorf("load projects: %w", err)
+	}
 	d.log.Printf("listening on %s (pid %d)", d.cfg.Socket, os.Getpid())
 
-	go d.watchHC(ctx)
+	var watcher sync.WaitGroup
+	watcher.Go(func() { d.watchHC(ctx) })
 	srv := api.NewServer()
 	d.routes(srv)
 	err = srv.Serve(ctx, l)
+	d.stop()
+	watcher.Wait()
 	d.mu.Lock()
 	for _, s := range d.projects {
-		s.Close()
-	}
-	if d.hcc != nil {
-		d.hcc.Close()
+		if s != nil {
+			s.Close()
+		}
 	}
 	d.mu.Unlock()
 	d.log.Printf("stopped")
@@ -151,25 +159,64 @@ func (d *Daemon) followHC(ctx context.Context) error {
 		return err
 	}
 	defer c.Close()
-	ev, snap, err := c.Subscribe(ctx, map[string]any{})
+	ev, snap, err := subscribeHC(ctx, c.Subscribe, 15*time.Second)
 	if err != nil {
 		return err
 	}
 	d.setHC(c, nil)
 	d.resetTerms(snap.Terminals)
 	d.log.Printf("hc %s connected, %d terminals", c.Hello().Version, len(snap.Terminals))
+	return d.readHC(ctx, c, ev.Next, 45*time.Second)
+}
+
+func subscribeHC(ctx context.Context, subscribe func(context.Context, map[string]any) (*hc.Events, hc.Snapshot, error), timeout time.Duration) (*hc.Events, hc.Snapshot, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return subscribe(ctx, map[string]any{})
+}
+
+func (d *Daemon) readHC(ctx context.Context, c *hc.Client, next func(context.Context) (hc.Notice, error), timeout time.Duration) error {
 	for {
-		n, err := ev.Next(ctx)
+		wait, cancel := context.WithTimeout(ctx, timeout)
+		err := d.untilHeartbeat(wait, c, next)
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("hc heartbeat: %w", err)
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// 일반 이벤트가 계속 와도 heartbeat 제한 시간은 갱신하지 않는다.
+func (d *Daemon) untilHeartbeat(ctx context.Context, c *hc.Client, next func(context.Context) (hc.Notice, error)) error {
+	// hc의 동기 쓰기 중에도 시간 만료 시 연결을 정리한다.
+	if c != nil {
+		stop := context.AfterFunc(ctx, func() { c.Close() })
+		defer stop()
+	}
+	for ctx.Err() == nil {
+		n, err := next(ctx)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil {
 			return err
 		}
 		switch {
 		case n.Missed != nil:
 			d.resetTerms(n.Missed.Terminals)
-		case n.Event != nil && n.Event.Terminal != "":
+		case n.Event == nil:
+			return nil // seq가 0인 heartbeat도 유효하다.
+		case n.Event.Terminal != "":
 			d.refreshTerm(ctx, c, n.Event)
 		}
 	}
+	return ctx.Err()
 }
 
 func (d *Daemon) setHC(c *hc.Client, err error) {
@@ -180,8 +227,8 @@ func (d *Daemon) setHC(c *hc.Client, err error) {
 		d.hcErr = err.Error()
 	}
 	st := d.hcStatusLocked()
+	d.broadcastLocked(liveEvent{Type: "hc", HC: &st}, "")
 	d.mu.Unlock()
-	d.broadcast(liveEvent{Type: "hc", HC: &st})
 }
 
 func (d *Daemon) hcStatusLocked() HCStatus {
@@ -193,24 +240,34 @@ func (d *Daemon) hcStatusLocked() HCStatus {
 
 func (d *Daemon) resetTerms(list []hc.Terminal) {
 	d.mu.Lock()
-	d.terms = map[string]hc.Terminal{}
+	defer d.mu.Unlock()
+	old := d.terms
+	d.terms = make(map[string]hc.Terminal, len(list))
 	for _, t := range list {
 		d.terms[t.Address] = t
 	}
-	d.mu.Unlock()
-	for _, t := range list {
-		t := t
-		d.broadcast(liveEvent{Type: "terminal", Terminal: &t})
+	for addr, t := range old {
+		if _, ok := d.terms[addr]; !ok {
+			d.broadcastLocked(liveEvent{Type: "terminal_removed", Address: addr}, t.Labels["cera.project"])
+		}
 	}
+	for _, t := range list {
+		d.broadcastLocked(liveEvent{Type: "terminal", Terminal: &t}, t.Labels["cera.project"])
+	}
+}
+
+func (d *Daemon) removeTerm(addr string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	old := d.terms[addr]
+	delete(d.terms, addr)
+	d.broadcastLocked(liveEvent{Type: "terminal_removed", Address: addr}, old.Labels["cera.project"])
 }
 
 // refreshTerm은 이벤트를 받은 터미널의 최신 정보를 다시 읽는다. 이벤트별 data 형식에 기대지 않는다.
 func (d *Daemon) refreshTerm(ctx context.Context, c *hc.Client, e *hc.Event) {
 	if e.Type == "removed" {
-		d.mu.Lock()
-		delete(d.terms, e.Terminal)
-		d.mu.Unlock()
-		d.broadcast(liveEvent{Type: "terminal_removed", Address: e.Terminal})
+		d.removeTerm(e.Terminal)
 		return
 	}
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -218,60 +275,106 @@ func (d *Daemon) refreshTerm(ctx context.Context, c *hc.Client, e *hc.Event) {
 	cancel()
 	if err != nil {
 		if hc.IsKind(err, "not_found") {
-			d.mu.Lock()
-			delete(d.terms, e.Terminal)
-			d.mu.Unlock()
-			d.broadcast(liveEvent{Type: "terminal_removed", Address: e.Terminal})
+			d.removeTerm(e.Terminal)
 		}
 		return
 	}
 	d.mu.Lock()
 	d.terms[t.Address] = t
+	d.broadcastLocked(liveEvent{Type: "terminal", Terminal: &t}, t.Labels["cera.project"])
 	d.mu.Unlock()
-	d.broadcast(liveEvent{Type: "terminal", Terminal: &t})
 }
 
-func (d *Daemon) broadcast(e liveEvent) {
-	d.mu.Lock()
+type subscription struct {
+	project string
+	events  chan liveEvent
+	missed  bool
+}
+
+func (d *Daemon) broadcastLocked(e liveEvent, project string) {
 	d.liveSeq++
 	e.Seq = d.liveSeq
-	for _, ch := range d.subs {
-		select {
-		case ch <- e:
-		default: // 느린 구독자는 건너뛴다. 클라이언트는 seq 틈을 보고 state.get으로 맞춘다
+	for _, sub := range d.subs {
+		if sub.missed || (sub.project != "" && (project == "" || !sameProject(sub.project, project))) {
+			continue
 		}
+		// 마지막 한 칸을 missed에 예약하고 소비할 때까지 유실을 하나로 합친다.
+		if len(sub.events) == cap(sub.events)-1 {
+			sub.missed = true
+			sub.events <- liveEvent{Type: "missed"}
+			continue
+		}
+		sub.events <- e
 	}
-	d.mu.Unlock()
 }
 
 // ---- 프로젝트 ----
 
 func (d *Daemon) projectsFile() string { return filepath.Join(d.cfg.Home, "projects.json") }
 
-func (d *Daemon) loadProjects() {
+func (d *Daemon) loadProjects() error {
 	b, err := os.ReadFile(d.projectsFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return
+		return err
 	}
 	var paths []string
-	if json.Unmarshal(b, &paths) != nil {
-		return
+	if err := json.Unmarshal(b, &paths); err != nil {
+		return err
 	}
 	for _, p := range paths {
-		if _, err := d.openProject(p, false); err != nil {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			abs = p
+		}
+		// 등록 자체는 열기 성공 여부와 무관하다. 복원 중에는 저장하지 않는다.
+		abs = d.projectPath(abs)
+		if _, ok := d.projects[abs]; ok {
+			continue
+		}
+		d.projects[abs] = nil
+		if _, err := d.openProject(abs, false); err != nil {
 			d.log.Printf("project %s: %v", p, err)
 		}
 	}
+	return nil
 }
 
-func (d *Daemon) saveProjectsLocked() {
+func (d *Daemon) saveProjectsLocked() error {
 	paths := make([]string, 0, len(d.projects))
 	for p := range d.projects {
 		paths = append(paths, p)
 	}
 	sort.Strings(paths)
-	b, _ := json.MarshalIndent(paths, "", "  ")
-	_ = os.WriteFile(d.projectsFile(), b, 0o644)
+	b, err := json.MarshalIndent(paths, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(d.cfg.Home, "projects-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(b)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), d.projectsFile())
+}
+
+// projectPath는 이미 등록한 경로의 표기를 유지한다. 호출 시 d.mu를 잡거나 단독으로 복원 중이어야 한다.
+func (d *Daemon) projectPath(abs string) string {
+	if _, ok := d.projects[abs]; ok {
+		return abs
+	}
+	for p := range d.projects {
+		if sameProject(p, abs) {
+			return p
+		}
+	}
+	return abs
 }
 
 // openProject는 프로젝트를 등록하고 저장소를 연다. 이미 열려 있으면 그대로 쓴다(멱등).
@@ -288,7 +391,12 @@ func (d *Daemon) openProject(path string, init bool) (string, error) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if _, ok := d.projects[abs]; ok {
+	abs = d.projectPath(abs)
+	cached, registered := d.projects[abs]
+	if cached != nil {
+		if init {
+			return abs, ensureGitignore(abs)
+		}
 		return abs, nil
 	}
 	dir := filepath.Join(abs, ".cera")
@@ -300,20 +408,32 @@ func (d *Daemon) openProject(path string, init bool) (string, error) {
 		return "", err
 	}
 	if init {
-		ensureGitignore(abs)
+		if err := ensureGitignore(abs); err != nil {
+			s.Close()
+			return "", err
+		}
 	}
 	d.projects[abs] = s
-	d.saveProjectsLocked()
+	if !registered {
+		if err := d.saveProjectsLocked(); err != nil {
+			delete(d.projects, abs)
+			s.Close()
+			return "", err
+		}
+	}
 	return abs, nil
 }
 
 // ensureGitignore는 프로젝트의 .gitignore에 .cera/가 없으면 한 줄 더한다.
-func ensureGitignore(root string) {
+func ensureGitignore(root string) error {
 	p := filepath.Join(root, ".gitignore")
-	b, _ := os.ReadFile(p)
+	b, err := os.ReadFile(p)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	for _, line := range strings.Split(string(b), "\n") {
 		if l := strings.TrimSpace(line); l == ".cera/" || l == ".cera" || l == "/.cera/" {
-			return
+			return nil
 		}
 	}
 	prefix := ""
@@ -322,10 +442,10 @@ func ensureGitignore(root string) {
 	}
 	f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
-		return
+		return err
 	}
-	defer f.Close()
-	f.WriteString(prefix + ".cera/\n")
+	_, err = f.WriteString(prefix + ".cera/\n")
+	return errors.Join(err, f.Close())
 }
 
 func (d *Daemon) project(path string) (string, *store.Store, error) {

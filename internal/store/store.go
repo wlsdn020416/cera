@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -74,6 +75,14 @@ CREATE TABLE results_cache (
 CREATE TABLE requests (                      -- 화면·CLI 쓰기 요청의 멱등성 기록
   key TEXT PRIMARY KEY, method TEXT NOT NULL, response TEXT NOT NULL, ms INTEGER NOT NULL);
 `,
+	`
+-- v1에서 NULL로 중복 등록된 보고는 최초 기록을 남긴다.
+DELETE FROM reports WHERE id NOT IN (
+ SELECT MIN(id) FROM reports GROUP BY task_id, attempt, status, COALESCE(commit_sha, '')
+);
+CREATE UNIQUE INDEX reports_identity
+ ON reports(task_id, attempt, status, COALESCE(commit_sha, ''));
+`,
 }
 
 // Open은 dir(.cera 폴더)을 만들고 DB를 열어 최신 스키마로 올린다.
@@ -81,7 +90,8 @@ func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
-	dsn := "file:" + filepath.ToSlash(filepath.Join(dir, "cera.db")) +
+	path := url.URL{Path: filepath.ToSlash(filepath.Join(dir, "cera.db"))}
+	dsn := "file:" + path.EscapedPath() +
 		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

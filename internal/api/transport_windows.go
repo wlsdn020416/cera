@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net"
 	"os"
 	"strings"
@@ -15,25 +17,80 @@ func DefaultPath() string {
 	if p := os.Getenv("CERA_SOCKET"); p != "" {
 		return p
 	}
-	user := strings.NewReplacer(`\`, "-", " ", "-").Replace(os.Getenv("USERNAME"))
-	if user == "" {
-		user = "default"
+	sid, err := currentUserSID()
+	if err != nil {
+		return ""
 	}
-	return `\\.\pipe\cera-` + user
+	return `\\.\pipe\cera-` + sid
 }
 
-// Listen은 현재 사용자만 접근할 수 있는 named pipe를 연다. TCP 포트는 열지 않는다.
+func localPipe(path string) bool {
+	return strings.HasPrefix(strings.ToLower(path), `\\.\pipe\`)
+}
+
+// Listen은 현재 사용자만 접근할 수 있는 로컬 named pipe를 연다.
 func Listen(path string) (net.Listener, error) {
-	sddl := "D:P(A;;GA;;;OW)"
-	if sid, err := currentUserSID(); err == nil {
-		sddl = "D:P(A;;GA;;;" + sid + ")"
+	sid, err := currentUserSID()
+	if err != nil {
+		return nil, err
 	}
+	if !localPipe(path) {
+		return nil, fmt.Errorf("expected local named pipe: %q", path)
+	}
+	sddl := "D:P(A;;GA;;;" + sid + ")"
 	return winio.ListenPipe(path, &winio.PipeConfig{SecurityDescriptor: sddl, MessageMode: false, InputBufferSize: 64 << 10, OutputBufferSize: 64 << 10})
 }
 
 // DialConn은 데몬 pipe에 연결한다.
 func DialConn(ctx context.Context, path string) (net.Conn, error) {
-	return winio.DialPipeContext(ctx, path)
+	sid, err := currentUserSID()
+	if err != nil {
+		return nil, err
+	}
+	if !localPipe(path) {
+		return nil, fmt.Errorf("expected local named pipe: %q", path)
+	}
+	nc, err := winio.DialPipeContext(ctx, path)
+	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+		return nil, fmt.Errorf("%w: %w", ErrNotRunning, err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := checkPipeOwner(nc, sid); err != nil {
+		nc.Close()
+		return nil, fmt.Errorf("verify pipe server %s: %w", path, err)
+	}
+	return nc, nil
+}
+
+func checkPipeOwner(nc net.Conn, want string) error {
+	f, ok := nc.(interface{ Fd() uintptr })
+	if !ok {
+		return errors.New("pipe handle unavailable")
+	}
+	var pid uint32
+	if err := windows.GetNamedPipeServerProcessId(windows.Handle(f.Fd()), &pid); err != nil {
+		return err
+	}
+	proc, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(proc)
+	var token windows.Token
+	if err := windows.OpenProcessToken(proc, windows.TOKEN_QUERY, &token); err != nil {
+		return err
+	}
+	defer token.Close()
+	user, err := token.GetTokenUser()
+	if err != nil {
+		return err
+	}
+	if user.User.Sid.String() != want {
+		return fmt.Errorf("pipe server PID %d belongs to another user: %w", pid, os.ErrPermission)
+	}
+	return nil
 }
 
 func currentUserSID() (string, error) {
