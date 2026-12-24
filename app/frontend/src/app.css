@@ -122,9 +122,24 @@ dialog footer { justify-content: flex-end; }
 dialog footer button { padding: 7px 16px; }
 #plan-body { padding: 18px 20px; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
 #goal { margin-top: 8px; }
+#plan-status { padding: 0 20px; }
 #progress:not(:empty) { margin: 10px 0; color: var(--scout); font-size: 13px; }
-#proposal ol { margin-bottom: 0; padding-left: 22px; }
-#proposal li { padding: 6px 0; }
+#proposal > p { margin-top: 12px; }
+#proposal ol { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+#proposal li { padding: 12px; display: grid; gap: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+#proposal li > strong { color: var(--honey); font-size: 13px; }
+#proposal li > label, #proposal .plan-row label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+#proposal :is(input, textarea) { color: var(--text); font-size: 13px; }
+#proposal textarea { resize: vertical; min-height: 60px; }
+#proposal :is(input, textarea):read-only { color: var(--muted); background: var(--surface); }
+#proposal .plan-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+#proposal .plan-row > label { flex: 1; }
+#proposal .plan-row > select { flex: 1; }
+#proposal .remove:enabled { color: #ff8a7a; }
+#proposal fieldset { margin: 0; min-width: 0; padding: 4px 10px 8px; border: 1px solid var(--line); border-radius: 6px; }
+#proposal legend { padding: 0 4px; font-size: 12px; color: var(--muted); }
+#proposal fieldset label { font-size: 13px; padding: 2px 0; cursor: pointer; }
+#proposal fieldset span { min-width: 0; }
 #proposal small { display: block; }
 #submit-plan:enabled { background: var(--scout); border-color: var(--scout); color: #0e1414; font-weight: 600; }
 @media (max-height: 660px) {
@@ -143,7 +158,9 @@ dialog.wide { width: min(720px, 92vw); }
 #settings-body fieldset { margin: 0; padding: 8px 12px 10px; border: 1px solid var(--line); border-radius: 8px; }
 #settings-body legend { padding: 0 6px; color: var(--honey); font-weight: 600; }
 #settings-body fieldset > p { margin: 0 0 6px; color: var(--muted, #a99f8d); font-size: 12px; }
-#settings-body .opt { display: grid; grid-template-columns: 20px 1fr; column-gap: 6px; padding: 4px 0; cursor: pointer; align-items: start; }
+#settings-body .count { font-size: 13px; }
+#settings-body fieldset > [role=alert]:not(:empty) { margin: 6px 0 0; color: var(--red); }
+#settings-body .opt {display: grid; grid-template-columns: 20px 1fr; column-gap: 6px; padding: 4px 0; cursor: pointer; align-items: start; }
 #settings-body .opt input { margin-top: 3px; }
 #settings-body .opt small { grid-column: 2; color: var(--muted, #a99f8d); font-size: 12px; line-height: 1.4; }
 #settings-dialog footer { gap: 8px; align-items: center; }

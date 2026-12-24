@@ -33,7 +33,9 @@ export function workspace() {
   const terminal = terminalBar()
   const workers = workerList(() => recipients())
   const canvas = hive(choose)
-  const plan = planner(canvas.planning, useRun)
+  const plan = planner(canvas.planning, useRun, updateRun)
+  const editPlan = byId<HTMLButtonElement>('edit-plan')
+  editPlan.onclick = () => { if (run) plan.edit(run) }
   const settings = settingsDialog()
   const goal = goalBox(text => plan.start(text))
   sessionNotices()
@@ -84,6 +86,10 @@ export function workspace() {
     land.disabled = !online || busy
     land.textContent = '⤴ ' + target + '에 합치기'
     stop.disabled = !online || busy || state !== 'running'
+    // 초안은 멈출 것이 없으므로 그 자리에 계획 편집을 둔다.
+    stop.hidden = state === 'draft'
+    editPlan.hidden = state !== 'draft'
+    editPlan.disabled = !online || busy
     dropdown.disabled = !runs.length || busy
     plan.project(online ? project : '')
     goal.project(online ? project : '')
@@ -186,6 +192,7 @@ export function workspace() {
         pendingFocus ??= saved.address
         show(runs.find(r => r.id === saved.run) ?? runs[0], true, saved)
       } else show(runs.find(r => r.id === run?.id) ?? runs[0])
+      plan.sync(project, runs)
     } catch (e) {
       if (request !== generation) return
       failure = '실행 조회 실패 · ' + errorText(e)
@@ -203,6 +210,15 @@ export function workspace() {
     void refresh()
   }
 
+  // 정찰벌 창에서 고친 초안을 반영한다. 고른 실행과 작업은 그대로 둔다.
+  function updateRun(path: string, result: daemon.RunView) {
+    if (project !== path) return
+    generation++ // 저장하기 전에 읽기 시작한 목록이 새 계획을 덮지 않게 한다
+    runs = runs.map(r => r.id === result.id ? result : r)
+    if (run?.id === result.id) show(result)
+    void refresh()
+  }
+
   async function execute(action: typeof StartRun) {
     if (!run || busy || !online) return
     const path = project
@@ -211,6 +227,7 @@ export function workspace() {
     failure = ''
     controls()
     try {
+      if (action === StartRun && !await plan.saved()) throw new Error('계획을 저장하지 못해 실행하지 않았습니다. 계획을 확인하고 다시 실행하세요.')
       const result = await action(path, id)
       if (path !== project) return
       generation++
