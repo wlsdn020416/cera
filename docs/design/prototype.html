@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cera — 벌집 작업실 (Hive Workspace)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fonts: Inter, JetBrains Mono, Galmuri9 (도트 폰트 느낌용 Silkscreen/Press Start 2P 보조) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            bark: '#15120E',
+            comb: '#1E1A14',
+            slatewarm: '#28231C',
+            waxline: '#3A3227',
+            cream: '#F4EDE1',
+            pollen: '#A89C8A',
+            honey: '#F5A623',
+            honeydeep: '#D98212',
+            beeswax: '#E6D3A7',
+            meadow: '#6BCF63',
+            nectar: '#FF5C5C',
+            scout: '#A78BFA',
+          },
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+            pixel: ['Silkscreen', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      background-color: #15120E;
+      color: #F4EDE1;
+      overflow-x: hidden;
+    }
+    /* 도트 캔버스 선명도 유지 */
+    canvas.pixelated {
+      image-rendering: -moz-crisp-edges;
+      image-rendering: -webkit-crisp-edges;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    /* 커스텀 스크롤바 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #15120E;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #3A3227;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #F5A623;
+    }
+    /* 게임 같은 도톰한 버튼 효과 */
+    .btn-game {
+      transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.15s ease;
+    }
+    .btn-game:active {
+      transform: translateY(2px);
+    }
+    /* 토스트 애니메이션 */
+    @keyframes slideUpFade {
+      0% { opacity: 0; transform: translate(-50%, 16px); }
+      100% { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .toast-enter {
+      animation: slideUpFade 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col font-sans text-sm select-none">
+
+  <!-- ================= 1. 상단 헤더 (HUD) ================= -->
+  <header class="h-14 shrink-0 bg-comb border-b border-waxline px-4 flex items-center justify-between gap-3">
+    <!-- 좌측: 로고 + 연결 상태 -->
+    <div class="flex items-center gap-3">
+      <!-- 인라인 SVG 벌집 아이콘 -->
+      <div class="w-8 h-8 rounded-lg bg-honey/15 border border-honey/40 flex items-center justify-center shadow-inner">
+        <svg class="w-5 h-5 text-honey" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M12 2L4 6.6v9.2L12 20.4l8-4.6V6.6L12 2zm0 2.3l6 3.5v6.9l-6 3.5-6-3.5V7.8l6-3.5z"/>
+          <path d="M12 7.2L8.2 9.4v4.4L12 16l3.8-2.2V9.4L12 7.2z" opacity="0.6"/>
+        </svg>
+      </div>
+      <div class="flex items-baseline gap-2">
+        <h1 class="font-bold text-base tracking-tight text-cream">Cera</h1>
+        <span class="hidden sm:inline text-xs text-pollen font-pixel tracking-wider">HIVE STUDIO</span>
+      </div>
+      <span class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-meadow/10 text-meadow border border-meadow/30">
+        <span class="w-1.5 h-1.5 rounded-full bg-meadow animate-pulse"></span>
+        hc: connected (mock)
+      </span>
+    </div>
+
+    <!-- 우측: 밀랍 통(조율 토큰) & 꿀 통(작업 토큰) HUD 게이지 -->
+    <div class="flex items-center gap-3 sm:gap-5">
+      <!-- 밀랍 통 (조율 토큰) -->
+      <div class="flex flex-col gap-1 min-w-[110px] sm:min-w-[140px]">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="flex items-center gap-1 text-beeswax font-medium">
+            <span class="w-2 h-2 rounded-sm bg-beeswax"></span>밀랍 통(조율)
+          </span>
+          <span id="wax-stat" class="font-mono text-beeswax">1,420 tok · 6.8%</span>
+        </div>
+        <div class="h-2 w-full bg-bark rounded-full overflow-hidden border border-waxline">
+          <div id="wax-bar" class="h-full bg-beeswax rounded-full transition-all duration-500" style="width: 6.8%;"></div>
+        </div>
+      </div>
+
+      <!-- 꿀 통 (작업 토큰) -->
+      <div class="flex flex-col gap-1 min-w-[115px] sm:min-w-[155px]">
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="flex items-center gap-1 text-honey font-medium">
+            <span class="w-2 h-2 rounded-sm bg-honey"></span>꿀 통(작업)
+          </span>
+          <span id="honey-stat" class="font-mono text-honey">19,500 tok · 93.2%</span>
+        </div>
+        <div class="h-2 w-full bg-bark rounded-full overflow-hidden border border-waxline">
+          <div id="honey-bar" class="h-full bg-gradient-to-r from-honeydeep to-honey rounded-full transition-all duration-500" style="width: 93.2%;"></div>
+        </div>
+      </div>
+
+      <!-- 정찰벌 수동 호출 (판단 호출 데모) -->
+      <button id="btn-scout" class="btn-game hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-scout/15 hover:bg-scout/25 text-scout border border-scout/40 text-xs font-medium shadow-[0_2px_0_0_rgba(167,139,250,0.35)]">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg>
+        정찰벌 출동
+      </button>
+    </div>
+  </header>
+
+  <!-- ================= 메인 3단 그리드 ================= -->
+  <main class="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[290px_1fr_290px] overflow-hidden">
+
+    <!-- 2. 좌측 패널: 벌집 캔버스 -->
+    <section class="bg-comb border-b lg:border-b-0 lg:border-r border-waxline flex flex-col shrink-0 lg:min-h-0">
+      <div class="px-3.5 py-2.5 border-b border-waxline flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="font-pixel text-xs text-honey tracking-wide">HIVE</span>
+          <span class="text-xs text-pollen">벌집 · 일벌 클릭</span>
+        </div>
+        <button id="btn-sprite-modal" class="px-2 py-1 rounded-md bg-slatewarm hover:bg-waxline text-[11px] text-cream/90 border border-waxline transition-colors">
+          스프라이트 코드 보기
+        </button>
+      </div>
+
+      <!-- HTML5 도트 캔버스 컨테이너 -->
+      <div id="canvas-wrap" class="relative w-full h-[250px] lg:h-[310px] bg-bark overflow-hidden cursor-pointer">
+        <canvas id="hive-canvas" class="pixelated w-full h-full block"></canvas>
+        <!-- 캔버스 좌하단 힌트 -->
+        <div class="pointer-events-none absolute bottom-2 left-2 px-2 py-0.5 rounded bg-comb/85 border border-waxline text-[10px] text-pollen font-mono">
+          16×16 dot · 클릭해서 전환
+        </div>
+      </div>
+
+      <!-- 일벌 빠른 선택 목록 (모바일/데스크톱 보조) -->
+      <div id="worker-list" class="p-2.5 flex flex-row lg:flex-col gap-1.5 overflow-x-auto lg:overflow-y-auto flex-1">
+        <!-- JS로 렌더링됨 -->
+      </div>
+    </section>
+
+    <!-- 3. 중앙 패널: 코드 / Diff / 보고 / 지시 -->
+    <section class="bg-bark flex flex-col min-w-0 min-h-0 flex-1">
+      <!-- 탭 헤더 -->
+      <div class="h-10 shrink-0 bg-comb border-b border-waxline px-3 flex items-center justify-between">
+        <div class="flex items-center gap-1" role="tablist">
+          <button data-tab="diff" class="tab-btn px-3 py-1.5 rounded-t-md text-xs font-medium transition-colors bg-bark text-honey border-t border-x border-waxline">
+            Diff
+          </button>
+          <button data-tab="report" class="tab-btn px-3 py-1.5 rounded-t-md text-xs font-medium transition-colors text-pollen hover:text-cream">
+            보고 (Report)
+          </button>
+          <button data-tab="task" class="tab-btn px-3 py-1.5 rounded-t-md text-xs font-medium transition-colors text-pollen hover:text-cream">
+            지시 (Task)
+          </button>
+        </div>
+        <span id="active-file-label" class="hidden sm:inline text-[11px] font-mono text-pollen truncate max-w-[220px]"></span>
+      </div>
+
+      <!-- 탭 본문 영역 -->
+      <div class="flex-1 min-h-0 overflow-hidden flex flex-col sm:flex-row">
+        <!-- Diff 탭용 파일 트리 (diff 탭일 때만 보임) -->
+        <aside id="diff-file-tree" class="w-full sm:w-48 shrink-0 bg-comb/60 border-b sm:border-b-0 sm:border-r border-waxline p-2 overflow-y-auto">
+          <div class="text-[10px] font-mono uppercase tracking-wider text-pollen px-2 mb-1.5">변경된 파일</div>
+          <div id="file-list-items" class="space-y-0.5"></div>
+        </aside>
+
+        <!-- 컨텐츠 뷰어 -->
+        <div id="center-content" class="flex-1 min-w-0 overflow-auto p-3.5 font-mono text-xs leading-relaxed select-text">
+          <!-- JS로 렌더링됨 -->
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 우측 패널: 작업 정보 & 승인/반려 -->
+    <section class="bg-comb border-t lg:border-t-0 lg:border-l border-waxline flex flex-col shrink-0 lg:min-h-0 overflow-y-auto">
+      <div class="px-4 py-2.5 border-b border-waxline flex items-center justify-between">
+        <span class="text-xs font-semibold text-cream">작업 정보</span>
+        <span id="info-status-badge" class="px-2 py-0.5 rounded-full text-[11px] font-medium"></span>
+      </div>
+
+      <div class="p-4 space-y-4 flex-1">
+        <!-- 일벌 타이틀 -->
+        <div>
+          <div class="flex items-center gap-2">
+            <span id="info-color-dot" class="w-3 h-3 rounded-sm border border-white/20"></span>
+            <h2 id="info-worker-name" class="font-bold text-sm text-cream"></h2>
+          </div>
+          <p id="info-task-title" class="text-xs text-pollen mt-1"></p>
+        </div>
+
+        <!-- 메타 정보 그리드 -->
+        <div class="bg-bark rounded-xl border border-waxline p-3 space-y-2.5 text-xs">
+          <div class="flex justify-between gap-2">
+            <span class="text-pollen">브랜치</span>
+            <span id="info-branch" class="font-mono text-cream truncate"></span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-pollen">Worktree</span>
+            <span id="info-worktree" class="font-mono text-cream/80 truncate"></span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-pollen">테스트</span>
+            <span id="info-tests" class="font-mono font-semibold text-meadow"></span>
+          </div>
+          <div class="flex justify-between gap-2">
+            <span class="text-pollen">소요 토큰</span>
+            <span id="info-tokens" class="font-mono text-honey"></span>
+          </div>
+        </div>
+
+        <!-- 요약 카드 -->
+        <div class="bg-slatewarm/70 rounded-xl border border-waxline p-3">
+          <div class="text-[11px] font-medium text-beeswax mb-1">상태 요약</div>
+          <p id="info-summary" class="text-xs text-cream/90 leading-relaxed"></p>
+        </div>
+
+        <!-- 승인 / 반려 액션 영역 -->
+        <div class="pt-2 space-y-2.5">
+          <button id="btn-approve" class="btn-game w-full py-2.5 px-3 rounded-xl bg-meadow hover:bg-meadow/90 text-bark font-bold text-xs shadow-[0_3px_0_0_#3A8C33] flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:pointer-events-none">
+            <span>✓</span> 승인 (병합 및 벌집 채우기)
+          </button>
+
+          <button id="btn-reject-toggle" class="btn-game w-full py-2 px-3 rounded-xl bg-slatewarm hover:bg-waxline text-cream border border-waxline font-medium text-xs shadow-[0_2px_0_0_#15120E] flex items-center justify-center gap-1.5">
+            <span>↩</span> 반려 (의견과 함께 돌려보내기)
+          </button>
+
+          <!-- 반려 한 줄 의견 입력 박스 (토글) -->
+          <div id="reject-box" class="hidden space-y-2 pt-1">
+            <input id="reject-input" type="text" placeholder="반려 사유를 한 줄로 입력하세요..."
+              class="w-full px-3 py-2 rounded-lg bg-bark border border-nectar/60 focus:border-nectar focus:outline-none text-xs text-cream placeholder-pollen/60" />
+            <div class="flex gap-2">
+              <button id="btn-reject-send" class="btn-game flex-1 py-1.5 rounded-lg bg-nectar hover:bg-nectar/90 text-bark font-bold text-xs">
+                반려 전송
+              </button>
+              <button id="btn-reject-cancel" class="px-3 py-1.5 rounded-lg bg-bark border border-waxline text-pollen text-xs hover:text-cream">
+                취소
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= 5. 하단: 보기 전용 터미널 ================= -->
+  <section class="h-[155px] shrink-0 bg-[#100E0B] border-t border-waxline flex flex-col">
+    <!-- 터미널 헤더 바 -->
+    <div class="h-8 shrink-0 bg-comb border-b border-waxline px-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="px-1.5 py-0.5 rounded bg-slatewarm border border-waxline font-pixel text-[9px] text-pollen tracking-wider">
+          OBSERVE · 보기 전용
+        </span>
+        <span id="term-title" class="text-xs font-mono text-cream/80 truncate"></span>
+      </div>
+
+      <!-- blocked 상태일 때 노출되는 빠른 버튼 -->
+      <div id="quick-approval-bar" class="hidden flex items-center gap-1.5 shrink-0">
+        <span class="hidden sm:inline text-[11px] text-nectar font-medium mr-1">승인 대기 감지:</span>
+        <button id="btn-quick-yes" class="btn-game px-2.5 py-0.5 rounded bg-meadow text-bark font-bold text-[11px] shadow-[0_2px_0_0_#3A8C33]">
+          예
+        </button>
+        <button id="btn-quick-no" class="btn-game px-2.5 py-0.5 rounded bg-nectar text-bark font-bold text-[11px] shadow-[0_2px_0_0_#9E2F2F]">
+          아니오
+        </button>
+        <button id="btn-quick-manual" class="btn-game hidden sm:inline px-2.5 py-0.5 rounded bg-slatewarm border border-waxline text-cream text-[11px] hover:bg-waxline">
+          터미널 직접 조작
+        </button>
+      </div>
+    </div>
+
+    <!-- 터미널 로그 출력 영역 -->
+    <div id="terminal-output" class="flex-1 overflow-y-auto p-3 font-mono text-[11.5px] leading-relaxed text-cream/85 space-y-1 select-text">
+      <!-- JS로 렌더링됨 -->
+    </div>
+  </section>
+
+  <!-- ================= 6. 최하단: 프롬프트 입력창 ================= -->
+  <footer class="shrink-0 bg-comb border-t border-waxline px-3 py-2.5">
+    <div class="max-w-full mx-auto flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
+      <!-- 받는 작업자 드롭다운 -->
+      <div class="flex items-center sm:flex-col sm:items-start gap-1.5 shrink-0">
+        <label for="prompt-target" class="text-[10px] text-pollen font-medium pl-0.5">받는 작업자</label>
+        <select id="prompt-target" class="h-9 px-2.5 rounded-lg bg-bark border border-waxline text-xs text-cream focus:border-honey focus:outline-none">
+          <option value="selected">선택한 일벌</option>
+          <option value="all">전체 일벌 (브로드캐스트)</option>
+        </select>
+      </div>
+
+      <!-- 여러 줄 프롬프트 입력창 -->
+      <div class="flex-1 relative">
+        <textarea id="prompt-input" rows="1" placeholder="프롬프트를 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)"
+          class="w-full min-h-[36px] max-h-[96px] px-3 py-2 rounded-lg bg-bark border border-waxline focus:border-honey focus:outline-none text-xs text-cream placeholder-pollen/60 resize-none leading-normal"></textarea>
+      </div>
+
+      <!-- 보내기 버튼 -->
+      <button id="btn-send-prompt" class="btn-game h-9 px-5 rounded-lg bg-honey hover:bg-honey/90 text-bark font-bold text-xs shadow-[0_3px_0_0_#A6620A] shrink-0 flex items-center justify-center gap-1.5">
+        보내기
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+      </button>
+    </div>
+  </footer>
+
+  <!-- ================= 스프라이트 코드 보기 모달 ================= -->
+  <div id="sprite-modal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-comb border border-waxline rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+      <div class="px-4 py-3 border-b border-waxline flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold text-cream">16×16 일벌 글자 배열 스프라이트</h3>
+          <p class="text-[11px] text-pollen">herchestra 배너와 동일한 방식 — 외부 이미지 에셋 없이 코드로 렌더링</p>
+        </div>
+        <button id="btn-close-modal" class="w-7 h-7 rounded-lg bg-slatewarm hover:bg-waxline text-cream flex items-center justify-center">✕</button>
+      </div>
+      <div class="p-4 overflow-auto bg-bark flex-1">
+        <pre id="sprite-code-pre" class="font-mono text-[11px] leading-snug text-beeswax select-text"></pre>
+      </div>
+      <div class="px-4 py-3 border-t border-waxline flex items-center justify-between bg-comb">
+        <span class="text-[11px] text-pollen">`.` 투명 · `K` 검정 · `Y` 노랑 · `W` 날개 · `C` 에이전트 고유색</span>
+        <button id="btn-copy-sprite" class="btn-game px-3 py-1.5 rounded-lg bg-honey text-bark font-bold text-xs shadow-[0_2px_0_0_#A6620A]">
+          코드 복사
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 토스트 컨테이너 ================= -->
+  <div id="toast-container" class="pointer-events-none fixed bottom-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2"></div>
+
+  <!-- ================= 스크립트 ================= -->
+  <script>
+    /*************************************************************************
+     * 1. 16x16 글자 배열 도트 스프라이트 정의 (herchestra 방식)
+     * '.' 투명 | 'K' 외곽선/줄무늬 | 'Y' 꿀노랑 | 'C' 에이전트 고유색
+     * 'W' 날개(반투명 흰색) | 'E' 눈
+     *************************************************************************/
+    const BEE_SPRITE_FRAME_1 = [
+      "................",
+      ".....WW..WW.....",
+      "....W..WW..W....",
+      "....W..WW..W....",
+      ".....WWWWWW.....",
+      "...KKKKKKKKKK...",
+      "..KCCYKKYYKKYK..",
+      ".KCECYKKYYKKYYK.",
+      ".KCCCYKKYYKKYYKK",
+      ".KCCCYKKYYKKYYK.",
+      "..KCCYKKYYKKYK..",
+      "...KKKKKKKKKK...",
+      ".....K...K......",
+      "................",
+      "................",
+      "................"
+    ];
+
+    const BEE_SPRITE_FRAME_2 = [
+      "................",
+      "................",
+      "....WWWWWWWW....",
+      "...W..WWWW..W...",
+      ".....WWWWWW.....",
+      "...KKKKKKKKKK...",
+      "..KCCYKKYYKKYK..",
+      ".KCECYKKYYKKYYK.",
+      ".KCCCYKKYYKKYYKK",
+      ".KCCCYKKYYKKYYK.",
+      "..KCCYKKYYKKYK..",
+      "...KKKKKKKKKK...",
+      "....K.....K.....",
+      "................",
+      "................",
+      "................"
+    ];
+
+    /*************************************************************************
+     * 2. Mock 데이터: 일벌 3마리 + 정찰벌 1마리
+     *************************************************************************/
+    const workers = [
+      {
+        id: 'worker-1',
+        name: '일벌1 (Claude)',
+        agent: 'Claude Code',
+        color: '#F59E0B', // 주황/호박
+        wingTint: '#FFF7ED',
+        status: 'working', // working | review | blocked | done
+        taskTitle: '이벤트 구독 재연결 & 하트비트 타이머 구현',
+        branch: 'feat/hc-events-reconnect',
+        worktree: '.cera/wt-worker-1',
+        tests: '8 / 10 PASS (실행 중)',
+        tokens: 8420,
+        summary: 'herdr-core 15초 heartbeat 타임아웃 감지 후 스냅샷을 다시 받아오는 로직을 작성 중입니다.',
+        files: [
+          {
+            name: 'pkg/hc/events.go',
+            add: 24, del: 4,
+            diff: [
+              { t: 'ctx', s: 'func (c *Client) Subscribe(ctx context.Context) error {' },
+              { t: 'del', s: '-    return c.call("events.subscribe", nil)' },
+              { t: 'add', s: '+    c.lastHeartbeat = time.Now()' },
+              { t: 'add', s: '+    go c.watchHeartbeat(ctx, 15*time.Second)' },
+              { t: 'add', s: '+    return c.stream("events.subscribe", c.handleEvent)' },
+              { t: 'ctx', s: '}' },
+              { t: 'ctx', s: '' },
+              { t: 'add', s: '+func (c *Client) watchHeartbeat(ctx context.Context, d time.Duration) {' },
+              { t: 'add', s: '+    // heartbeat 누락 시 missed 처리 및 재구독' },
+              { t: 'add', s: '+}' }
+            ]
+          },
+          {
+            name: 'pkg/hc/events_test.go',
+            add: 18, del: 0,
+            diff: [
+              { t: 'add', s: '+func TestReconnectOnMissedHeartbeat(t *testing.T) {' },
+              { t: 'add', s: '+    mock := newMockRPC()' },
+              { t: 'add', s: '+    assert.Eventually(t, mock.Reconnected, time.Second)' },
+              { t: 'add', s: '+}' }
+            ]
+          }
+        ],
+        report: `# 중간 진행 보고 (일벌1 · Claude)\n\n- **진행률:** 약 80%\n- **완료:** \`events.subscribe\` 스트림 연결 및 \`missed\` 이벤트 파싱\n- **남은 작업:** 재연결 백오프 단위 테스트 2개 마무리 후 \`cera report\` 호출 예정`,
+        taskSpec: `# 작업 지시 #101\n\n**목표:** \`hc\` 서버 재시작이나 네트워크 끊김 시 자동으로 이벤트 스트림에 재연결한다.\n\n- 완료 조건: \`go test ./pkg/hc/...\` 전체 통과\n- 수정 범위: \`pkg/hc/events.go\`, \`pkg/hc/events_test.go\``,
+        logs: [
+          '[12:30:02] hc run --label task=101 claude-code',
+          '[12:30:14] Reading pkg/hc/events.go ...',
+          '[12:31:05] Applying edit: watchHeartbeat(15s)',
+          '[12:31:48] $ go test -v ./pkg/hc/...',
+          '[12:31:51]   === RUN   TestReconnectOnMissedHeartbeat',
+          '[12:31:52]   ... waiting for mock heartbeat timeout'
+        ]
+      },
+      {
+        id: 'worker-2',
+        name: '일벌2 (Codex)',
+        agent: 'Codex',
+        color: '#10B981', // 에메랄드
+        wingTint: '#ECFDF5',
+        status: 'review',
+        taskTitle: '조율/작업 토큰 분리 집계기 구현',
+        branch: 'feat/token-ledger',
+        worktree: '.cera/wt-worker-2',
+        tests: '12 / 12 PASS',
+        tokens: 6850,
+        summary: '실행별 조율 토큰(밀랍)과 작업 토큰(꿀)을 SQLite에 나눠 기록하고 `cera cost --json`으로 반환합니다. 확인 후 승인해 주세요.',
+        files: [
+          {
+            name: 'pkg/cost/ledger.go',
+            add: 42, del: 6,
+            diff: [
+              { t: 'ctx', s: 'type TokenRecord struct {' },
+              { t: 'add', s: '+    RunID       string `json:"run_id"`' },
+              { t: 'add', s: '+    Role        string `json:"role"` // "orchestration" | "worker"' },
+              { t: 'add', s: '+    InputTokens int    `json:"input_tokens"`' },
+              { t: 'add', s: '+    CacheRead   int    `json:"cache_read"`' },
+              { t: 'ctx', s: '}' },
+              { t: 'del', s: '-// TODO: separate orchestration tokens' },
+              { t: 'add', s: '+func (l *Ledger) Ratio() float64 {' },
+              { t: 'add', s: '+    return float64(l.Wax) / float64(l.Wax + l.Honey)' },
+              { t: 'add', s: '+}' }
+            ]
+          },
+          {
+            name: 'cmd/cera/cost.go',
+            add: 15, del: 2,
+            diff: [
+              { t: 'ctx', s: 'func runCost(jsonOut bool) {' },
+              { t: 'add', s: '+    summary := ledger.Summarize()' },
+              { t: 'add', s: '+    printTableOrJSON(summary, jsonOut)' },
+              { t: 'ctx', s: '}' }
+            ]
+          }
+        ],
+        report: `# 완료 보고 (일벌2 · Codex)\n\n✅ **모든 테스트 통과 (12/12 PASS)**\n\n### 변경 요약\n1. \`TokenRecord\` 스키마에 \`role\`(\`orchestration\` / \`worker\`) 컬럼 추가\n2. 캐시 읽기 토큰은 별도 집계하여 조율 비중 왜곡 방지\n3. \`cera cost --json\` 출력 확인 완료 (밀랍 6.8%, 꿀 93.2%)`,
+        taskSpec: `# 작업 지시 #102\n\n**목표:** 조율에 쓴 토큰(밀랍)과 작업자가 쓴 토큰(꿀)을 분리해 저장하고 JSON으로 조회한다.\n\n- 완료 조건: 단위 테스트 통과 및 \`cera report\` 제출`,
+        logs: [
+          '[12:24:11] codex exec --worktree .cera/wt-worker-2',
+          '[12:26:40] Edited pkg/cost/ledger.go (+42/-6)',
+          '[12:27:19] $ go test ./pkg/cost/...',
+          '[12:27:20] PASS ok  cera/pkg/cost  0.14s (12/12)',
+          '[12:27:25] $ cera report --status review',
+          '[12:27:25] ✓ Report submitted. Waiting for human approval.'
+        ]
+      },
+      {
+        id: 'worker-3',
+        name: '일벌3 (OpenCode)',
+        agent: 'OpenCode',
+        color: '#38BDF8', // 하늘
+        wingTint: '#F0F9FF',
+        status: 'blocked',
+        taskTitle: 'worktree 자동 정리 스크립트 추가',
+        branch: 'feat/worktree-cleanup',
+        worktree: '.cera/wt-worker-3',
+        tests: '대기 중 (승인 필요)',
+        tokens: 4230,
+        summary: '병합된 오래된 worktree 폴더를 삭제하기 위해 `git worktree remove` 명령 실행 권한 승인을 기다리고 있습니다.',
+        files: [
+          {
+            name: 'pkg/git/worktree.go',
+            add: 19, del: 1,
+            diff: [
+              { t: 'ctx', s: 'func CleanupMerged(dir string) error {' },
+              { t: 'del', s: '-    return nil' },
+              { t: 'add', s: '+    cmd := exec.Command("git", "worktree", "remove", dir)' },
+              { t: 'add', s: '+    return cmd.Run()' },
+              { t: 'ctx', s: '}' }
+            ]
+          }
+        ],
+        report: `# 막힘 보고 (일벌3 · OpenCode)\n\n⚠ **사용자 승인 대기**\n\n- 실행하려는 명령: \`git worktree remove .cera/wt-old-99\`\n- 터미널 상단의 **[예]** 버튼을 눌러 주시면 즉시 계속 진행합니다.`,
+        taskSpec: `# 작업 지시 #103\n\n**목표:** 승인·병합이 끝난 worktree를 안전하게 정리한다.\n\n- 주의: 병합되지 않은 브랜치는 절대 삭제하지 말 것`,
+        logs: [
+          '[12:28:00] opencode start --task 103',
+          '[12:28:44] Found stale worktree: .cera/wt-old-99 (merged)',
+          '[12:29:02] [PERMISSION] Allow running:',
+          '           `git worktree remove .cera/wt-old-99` ?',
+          '           > (y) Yes   (n) No'
+        ]
+      }
+    ];
+
+    // 정찰벌 (판단 호출 전용)
+    const scout = {
+      id: 'scout',
+      name: '정찰벌 (판단)',
+      color: '#A78BFA',
+      active: false,
+      progress: 0 // 0 ~ 1 이동 애니메이션
+    };
+
+    // 앱 상태
+    let selectedWorkerId = 'worker-2'; // 처음부터 확인 대기(✓) 일벌을 보여줘서 바로 리뷰 체험 가능
+    let activeTab = 'diff';
+    let selectedFileIdx = 0;
+    let waxTokens = 1420;
+    let honeyTokens = 19500;
+    let filledCells = [false, false, false]; // 벌집 칸 채워짐 여부
+    let cellFillAnim = [0, 0, 0]; // 0 -> 1 채워지는 애니메이션
+    let particles = []; // 승인 축하 파티클
+
+    /*************************************************************************
+     * 3. 도트 캔버스 렌더링 엔진
+     *************************************************************************/
+    const canvas = document.getElementById('hive-canvas');
+    const ctx = canvas.getContext('2d');
+    let workerHitboxes = []; // 클릭 판정용
+
+    function resizeCanvas() {
+      const wrap = document.getElementById('canvas-wrap');
+      const rect = wrap.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+
+    // 16x16 글자 배열 그리기
+    function drawPixelSprite(sprite, x, y, pixelSize, palette) {
+      for (let r = 0; r < sprite.length; r++) {
+        const row = sprite[r];
+        for (let c = 0; c < row.length; c++) {
+          const ch = row[c];
+          if (ch === '.' || !palette[ch]) continue;
+          ctx.fillStyle = palette[ch];
+          ctx.fillRect(
+            Math.round(x + c * pixelSize),
+            Math.round(y + r * pixelSize),
+            Math.ceil(pixelSize),
+            Math.ceil(pixelSize)
+          );
+        }
+      }
+    }
+
+    // 육각형 벌집 칸 그리기
+    function drawHex(cx, cy, r, fill, stroke, lineWidth = 2) {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const angle = (Math.PI / 3) * i - Math.PI / 6;
+        const hx = cx + r * Math.cos(angle);
+        const hy = cy + r * Math.sin(angle);
+        if (i === 0) ctx.moveTo(hx, hy);
+        else ctx.lineTo(hx, hy);
+      }
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineWidth;
+      ctx.stroke();
+    }
+
+    // 작은 도트 꽃 그리기
+    function drawFlower(x, y, color) {
+      ctx.fillStyle = '#3F6A3B';
+      ctx.fillRect(x, y + 6, 2, 6);
+      ctx.fillStyle = color;
+      ctx.fillRect(x - 4, y, 4, 4);
+      ctx.fillRect(x + 2, y, 4, 4);
+      ctx.fillRect(x - 1, y - 3, 4, 4);
+      ctx.fillRect(x - 1, y + 3, 4, 4);
+      ctx.fillStyle = '#FDE047';
+      ctx.fillRect(x - 1, y, 4, 4);
+    }
+
+    // 승인 파티클 생성
+    function spawnHoneyParticles(cx, cy) {
+      for (let i = 0; i < 20; i++) {
+        const angle = (Math.PI * 2 * i) / 20 + (Math.random() - 0.5) * 0.3;
+        const speed = 1.2 + Math.random() * 2.5;
+        particles.push({
+          x: cx,
+          y: cy,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 0.8,
+          life: 1,
+          color: i % 2 === 0 ? '#F5A623' : '#FDE047',
+          size: 3 + Math.random() * 3
+        });
+      }
+    }
+
+    let animTime = 0;
+    function renderHive() {
+      const w = canvas.getBoundingClientRect().width;
+      const h = canvas.getBoundingClientRect().height;
+      animTime += 0.05;
+
+      // 배경 (어두운 나무/동굴 느낌)
+      ctx.fillStyle = '#15120E';
+      ctx.fillRect(0, 0, w, h);
+
+      // 상단 벌집 영역 좌표
+      const hexR = Math.min(26, Math.max(20, w / 12));
+      const baseCx = w / 2;
+      const baseCy = h * 0.30;
+      const cellPositions = [
+        { x: baseCx - hexR * 1.9, y: baseCy },
+        { x: baseCx, y: baseCy - hexR * 0.45 },
+        { x: baseCx + hexR * 1.9, y: baseCy }
+      ];
+
+      // 배경 장식용 빈 벌집 칸들
+      drawHex(baseCx - hexR * 0.95, baseCy + hexR * 1.2, hexR * 0.92, '#1B1712', '#2E271E', 1.5);
+      drawHex(baseCx + hexR * 0.95, baseCy + hexR * 1.2, hexR * 0.92, '#1B1712', '#2E271E', 1.5);
+
+      // 실제 작업 벌집 칸 3개
+      cellPositions.forEach((pos, idx) => {
+        if (filledCells[idx]) {
+          cellFillAnim[idx] = Math.min(1, cellFillAnim[idx] + 0.06);
+        }
+        const isSelected = workers[idx].id === selectedWorkerId;
+        const fill = filledCells[idx]
+          ? `rgba(245, 166, 35, ${0.25 + cellFillAnim[idx] * 0.65})`
+          : '#1E1A14';
+        const stroke = isSelected ? '#F5A623' : (filledCells[idx] ? '#FDE047' : '#3A3227');
+        drawHex(pos.x, pos.y, hexR, fill, stroke, isSelected ? 2.5 : 1.8);
+
+        // 칸 번호
+        ctx.fillStyle = filledCells[idx] ? '#15120E' : '#6B6052';
+        ctx.font = 'bold 10px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(filledCells[idx] ? '★' : `#${idx + 1}`, pos.x, pos.y + 4);
+      });
+
+      // 하단 작은 꽃밭
+      const flowerY = h * 0.80;
+      ctx.fillStyle = '#1B2218';
+      ctx.fillRect(0, flowerY + 8, w, h - flowerY);
+      drawFlower(w * 0.20, flowerY, '#F59E0B');
+      drawFlower(w * 0.48, flowerY + 3, '#A78BFA');
+      drawFlower(w * 0.78, flowerY - 1, '#38BDF8');
+
+      // 일벌 3마리 렌더링
+      workerHitboxes = [];
+      const frameIdx = Math.floor(animTime * 3) % 2;
+      const sprite = frameIdx === 0 ? BEE_SPRITE_FRAME_1 : BEE_SPRITE_FRAME_2;
+      const pxSize = 2.4;
+      const spriteW = 16 * pxSize;
+
+      workers.forEach((wk, idx) => {
+        const home = cellPositions[idx];
+        let x = home.x;
+        let y = home.y + 28;
+
+        if (wk.status === 'working') {
+          // 꽃밭 <-> 벌집 왕복 애니메이션
+          const t = (Math.sin(animTime * 1.1 + idx * 2) + 1) / 2;
+          const fx = w * (0.20 + idx * 0.28);
+          x = home.x + (fx - home.x) * t;
+          y = (home.y + 22) + (flowerY - 26 - (home.y + 22)) * t + Math.sin(animTime * 5) * 3;
+        } else if (wk.status === 'review') {
+          y = home.y + 28 + Math.sin(animTime * 2.5) * 2.5;
+        } else if (wk.status === 'blocked') {
+          x = home.x + Math.sin(animTime * 12) * 1.2;
+          y = home.y + 28 + Math.sin(animTime * 3) * 2;
+        } else if (wk.status === 'done') {
+          y = home.y + 20 + Math.sin(animTime * 1.8) * 1.5;
+        }
+
+        // 선택 하이라이트 링
+        if (wk.id === selectedWorkerId) {
+          ctx.beginPath();
+          ctx.arc(x, y, spriteW * 0.58 + Math.sin(animTime * 4) * 1.5, 0, Math.PI * 2);
+          ctx.strokeStyle = '#F5A623';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        drawPixelSprite(sprite, x - spriteW / 2, y - spriteW / 2, pxSize, {
+          K: '#120E0A',
+          Y: '#FDE047',
+          C: wk.color,
+          W: wk.wingTint,
+          E: '#FFFFFF'
+        });
+
+        // 상태 말풍선 (! / ✓)
+        if (wk.status === 'review') {
+          const by = y - 28 + Math.abs(Math.sin(animTime * 3.5)) * -5;
+          ctx.fillStyle = '#6BCF63';
+          ctx.fillRect(x - 9, by - 9, 18, 18);
+          ctx.strokeStyle = '#15120E';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(x - 9, by - 9, 18, 18);
+          ctx.fillStyle = '#15120E';
+          ctx.font = 'bold 12px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('✓', x, by + 4);
+        } else if (wk.status === 'blocked') {
+          const by = y - 28 + Math.abs(Math.sin(animTime * 4.5)) * -6;
+          ctx.fillStyle = '#FF5C5C';
+          ctx.fillRect(x - 9, by - 9, 18, 18);
+          ctx.strokeStyle = '#15120E';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(x - 9, by - 9, 18, 18);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = 'bold 13px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('!', x, by + 4.5);
+        }
+
+        // 이름 라벨
+        ctx.fillStyle = wk.id === selectedWorkerId ? '#F5A623' : '#A89C8A';
+        ctx.font = '10px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`일벌${idx + 1}`, x, y + 26);
+
+        workerHitboxes.push({ id: wk.id, x, y, r: 28 });
+      });
+
+      // 정찰벌 렌더링 (활성 시 빠르게 가로질러 이동)
+      if (scout.active) {
+        scout.progress += 0.018;
+        const sx = -20 + (w + 40) * scout.progress;
+        const sy = h * 0.14 + Math.sin(scout.progress * Math.PI * 3) * 10;
+        drawPixelSprite(sprite, sx - 14, sy - 14, 1.8, {
+          K: '#1E1B4B',
+          Y: '#FDE047',
+          C: '#A78BFA',
+          W: '#E9D5FF',
+          E: '#FFFFFF'
+        });
+        ctx.fillStyle = '#A78BFA';
+        ctx.font = 'bold 9px "Silkscreen", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('SCOUT', sx, sy - 14);
+        if (scout.progress >= 1) {
+          scout.active = false;
+          scout.progress = 0;
+        }
+      }
+
+      // 파티클 업데이트
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.08;
+        p.life -= 0.025;
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        ctx.globalAlpha = p.life;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, p.size, p.size);
+        ctx.globalAlpha = 1;
+      }
+
+      requestAnimationFrame(renderHive);
+    }
+
+    // 캔버스 클릭으로 일벌 선택
+    canvas.addEventListener('click', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      for (const hb of workerHitboxes) {
+        const dist = Math.hypot(mx - hb.x, my - hb.y);
+        if (dist <= hb.r) {
+          selectWorker(hb.id);
+          return;
+        }
+      }
+    });
+
+    /*************************************************************************
+     * 4. UI 업데이트 & 인터랙션 로직
+     *************************************************************************/
+    function getStatusMeta(status) {
+      switch (status) {
+        case 'working': return { label: '작업 중', cls: 'bg-honey/15 text-honey border border-honey/40' };
+        case 'review': return { label: '확인 대기 ✓', cls: 'bg-meadow/15 text-meadow border border-meadow/40' };
+        case 'blocked': return { label: '승인 대기 !', cls: 'bg-nectar/15 text-nectar border border-nectar/40' };
+        case 'done': return { label: '병합 완료 ★', cls: 'bg-honey text-bark border border-honey font-bold' };
+        default: return { label: status, cls: 'bg-slatewarm text-pollen border border-waxline' };
+      }
+    }
+
+    function updateHUD() {
+      const total = waxTokens + honeyTokens;
+      const waxPct = ((waxTokens / total) * 100).toFixed(1);
+      const honeyPct = ((honeyTokens / total) * 100).toFixed(1);
+      document.getElementById('wax-stat').textContent = `${waxTokens.toLocaleString()} tok · ${waxPct}%`;
+      document.getElementById('wax-bar').style.width = `${waxPct}%`;
+      document.getElementById('honey-stat').textContent = `${honeyTokens.toLocaleString()} tok · ${honeyPct}%`;
+      document.getElementById('honey-bar').style.width = `${honeyPct}%`;
+    }
+
+    function showToast(msg, type = 'honey') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colorMap = {
+        honey: 'bg-comb border-honey text-honey',
+        meadow: 'bg-comb border-meadow text-meadow',
+        nectar: 'bg-comb border-nectar text-nectar',
+        scout: 'bg-comb border-scout text-scout'
+      };
+      el.className = `toast-enter px-4 py-2 rounded-full border shadow-xl text-xs font-medium flex items-center gap-2 ${colorMap[type] || colorMap.honey}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 250);
+      }, 2600);
+    }
+
+    function renderWorkerList() {
+      const list = document.getElementById('worker-list');
+      list.innerHTML = '';
+      workers.forEach((wk) => {
+        const meta = getStatusMeta(wk.status);
+        const isSel = wk.id === selectedWorkerId;
+        const btn = document.createElement('button');
+        btn.className = `shrink-0 lg:w-full text-left px-3 py-2 rounded-xl border transition-all flex items-center justify-between gap-2 ${
+          isSel ? 'bg-slatewarm border-honey shadow-sm' : 'bg-bark/60 border-waxline hover:border-pollen/60'
+        }`;
+        btn.innerHTML = `
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${wk.color}"></span>
+            <span class="text-xs font-medium text-cream truncate">${wk.name}</span>
+          </div>
+          <span class="text-[10px] px-1.5 py-0.5 rounded-full shrink-0 ${meta.cls}">${meta.label}</span>
+        `;
+        btn.addEventListener('click', () => selectWorker(wk.id));
+        list.appendChild(btn);
+      });
+    }
+
+    function renderCenterPanel(wk) {
+      const fileTree = document.getElementById('diff-file-tree');
+      const fileListItems = document.getElementById('file-list-items');
+      const content = document.getElementById('center-content');
+      const fileLabel = document.getElementById('active-file-label');
+
+      // 탭 스타일
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const active = btn.dataset.tab === activeTab;
+        btn.className = active
+          ? 'tab-btn px-3 py-1.5 rounded-t-md text-xs font-medium transition-colors bg-bark text-honey border-t border-x border-waxline'
+          : 'tab-btn px-3 py-1.5 rounded-t-md text-xs font-medium transition-colors text-pollen hover:text-cream';
+      });
+
+      if (activeTab === 'diff') {
+        fileTree.classList.remove('hidden');
+        if (selectedFileIdx >= wk.files.length) selectedFileIdx = 0;
+        fileListItems.innerHTML = '';
+        wk.files.forEach((f, idx) => {
+          const item = document.createElement('button');
+          const active = idx === selectedFileIdx;
+          item.className = `w-full text-left px-2 py-1.5 rounded-md font-mono text-[11px] flex items-center justify-between gap-1 ${
+            active ? 'bg-slatewarm text-honey' : 'text-cream/80 hover:bg-slatewarm/60'
+          }`;
+          item.innerHTML = `<span class="truncate">${f.name.split('/').pop()}</span><span class="text-[10px] shrink-0"><span class="text-meadow">+${f.add}</span> <span class="text-nectar">-${f.del}</span></span>`;
+          item.addEventListener('click', () => {
+            selectedFileIdx = idx;
+            renderCenterPanel(wk);
+          });
+          fileListItems.appendChild(item);
+        });
+
+        const curFile = wk.files[selectedFileIdx];
+        fileLabel.textContent = curFile.name;
+        content.innerHTML = curFile.diff.map(line => {
+          if (line.t === 'add') return `<div class="px-2 py-0.5 bg-meadow/12 text-meadow whitespace-pre">${escapeHtml(line.s)}</div>`;
+          if (line.t === 'del') return `<div class="px-2 py-0.5 bg-nectar/12 text-nectar whitespace-pre">${escapeHtml(line.s)}</div>`;
+          return `<div class="px-2 py-0.5 text-cream/70 whitespace-pre">${escapeHtml(line.s || ' ')}</div>`;
+        }).join('');
+      } else {
+        fileTree.classList.add('hidden');
+        const text = activeTab === 'report' ? wk.report : wk.taskSpec;
+        fileLabel.textContent = activeTab === 'report' ? `${wk.id}-report.md` : `${wk.id}-task.md`;
+        content.innerHTML = `<div class="font-sans text-sm text-cream/90 leading-relaxed whitespace-pre-wrap max-w-2xl">${renderSimpleMarkdown(text)}</div>`;
+      }
+    }
+
+    function renderRightPanel(wk) {
+      const meta = getStatusMeta(wk.status);
+      const badge = document.getElementById('info-status-badge');
+      badge.className = `px-2 py-0.5 rounded-full text-[11px] font-medium ${meta.cls}`;
+      badge.textContent = meta.label;
+
+      document.getElementById('info-color-dot').style.background = wk.color;
+      document.getElementById('info-worker-name').textContent = wk.name;
+      document.getElementById('info-task-title').textContent = wk.taskTitle;
+      document.getElementById('info-branch').textContent = wk.branch;
+      document.getElementById('info-worktree').textContent = wk.worktree;
+      document.getElementById('info-tests').textContent = wk.tests;
+      document.getElementById('info-tokens').textContent = `${wk.tokens.toLocaleString()} tok`;
+      document.getElementById('info-summary').textContent = wk.summary;
+
+      const btnApprove = document.getElementById('btn-approve');
+      btnApprove.disabled = (wk.status === 'done');
+      btnApprove.innerHTML = wk.status === 'done'
+        ? '<span>★</span> 이미 승인 및 병합 완료'
+        : '<span>✓</span> 승인 (병합 및 벌집 채우기)';
+    }
+
+    function renderTerminal(wk) {
+      document.getElementById('term-title').textContent = `${wk.name} · ${wk.branch}`;
+      const quickBar = document.getElementById('quick-approval-bar');
+      if (wk.status === 'blocked') {
+        quickBar.classList.remove('hidden');
+      } else {
+        quickBar.classList.add('hidden');
+      }
+      const out = document.getElementById('terminal-output');
+      out.innerHTML = wk.logs.map(line => {
+        if (line.includes('PERMISSION') || line.includes('> (y)')) {
+          return `<div class="text-nectar font-semibold">${escapeHtml(line)}</div>`;
+        }
+        if (line.includes('PASS') || line.includes('✓')) {
+          return `<div class="text-meadow">${escapeHtml(line)}</div>`;
+        }
+        if (line.startsWith('[USER]')) {
+          return `<div class="text-honey">${escapeHtml(line)}</div>`;
+        }
+        return `<div>${escapeHtml(line)}</div>`;
+      }).join('');
+      out.scrollTop = out.scrollHeight;
+    }
+
+    function selectWorker(id) {
+      selectedWorkerId = id;
+      selectedFileIdx = 0;
+      document.getElementById('reject-box').classList.add('hidden');
+      renderAll();
+    }
+
+    function renderAll() {
+      const wk = workers.find(w => w.id === selectedWorkerId) || workers[0];
+      renderWorkerList();
+      renderCenterPanel(wk);
+      renderRightPanel(wk);
+      renderTerminal(wk);
+      updateHUD();
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function renderSimpleMarkdown(md) {
+      return escapeHtml(md)
+        .replace(/^# (.*)$/gm, '<h3 class="text-base font-bold text-honey mb-2">$1</h3>')
+        .replace(/^### (.*)$/gm, '<h4 class="text-sm font-semibold text-beeswax mt-3 mb-1">$1</h4>')
+        .replace(/\*\*(.*?)\*\*/g, '<strong class="text-cream font-semibold">$1</strong>')
+        .replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-comb border border-waxline font-mono text-xs text-honey">$1</code>');
+    }
+
+    /*************************************************************************
+     * 5. 이벤트 바인딩
+     *************************************************************************/
+    // 탭 클릭
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeTab = btn.dataset.tab;
+        const wk = workers.find(w => w.id === selectedWorkerId);
+        renderCenterPanel(wk);
+      });
+    });
+
+    // 승인 버튼
+    document.getElementById('btn-approve').addEventListener('click', () => {
+      const idx = workers.findIndex(w => w.id === selectedWorkerId);
+      const wk = workers[idx];
+      wk.status = 'done';
+      wk.tests = '12 / 12 PASS (병합됨)';
+      filledCells[idx] = true;
+      waxTokens += 120; // 짧은 리뷰 확인 호출 모사
+
+      // 캔버스 파티클
+      const w = canvas.getBoundingClientRect().width;
+      const h = canvas.getBoundingClientRect().height;
+      const hexR = Math.min(26, Math.max(20, w / 12));
+      const baseCx = w / 2;
+      const baseCy = h * 0.30;
+      const px = [baseCx - hexR * 1.9, baseCx, baseCx + hexR * 1.9][idx];
+      const py = [baseCy, baseCy - hexR * 0.45, baseCy][idx];
+      spawnHoneyParticles(px, py);
+
+      wk.logs.push(`[CERA] ✓ 승인됨 — ${wk.branch} 병합 및 벌집 칸 #${idx + 1} 꿀 채움 완료`);
+      showToast(`✓ ${wk.name} 승인 완료! 벌집 칸 #${idx + 1}이 꿀로 채워졌습니다`, 'meadow');
+      renderAll();
+    });
+
+    // 반려 토글 및 전송
+    document.getElementById('btn-reject-toggle').addEventListener('click', () => {
+      const box = document.getElementById('reject-box');
+      box.classList.toggle('hidden');
+      if (!box.classList.contains('hidden')) {
+        document.getElementById('reject-input').focus();
+      }
+    });
+    document.getElementById('btn-reject-cancel').addEventListener('click', () => {
+      document.getElementById('reject-box').classList.add('hidden');
+    });
+    document.getElementById('btn-reject-send').addEventListener('click', () => {
+      const input = document.getElementById('reject-input');
+      const reason = input.value.trim() || '테스트 케이스 보완 후 다시 보고해 주세요.';
+      const wk = workers.find(w => w.id === selectedWorkerId);
+      wk.status = 'working';
+      wk.logs.push(`[USER] ↩ 반려: ${reason}`);
+      wk.logs.push(`[CERA] 전송 확인됨 (working)`);
+      input.value = '';
+      document.getElementById('reject-box').classList.add('hidden');
+      showToast(`↩ ${wk.name}에게 반려 의견 전송됨`, 'nectar');
+      renderAll();
+    });
+
+    // 빠른 버튼 (blocked 해제)
+    document.getElementById('btn-quick-yes').addEventListener('click', () => {
+      const wk = workers.find(w => w.id === selectedWorkerId);
+      wk.status = 'working';
+      wk.tests = '실행 중...';
+      wk.logs.push('[USER] terminal.keys -> "y\\n"');
+      wk.logs.push('[CERA] 권한 승인됨 · 작업 재개 (working)');
+      showToast('✓ 승인 전달됨 — 일벌3이 작업을 재개합니다', 'meadow');
+      renderAll();
+    });
+    document.getElementById('btn-quick-no').addEventListener('click', () => {
+      const wk = workers.find(w => w.id === selectedWorkerId);
+      wk.logs.push('[USER] terminal.keys -> "n\\n"');
+      showToast('아니오 전달됨', 'nectar');
+      renderTerminal(wk);
+    });
+    document.getElementById('btn-quick-manual').addEventListener('click', () => {
+      showToast('터미널 직접 조작 모드는 3단계에서 지원됩니다 (hc attach 사용)', 'honey');
+    });
+
+    // 정찰벌 수동 출동
+    document.getElementById('btn-scout').addEventListener('click', () => {
+      if (!scout.active) {
+        scout.active = true;
+        scout.progress = 0;
+        waxTokens += 180;
+        updateHUD();
+        showToast('정찰벌 출동! 헤드리스 판단 호출 (+180 밀랍 토큰)', 'scout');
+      }
+    });
+
+    // 프롬프트 전송
+    function sendPrompt() {
+      const input = document.getElementById('prompt-input');
+      const text = input.value.trim();
+      if (!text) return;
+      const target = document.getElementById('prompt-target').value;
+      if (target === 'all') {
+        workers.forEach(wk => {
+          wk.logs.push(`[USER -> ALL] ${text}`);
+          if (wk.status === 'blocked') wk.status = 'working';
+        });
+        showToast('전체 일벌에게 전송 확인됨 (working)', 'honey');
+      } else {
+        const wk = workers.find(w => w.id === selectedWorkerId);
+        wk.logs.push(`[USER] ${text}`);
+        if (wk.status === 'blocked') wk.status = 'working';
+        showToast(`${wk.name} — 전송 확인됨 (working)`, 'honey');
+      }
+      honeyTokens += Math.max(80, text.length * 4);
+      input.value = '';
+      renderAll();
+    }
+
+    document.getElementById('btn-send-prompt').addEventListener('click', sendPrompt);
+    document.getElementById('prompt-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendPrompt();
+      }
+    });
+
+    // 스프라이트 코드 보기 모달
+    const modal = document.getElementById('sprite-modal');
+    const spriteCodeText = `const BEE_SPRITE_FRAME_1 = [\n${BEE_SPRITE_FRAME_1.map(r => `  "${r}",`).join('\n')}\n];\n\nconst PALETTE = {\n  K: "#120E0A", // 외곽선 & 줄무늬\n  Y: "#FDE047", // 꿀노랑\n  C: "#F59E0B", // 에이전트 고유색 (Claude/Codex/OpenCode)\n  W: "#FFF7ED", // 날개\n  E: "#FFFFFF", // 눈\n};`;
+    document.getElementById('sprite-code-pre').textContent = spriteCodeText;
+
+    document.getElementById('btn-sprite-modal').addEventListener('click', () => {
+      modal.classList.remove('hidden');
+    });
+    document.getElementById('btn-close-modal').addEventListener('click', () => {
+      modal.classList.add('hidden');
+    });
+    document.getElementById('btn-copy-sprite').addEventListener('click', () => {
+      const ta = document.createElement('textarea');
+      ta.value = spriteCodeText;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('스프라이트 코드가 클립보드에 복사되었습니다!', 'meadow');
+      } catch {
+        showToast('복사에 실패했습니다. 직접 선택해 복사해 주세요.', 'nectar');
+      }
+      document.body.removeChild(ta);
+    });
+
+    // 초기화
+    window.addEventListener('load', () => {
+      resizeCanvas();
+      renderAll();
+      renderHive();
+    });
+  </script>
+</body>
+</html>
