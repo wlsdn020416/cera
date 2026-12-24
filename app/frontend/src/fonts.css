@@ -1,0 +1,19 @@
+/* 번들 글꼴(모두 SIL OFL 1.1, 라이선스 전문은 각 패키지의 OFL 파일). CDN 없이 빌드에 포함한다.
+   - Pretendard Variable: 본문·버튼(동적 부분집합: 쓰는 글자 범위만 읽는다)
+   - JetBrains Mono: 코드·diff·터미널(라틴), 한글은 Pretendard로 대체
+   - Galmuri9: 도트 글꼴, 짧은 뱃지·숫자에만 */
+@import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/600.css";
+
+@font-face {
+  font-family: "Galmuri9";
+  src: url("galmuri/dist/Galmuri9.woff2") format("woff2");
+  font-display: swap;
+}
+
+:root {
+  --font-ui: "Pretendard Variable", Pretendard, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+  --font-mono: "JetBrains Mono", "Pretendard Variable", Consolas, "Malgun Gothic", monospace;
+  --font-pixel: "Galmuri9", "JetBrains Mono", monospace;
+}
