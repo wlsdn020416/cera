@@ -1,4 +1,4 @@
-import { Keys, Send, TaskSend } from '../wailsjs/go/main/App'
+import { Answer, Send, TaskSend } from '../wailsjs/go/main/App'
 import { errorText } from './bridge'
 import { byId } from './ui'
 
@@ -74,7 +74,7 @@ export function promptBox() {
     render()
   }
 
-  async function answer(key: 'enter' | 'escape') {
+  async function answer(key: 'yes' | 'no') {
     const draft = current
     if (!draft || !target?.blocked || !target.task || yes.disabled) return
     draft.sending = true
@@ -82,8 +82,8 @@ export function promptBox() {
     draft.message = '응답 중…'
     render()
     try {
-      await Keys(target.project, target.task, [key], crypto.randomUUID())
-      draft.message = key === 'enter' ? '예를 보냈습니다.' : '아니오를 보냈습니다.'
+      await Answer(target.project, target.task, key, crypto.randomUUID())
+      draft.message = key === 'yes' ? '예를 보냈습니다.' : '아니오를 보냈습니다.'
     } catch (e) {
       draft.failed = true
       draft.message = errorText(e)
@@ -92,8 +92,8 @@ export function promptBox() {
       render()
     }
   }
-  yes.onclick = () => void answer('enter')
-  no.onclick = () => void answer('escape')
+  yes.onclick = () => void answer('yes')
+  no.onclick = () => void answer('no')
 
   async function send() {
     const draft = current

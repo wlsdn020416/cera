@@ -8,7 +8,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/api"
 )
 
-// task.keys {project, task, keys, key}: 막힘 배너의 빠른 버튼(예/아니오 등). 작업의 터미널에 논리 키를 보낸다.
+// task.keys {project, task, keys | answer, key}: 막힘 배너의 빠른 버튼(예/아니오 등). 작업의 터미널에 논리 키를 보낸다.
 // 사람이 누른 버튼만 이 길로 온다(엔진은 쓰지 않는다). 같은 key는 한 번만.
 func (d *Daemon) keysRoute(s *api.Server) {
 	s.Handle("task.keys", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
@@ -16,12 +16,16 @@ func (d *Daemon) keysRoute(s *api.Server) {
 			Project string   `json:"project"`
 			Task    int64    `json:"task"`
 			Keys    []string `json:"keys"`
+			Answer  string   `json:"answer"` // "yes"|"no": 화면의 선택 창을 읽어 그 답으로 옮겨 누른다
 			Key     string   `json:"key"`
 		}
 		if err := decode(p, &in); err != nil {
 			return nil, err
 		}
-		if len(in.Keys) == 0 || len(in.Keys) > 16 {
+		if in.Answer != "" && in.Answer != "yes" && in.Answer != "no" {
+			return nil, api.Errorf("bad_params", "answer must be yes or no")
+		}
+		if in.Answer == "" && (len(in.Keys) == 0 || len(in.Keys) > 16) {
 			return nil, api.Errorf("bad_params", "keys must have 1..16 items")
 		}
 		_, st, err := d.project(in.Project)
@@ -46,10 +50,18 @@ func (d *Daemon) keysRoute(s *api.Server) {
 		}
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		if err := hcc.Keys(cctx, t.Terminal, in.Keys); err != nil {
+		keys := in.Keys
+		if in.Answer != "" {
+			screen, err := hcc.Read(cctx, t.Terminal, 0)
+			if err != nil {
+				return nil, err
+			}
+			keys = answerKeys(string(screen), in.Answer)
+		}
+		if err := hcc.Keys(cctx, t.Terminal, keys); err != nil {
 			return nil, err
 		}
-		out := map[string]any{"sent": true, "terminal": t.Terminal}
+		out := map[string]any{"sent": true, "terminal": t.Terminal, "keys": keys}
 		if in.Key != "" {
 			_ = st.SaveRequest(ctx, "keys:"+in.Key, "task.keys", out)
 		}

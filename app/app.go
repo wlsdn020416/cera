@@ -379,7 +379,12 @@ func (a *App) Decide(project string, task int64, decision, comment, key string) 
 	return out, err
 }
 
-// Keys는 막힘 배너의 빠른 버튼이다(예: ["1"], ["y","enter"]).
+// Answer는 막힘 배너의 [예]/[아니오]다. 데몬이 화면의 선택 창을 읽어 그 답으로 옮겨 누른다.
+func (a *App) Answer(project string, task int64, answer, key string) error {
+	return a.call(15*time.Second, "task.keys", map[string]any{"project": project, "task": task, "answer": answer, "key": key}, nil)
+}
+
+// Keys는 작업자 터미널에 논리 키를 보낸다(예: ["1"], ["y","enter"]).
 func (a *App) Keys(project string, task int64, keys []string, key string) error {
 	return a.call(15*time.Second, "task.keys", map[string]any{"project": project, "task": task, "keys": keys, "key": key}, nil)
 }
