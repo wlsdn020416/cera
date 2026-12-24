@@ -281,7 +281,7 @@ func (a judgeAdapter) Plan(ctx context.Context, goal, summary, rules string) (en
 	}
 	d := engine.PlanDraft{Summary: p.Summary}
 	for _, t := range p.Tasks {
-		d.Tasks = append(d.Tasks, store.NewTask{Title: t.Title, Spec: t.Spec, Scope: t.Scope, DependsOn: t.DependsOn, Agent: strings.ToLower(t.Agent), Check: t.Check})
+		d.Tasks = append(d.Tasks, store.NewTask{Title: t.Title, Spec: t.Spec, Scope: t.Scope, DependsOn: t.DependsOn, Agent: strings.ToLower(t.Agent), Check: t.Check, Size: t.Size})
 	}
 	return d, nil
 }

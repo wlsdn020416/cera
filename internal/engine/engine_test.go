@@ -461,3 +461,27 @@ func TestRetryFailedTask(t *testing.T) {
 		t.Fatal("retry of a working task must fail")
 	}
 }
+
+func TestSizeEscalationAndModelArgs(t *testing.T) {
+	e := &Engine{cfg: DefaultConfig(t.TempDir(), "cera")}
+	cases := []struct {
+		size    string
+		attempt int
+		want    string
+	}{{"small", 0, "small"}, {"small", 1, "medium"}, {"small", 5, "large"}, {"", 0, "medium"}, {"weird", 1, "large"}, {"large", 2, "large"}}
+	for _, c := range cases {
+		if got := EffectiveSize(store.TaskRow{Size: c.size, Attempt: c.attempt}); got != c.want {
+			t.Errorf("size %q attempt %d = %s, want %s", c.size, c.attempt, got, c.want)
+		}
+	}
+	argv, _, err := e.agentArgv(store.TaskRow{Agent: "claude", Size: "small", SpecPath: "/p/.cera/tasks/1.md"})
+	if err != nil || argv[3] != "--model" || argv[4] != "haiku" {
+		t.Fatalf("claude small argv = %q (err %v)", argv, err)
+	}
+	if l := e.modelLabel(store.TaskRow{Agent: "claude", Size: "small", Attempt: 1}); l != "medium · sonnet" {
+		t.Fatalf("label = %q", l)
+	}
+	if l := e.modelLabel(store.TaskRow{Agent: "codex", Size: "large"}); l != "large · 추론 high" {
+		t.Fatalf("codex label = %q", l)
+	}
+}

@@ -62,6 +62,7 @@ type PlannedTask struct {
 	DependsOn []int    `json:"depends_on"`
 	Agent     string   `json:"agent"`
 	Check     string   `json:"check"`
+	Size      string   `json:"size"`
 }
 type Plan struct {
 	Summary string        `json:"summary"`

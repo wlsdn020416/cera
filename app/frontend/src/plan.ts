@@ -56,7 +56,7 @@ export function planner(planning: (value: boolean) => void, useRun: (path: strin
         const list = element('ol')
         for (const task of draft.tasks) {
           const li = element('li', task.title)
-          li.append(element('small', task.agent + ' · ' + (task.scope || []).join(', ')))
+          li.append(element('small', task.agent + ' · 크기 ' + ({ small: '작음', medium: '보통', large: '큼' }[task.size] ?? task.size) + ' · ' + (task.scope || []).join(', ')))
           list.append(li)
         }
         proposal.append(element('p', draft.summary), list)

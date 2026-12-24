@@ -109,6 +109,11 @@ UPDATE reports SET applied = 1 WHERE status = 'blocked' AND EXISTS (
 -- 이전 버전은 pending 저장 직후 바로 보냈으므로 전송 여부를 알 수 없다.
 UPDATE messages SET delivered='unknown' WHERE sender='engine' AND delivered='pending';
 `,
+	`
+-- 작업 크기(계획이 정함)와 실제로 띄운 모델 표시.
+ALTER TABLE tasks ADD COLUMN size TEXT NOT NULL DEFAULT 'medium';
+ALTER TABLE tasks ADD COLUMN model TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // Open은 dir(.cera 폴더)을 만들고 DB를 열어 최신 스키마로 올린다.

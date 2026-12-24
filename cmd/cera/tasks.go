@@ -68,13 +68,17 @@ func printRun(v daemon.RunView) {
 		fmt.Printf("  실행 브랜치: %s\n", v.Branch)
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(w, "  작업\t상태\t에이전트\t의존\t제목\t안내")
+	fmt.Fprintln(w, "  작업\t상태\t에이전트\t크기·모델\t의존\t제목\t안내")
 	for _, t := range v.Tasks {
 		deps := []string{}
 		for _, d := range t.DependsOn {
 			deps = append(deps, fmt.Sprintf("#%d", d))
 		}
-		fmt.Fprintf(w, "  #%d\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.State, t.Agent, dash(strings.Join(deps, ",")), t.Title, dash(t.Note))
+		size := t.Model
+		if size == "" {
+			size = t.Size
+		}
+		fmt.Fprintf(w, "  #%d\t%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.State, t.Agent, dash(size), dash(strings.Join(deps, ",")), t.Title, dash(t.Note))
 	}
 	w.Flush()
 }

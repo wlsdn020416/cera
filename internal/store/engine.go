@@ -44,6 +44,8 @@ type TaskRow struct {
 	DependsOn        []int64  `json:"depends_on"` // 작업 ID
 	Agent            string   `json:"agent"`
 	Check            string   `json:"check,omitempty"`
+	Size             string   `json:"size"`            // small | medium | large (계획이 정함)
+	Model            string   `json:"model,omitempty"` // 마지막으로 띄운 작업자의 모델 표시
 	State            string   `json:"state"`
 	Attempt          int      `json:"attempt"`
 	Worktree         string   `json:"worktree,omitempty"`
@@ -55,6 +57,19 @@ type TaskRow struct {
 	Updated          int64    `json:"updated_ms"`
 }
 
+// Sizes는 작업 크기 순서다(작은 것부터).
+var Sizes = []string{"small", "medium", "large"}
+
+// NormSize는 알 수 없는 크기를 medium으로 맞춘다.
+func NormSize(s string) string {
+	for _, v := range Sizes {
+		if s == v {
+			return s
+		}
+	}
+	return "medium"
+}
+
 // NewTask는 CreateRun에 넘기는 작업 초안이다. DependsOn은 같은 계획 안의 순번(1부터).
 type NewTask struct {
 	Title     string
@@ -63,6 +78,7 @@ type NewTask struct {
 	DependsOn []int
 	Agent     string
 	Check     string
+	Size      string // small | medium | large, 비면 medium
 }
 
 // CreateRun은 계획 초안(draft 실행과 planned 작업들)을 한 번에 만든다. specPath(id)는 작업 ID로 지시 파일 경로를 만든다.
@@ -88,8 +104,8 @@ func (s *Store) CreateRun(ctx context.Context, goal, summary, repo string, tasks
 	ids := make([]int64, len(tasks))
 	for i, t := range tasks {
 		scope, _ := json.Marshal(nonNil(t.Scope))
-		res, err := tx.ExecContext(ctx, `INSERT INTO tasks(run_id, seq, title, spec_path, spec_body, scope, agent, check_cmd, state, updated_ms) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-			runID, i+1, t.Title, "", t.Spec, string(scope), t.Agent, t.Check, "planned", ms)
+		res, err := tx.ExecContext(ctx, `INSERT INTO tasks(run_id, seq, title, spec_path, spec_body, scope, agent, check_cmd, size, state, updated_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+			runID, i+1, t.Title, "", t.Spec, string(scope), t.Agent, t.Check, NormSize(t.Size), "planned", ms)
 		if err != nil {
 			return Run{}, nil, err
 		}
@@ -198,13 +214,13 @@ func (s *Store) SetRun(ctx context.Context, id int64, from []string, to string, 
 }
 
 const taskCols = `id, run_id, seq, title, spec_path, scope, depends_on, agent, check_cmd, state, attempt,
- COALESCE(worktree,''), COALESCE(branch,''), COALESCE(terminal,''), COALESCE(session_id,''), start_turn, note, updated_ms, spec_body, dispatch_failures, work_started_ms`
+ COALESCE(worktree,''), COALESCE(branch,''), COALESCE(terminal,''), COALESCE(session_id,''), start_turn, note, updated_ms, spec_body, dispatch_failures, work_started_ms, size, model`
 
 func scanTask(sc interface{ Scan(...any) error }) (TaskRow, error) {
 	var t TaskRow
 	var scope, deps string
 	err := sc.Scan(&t.ID, &t.RunID, &t.Seq, &t.Title, &t.SpecPath, &scope, &deps, &t.Agent, &t.Check, &t.State, &t.Attempt,
-		&t.Worktree, &t.Branch, &t.Terminal, &t.SessionID, &t.StartTurn, &t.Note, &t.Updated, &t.SpecBody, &t.DispatchFailures, &t.WorkStarted)
+		&t.Worktree, &t.Branch, &t.Terminal, &t.SessionID, &t.StartTurn, &t.Note, &t.Updated, &t.SpecBody, &t.DispatchFailures, &t.WorkStarted, &t.Size, &t.Model)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -262,7 +278,7 @@ type Change struct {
 	Data    any
 }
 
-var taskSettable = []string{"dispatch_failures", "work_started_ms", "attempt", "worktree", "branch", "terminal", "session_id", "start_turn", "note", "agent"}
+var taskSettable = []string{"dispatch_failures", "work_started_ms", "attempt", "worktree", "branch", "terminal", "session_id", "start_turn", "note", "agent", "model"}
 
 // UpdateTask는 조건부 전이를 한 트랜잭션으로 한다. 상태가 기대와 다르면 ErrStale.
 func (s *Store) UpdateTask(ctx context.Context, id int64, c Change) (TaskRow, error) {

@@ -121,15 +121,17 @@ type Finding struct {
 
 // Config는 프로젝트별 엔진 설정이다(.cera/config.json에서 덮어쓴다).
 type Config struct {
-	Root            string              `json:"-"`
-	CeraExe         string              `json:"-"` // 작업자가 cera report에 쓸 실행 파일 경로
-	Concurrency     int                 `json:"concurrency"`
-	MaxAttempts     int                 `json:"max_attempts"`
-	Agents          map[string][]string `json:"agents"` // 에이전트 이름 → 실행 명령(첫 지시는 끝에 붙는다)
-	DefaultAgent    string              `json:"default_agent"`
-	WorkTimeoutMin  int                 `json:"work_timeout_min"`
-	CheckTimeoutSec int                 `json:"check_timeout_sec"`
-	StartTimeoutSec int                 `json:"start_timeout_sec"` // dispatched에서 working이 될 때까지
+	Root         string              `json:"-"`
+	CeraExe      string              `json:"-"` // 작업자가 cera report에 쓸 실행 파일 경로
+	Concurrency  int                 `json:"concurrency"`
+	MaxAttempts  int                 `json:"max_attempts"`
+	Agents       map[string][]string `json:"agents"` // 에이전트 이름 → 실행 명령(첫 지시는 끝에 붙는다)
+	DefaultAgent string              `json:"default_agent"`
+	// Sizes는 에이전트별·작업 크기별로 실행 명령에 덧붙일 옵션이다(모델 고르기). 예: claude.small = ["--model","haiku"].
+	Sizes           map[string]map[string][]string `json:"sizes"`
+	WorkTimeoutMin  int                            `json:"work_timeout_min"`
+	CheckTimeoutSec int                            `json:"check_timeout_sec"`
+	StartTimeoutSec int                            `json:"start_timeout_sec"` // dispatched에서 working이 될 때까지
 }
 
 // DefaultConfig는 기본 설정이다.
@@ -140,8 +142,21 @@ func DefaultConfig(root, ceraExe string) Config {
 			"claude": {"claude", "--permission-mode", "acceptEdits"},
 			"codex":  {"codex", "--no-daemon"},
 		},
+		Sizes: map[string]map[string][]string{
+			"claude": {"small": {"--model", "haiku"}, "medium": {"--model", "sonnet"}, "large": {"--model", "opus"}},
+			"codex": {
+				"small":  {"-c", "model_reasoning_effort=\"low\""},
+				"medium": {"-c", "model_reasoning_effort=\"medium\""},
+				"large":  {"-c", "model_reasoning_effort=\"high\""},
+			},
+		},
 		WorkTimeoutMin: 60, CheckTimeoutSec: 600, StartTimeoutSec: 120,
 	}
+}
+
+// SizeArgs는 에이전트와 크기에 맞는 덧붙일 옵션이다(없으면 nil: 에이전트 기본 모델).
+func (c Config) SizeArgs(agent, size string) []string {
+	return append([]string(nil), c.Sizes[agent][size]...)
 }
 
 // LoadConfig는 기본 설정 위에 <root>/.cera/config.json을 덮어쓴다(없으면 기본값).
@@ -179,6 +194,17 @@ func LoadConfig(root, ceraExe string) (Config, error) {
 	for k, v := range over.Agents {
 		if len(v) > 0 {
 			cfg.Agents[k] = v
+		}
+	}
+	// 크기별 옵션은 에이전트·크기 단위로 덮어쓴다. 빈 배열 []이면 그 크기에서 에이전트 기본 모델을 쓴다.
+	for agent, sizes := range over.Sizes {
+		if cfg.Sizes[agent] == nil {
+			cfg.Sizes[agent] = map[string][]string{}
+		}
+		for size, args := range sizes {
+			if args != nil {
+				cfg.Sizes[agent][size] = args
+			}
 		}
 	}
 	return cfg, nil

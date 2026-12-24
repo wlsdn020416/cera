@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -290,8 +291,10 @@ func (e *Engine) dispatch(ctx context.Context, run store.Run, t store.TaskRow) e
 	if w != nil && w.Live && w.Labels["cera.project"] != e.cfg.Root {
 		return errors.New("다른 프로젝트의 작업자 라벨")
 	}
+	model := t.Model
 	if w == nil || !w.Live {
 		argv, sessionID, err := e.agentArgv(t)
+		model = e.modelLabel(t)
 		if err != nil {
 			return err
 		}
@@ -311,7 +314,7 @@ func (e *Engine) dispatch(ctx context.Context, run store.Run, t store.TaskRow) e
 		return errors.New("빈 터미널 주소")
 	}
 	nt, err := e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StDispatched}, Key: key + "/done", Type: "task.started",
-		Set: map[string]any{"terminal": w.Address, "start_turn": w.Turn, "session_id": t.SessionID}, Data: map[string]any{"terminal": w.Address}})
+		Set: map[string]any{"terminal": w.Address, "start_turn": w.Turn, "session_id": t.SessionID, "model": model}, Data: map[string]any{"terminal": w.Address, "size": t.Size, "model": model}})
 	if err == nil && w.Live && w.Status != "" {
 		e.workerState(ctx, nt, *w)
 	}
@@ -325,6 +328,8 @@ func (e *Engine) agentArgv(t store.TaskRow) ([]string, string, error) {
 		return nil, "", fmt.Errorf("unknown agent %q (set it in .cera/config.json)", t.Agent)
 	}
 	argv := append([]string{}, base...)
+	// 크기에 맞는 모델 옵션은 값을 여러 개 받는 옵션들보다 앞에 둔다.
+	argv = append(argv, e.cfg.SizeArgs(t.Agent, EffectiveSize(t))...)
 	sid := ""
 	if t.Agent == "claude" {
 		sid = uuid4()
@@ -362,6 +367,34 @@ func claudeAllowed(check, ceraExe string) []string {
 		}
 	}
 	return rules
+}
+
+// EffectiveSize는 새 작업자를 띄울 때 쓸 크기다: 계획의 크기에서 지금까지의 시도 횟수만큼 한 단계씩 올린다
+// (검사 실패·반려·다시 시도마다 시도 번호가 오른다). 이미 떠 있는 작업자는 바꾸지 않는다.
+func EffectiveSize(t store.TaskRow) string {
+	base := store.NormSize(t.Size)
+	i := slices.Index(store.Sizes, base) + t.Attempt
+	if i >= len(store.Sizes) {
+		i = len(store.Sizes) - 1
+	}
+	return store.Sizes[i]
+}
+
+// modelLabel은 화면에 보여 줄 "크기 · 모델" 표시다.
+func (e *Engine) modelLabel(t store.TaskRow) string {
+	size := EffectiveSize(t)
+	args := e.cfg.SizeArgs(t.Agent, size)
+	for i, a := range args {
+		if (a == "--model" || a == "-m") && i+1 < len(args) {
+			return size + " · " + args[i+1]
+		}
+		if a == "-c" && i+1 < len(args) {
+			if v, ok := strings.CutPrefix(args[i+1], "model_reasoning_effort="); ok {
+				return size + " · 추론 " + strings.Trim(v, "\"")
+			}
+		}
+	}
+	return size
 }
 
 // claudeSettings는 작업자 세션 환경(PATH 앞에 cera 폴더)을 정하는 --settings JSON이다.

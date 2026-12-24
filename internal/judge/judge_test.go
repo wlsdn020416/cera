@@ -19,7 +19,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
-const planJSON = `{"summary":"문서","tasks":[{"title":"사용법","spec":"명령 예시 추가","scope":["README.md"],"depends_on":[],"agent":"codex","check":"go test ./..."}]}`
+const planJSON = `{"summary":"문서","tasks":[{"title":"사용법","spec":"명령 예시 추가","scope":["README.md"],"depends_on":[],"agent":"codex","check":"go test ./...","size":"small"}]}`
 const reviewJSON = `{"verdict":"concerns","summary":"경계 검사 누락","findings":[{"task_id":7,"file":"main.go","line":9,"severity":"high","reason":"빈 입력에서 첫 원소 접근 시 패닉"}]}`
 
 type fakeRunner func(ctx context.Context, dir, name string, args []string, stdin []byte) ([]byte, []byte, error)

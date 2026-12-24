@@ -45,7 +45,7 @@ function info(task: store.TaskRow, detail?: engine.TaskDetail, error?: string) {
   name.prepend(bee(task.agent))
   const meta = element('dl')
   for (const [key, value] of [
-    ['에이전트', task.agent], ['브랜치', task.branch], ['Worktree', task.worktree],
+    ['에이전트', task.agent], ['크기·모델', task.model || (sizeText[task.size] ?? task.size) + ' (배정 전)'], ['브랜치', task.branch], ['Worktree', task.worktree],
     ['시도 번호', String(task.attempt)], ['검사 명령', task.check],
   ]) {
     if (key === '검사 명령' && !value) continue
@@ -84,6 +84,8 @@ function documentView(tab: string, data: engine.TaskDetail) {
   }
   return root
 }
+
+const sizeText: Record<string, string> = { small: '작음', medium: '보통', large: '큼' }
 
 export function taskPanel(changed: (project: string, task?: store.TaskRow) => void) {
   const content = byId('content')
