@@ -212,11 +212,11 @@ func (e *Engine) cleanupRun(ctx context.Context, l Lander, runID int64, branch, 
 	cleaned := []string{}
 	tasks, _ := e.st.RunTasks(ctx, runID)
 	for _, t := range tasks {
-		if t.Worktree != "" && e.git.RemoveWorktree(ctx, t.Worktree, false) == nil {
+		if t.Worktree != "" && e.removeWorktree(ctx, t.Worktree, false) == nil {
 			cleaned = append(cleaned, t.Worktree)
 		}
 	}
-	if wt := e.runWorktree(runID); e.git.RemoveWorktree(ctx, wt, false) == nil {
+	if wt := e.runWorktree(runID); e.removeWorktree(ctx, wt, false) == nil {
 		cleaned = append(cleaned, wt)
 	}
 	names := []string{}

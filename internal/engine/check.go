@@ -110,12 +110,15 @@ func (e *Engine) checkCommit(ctx context.Context, t store.TaskRow, sha, path str
 	defer func() {
 		cleanup, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer stop()
-		if err := e.git.RemoveWorktree(cleanup, dir, true); err != nil {
+		if err := e.removeWorktree(cleanup, dir, true); err != nil {
 			e.log.Printf("remove check worktree %s: %v", dir, err)
 		}
 	}()
 	if !e.current(checkCtx, t) {
 		return false, store.ErrStale
+	}
+	if err := e.prepareWorktree(checkCtx, dir); err != nil {
+		return false, err
 	}
 	output, passed, err := e.runChecks(checkCtx, dir, t.Check, timeout)
 	if ctx.Err() != nil {

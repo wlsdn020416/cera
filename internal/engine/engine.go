@@ -132,6 +132,8 @@ type Config struct {
 	WorkTimeoutMin  int                            `json:"work_timeout_min"`
 	CheckTimeoutSec int                            `json:"check_timeout_sec"`
 	StartTimeoutSec int                            `json:"start_timeout_sec"` // dispatched에서 working이 될 때까지
+	// Worktree는 worktree를 만든 뒤 할 준비다(git에 없는 node_modules·생성 코드 등). setup.go.
+	Worktree WorktreeSetup `json:"worktree"`
 	// WorkerFile은 작업자 설정(스킬·MCP·auto mode) 파일이다. 작업자를 띄울 때마다 새로 읽는다(빈 값이면 모두 끔).
 	WorkerFile string `json:"-"`
 }
@@ -177,6 +179,9 @@ func LoadConfig(root, ceraExe string) (Config, error) {
 	}
 	if over.Concurrency > 0 {
 		cfg.Concurrency = over.Concurrency
+	}
+	if !over.Worktree.empty() {
+		cfg.Worktree = over.Worktree
 	}
 	if over.MaxAttempts > 0 {
 		cfg.MaxAttempts = over.MaxAttempts
@@ -231,6 +236,8 @@ type Engine struct {
 	busyMu    sync.Mutex
 	wg        sync.WaitGroup
 	runChecks func(ctx context.Context, dir, line string, timeout time.Duration) (string, bool, error)
+	prepMu    sync.Mutex
+	prepared  map[string]string // worktree → 적용한 준비 설정(같은 준비를 두 번 하지 않는다)
 }
 
 // New는 엔진을 만든다. Loop를 돌려야 실행이 진행된다.
@@ -245,7 +252,7 @@ func New(cfg Config, st *store.Store, git Git, judge Judge, rt Runtime, logger *
 		notify = func() {}
 	}
 	return &Engine{cfg: cfg, st: st, git: git, judge: judge, rt: rt, log: logger, notify: notify, now: time.Now,
-		kickc: make(chan struct{}, 1), busy: map[string]bool{}, runChecks: runCheck}
+		kickc: make(chan struct{}, 1), busy: map[string]bool{}, runChecks: runCheck, prepared: map[string]string{}}
 }
 
 // Config는 현재 설정이다.
@@ -409,6 +416,9 @@ func (e *Engine) StartRun(ctx context.Context, runID int64) (store.Run, error) {
 		return run, err
 	}
 	if err := e.git.EnsureWorktree(ctx, e.runWorktree(runID), branch); err != nil {
+		return run, err
+	}
+	if err := e.prepareWorktree(ctx, e.runWorktree(runID)); err != nil {
 		return run, err
 	}
 	fields := map[string]any{"base_commit": base, "branch": branch}

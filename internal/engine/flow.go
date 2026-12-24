@@ -261,6 +261,9 @@ func (e *Engine) dispatch(ctx context.Context, run store.Run, t store.TaskRow) e
 	if err := e.git.EnsureWorktree(ctx, wt, br); err != nil {
 		return err
 	}
+	if err := e.prepareWorktree(ctx, wt); err != nil {
+		return err
+	}
 	// intent: 띄우기 전에 상태와 키를 먼저 남긴다.
 	if t.State != StDispatched || t.Worktree == "" || t.Branch == "" {
 		if _, err := e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StReady, StSendFailed, StDispatched}, To: StDispatched, Key: key + "/intent",
@@ -903,7 +906,7 @@ func (e *Engine) cleanupTask(ctx context.Context, t store.TaskRow) {
 	if t.Worktree == "" {
 		return
 	}
-	if err := e.git.RemoveWorktree(ctx, t.Worktree, false); err != nil {
+	if err := e.removeWorktree(ctx, t.Worktree, false); err != nil {
 		e.mu.Lock()
 		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StMerged}, Set: map[string]any{"note": "worktree를 지우지 못함(남은 변경 확인): " + err.Error()}})
 		e.mu.Unlock()
