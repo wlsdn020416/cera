@@ -1,4 +1,5 @@
 import { TerminalTail } from '../wailsjs/go/main/App'
+import { notify } from './notify'
 
 // 앱(또는 CLI)에서 띄운 세션 터미널이 끝나면(예: 신뢰 창에서 종료) 마지막 화면을 알림으로 보여 주고
 // 끝난 터미널을 정리한다. 사람이 "터미널 닫기"로 끝낸 것은 알리지 않는다.
@@ -11,6 +12,7 @@ export function sessionNotices() {
     ended.add(address)
     let last = ''
     try { last = (await TerminalTail(address, true)).slice(-2).join(' · ') } catch { /* 이미 지워짐 */ }
+    notify('ended:' + address, '⌨ ' + title + ' 터미널이 끝났습니다', last)
     window.dispatchEvent(new CustomEvent('cera:notice', { detail: { text: '⌨ ' + title + ' 터미널이 끝났습니다' + (last ? ' — ' + last : ''), ms: 20000 } }))
   })
 }

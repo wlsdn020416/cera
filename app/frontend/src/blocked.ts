@@ -1,5 +1,6 @@
 import { Answer, OpenTerminal, TerminalAnswer } from '../wailsjs/go/main/App'
 import { errorText } from './bridge'
+import { notify } from './notify'
 import { byId } from './ui'
 
 export interface BlockedWorker {
@@ -58,6 +59,7 @@ export function blockedPopup() {
     render()
     dialog.showModal()
     yes.focus()
+    notify('blocked:' + key(next), '작업자가 답을 기다립니다 · ' + next.label, what.textContent + (next.msg ? '\n' + next.msg : ''))
   }
 
   async function answer(value: 'yes' | 'no') {

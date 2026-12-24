@@ -1,6 +1,7 @@
 import { Decide } from '../wailsjs/go/main/App'
 import type { daemon, store } from '../wailsjs/go/models'
 import { errorText } from './bridge'
+import { notify } from './notify'
 import { byId } from './ui'
 
 // 승인 팝업: 작업이 "확인 대기"가 되면 화면 가운데에 띄운다(오른쪽 패널의 승인 버튼은 놓치기 쉬웠다).
@@ -40,6 +41,7 @@ export function approvalPopup(select: (taskId: number) => void, rejectSelected: 
     select(next.id)
     dialog.showModal()
     approve.focus()
+    notify('approval:' + key(path, next), '확인이 필요합니다', title.textContent + ' · 검사와 심사를 통과했습니다')
   }
 
   approve.onclick = async () => {

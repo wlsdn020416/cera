@@ -1,6 +1,7 @@
 import { Concurrency, SaveWorkerSettings, SetConcurrency, WorkerSettings } from '../wailsjs/go/main/App'
 import type { claudeinv, engine } from '../wailsjs/go/models'
 import { errorText } from './bridge'
+import { notifyEnabled, setNotifyEnabled } from './notify'
 import { byId, element } from './ui'
 
 // 작업자 설정창: auto mode, 도구, 스킬·플러그인·MCP를 체크박스로 켜고 끈다.
@@ -30,6 +31,29 @@ export function settingsDialog() {
   const countError = element('p')
   countError.setAttribute('role', 'alert')
   countBox.append(countError)
+
+  // Windows 알림: 바로 적용한다(저장 버튼과 무관). 처음 켤 때 Windows에 Cera 알림을 등록한다.
+  const notifyBox = element('input')
+  notifyBox.type = 'checkbox'
+  const notifyRow = element('label')
+  notifyRow.className = 'opt'
+  notifyRow.append(notifyBox, element('span', 'Windows 알림 받기'), element('small', '창을 보고 있지 않을 때, 작업자가 답을 기다리거나 확인이 필요하거나 실행이 끝나면 알려 줍니다. 처음 켜면 Windows에 Cera 알림을 등록합니다(현재 사용자 레지스트리).'))
+  const notifyError = element('p')
+  notifyError.setAttribute('role', 'alert')
+  const notifyGroup = group('알림', '', [notifyRow])
+  notifyGroup.append(notifyError)
+  notifyBox.onchange = async () => {
+    notifyError.textContent = ''
+    notifyBox.disabled = true
+    try {
+      await setNotifyEnabled(notifyBox.checked)
+    } catch (e) {
+      notifyBox.checked = false
+      notifyError.textContent = '알림을 켜지 못했습니다 · ' + errorText(e)
+    } finally {
+      notifyBox.disabled = false
+    }
+  }
 
   function showCount(value?: number) {
     saved = value
@@ -101,7 +125,9 @@ export function settingsDialog() {
     const mine = skills.filter(s => s.source !== 'synced')
     const synced = skills.filter(s => s.source === 'synced')
     const mcp = inv.mcp ?? []
+    notifyBox.checked = notifyEnabled()
     body.replaceChildren(
+      notifyGroup,
       countBox,
       group('권한', '', [
         check('auto_mode', '1', 'auto mode', ws.auto_mode, '허락을 묻는 창을 Claude가 판단해 넘깁니다. 끄면 파일 편집과 미리 허용한 명령(검사·커밋·보고)만 묻지 않습니다.'),

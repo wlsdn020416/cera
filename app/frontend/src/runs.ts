@@ -13,6 +13,7 @@ import { saveChoice, savedChoice, type Choice } from './remember'
 import { shortcuts } from './shortcuts'
 import { approvalPopup } from './approval'
 import { blockedPopup } from './blocked'
+import { notify } from './notify'
 import { taskPanel } from './taskpanel'
 import { terminalBar } from './terminal'
 import { byId, canDecide } from './ui'
@@ -112,6 +113,27 @@ export function workspace() {
       online && !project ? '등록된 프로젝트가 없습니다.' : '')
   }
 
+  // 실행이 끝나거나 작업이 실패하면 Windows 알림(켜져 있고 창을 안 보고 있을 때). 처음 읽은 상태는 알리지 않는다.
+  const seen = new Map<string, string>()
+  function announce(latest: daemon.RunView[]) {
+    for (const r of latest) {
+      const rk = project + '|run|' + r.id
+      const before = seen.get(rk)
+      if (before !== undefined && before !== r.state && r.state === 'done') {
+        notify('done:' + rk, '실행 #' + r.id + ' 완료', '모든 작업이 병합됐습니다. ' + (r.base_branch || 'main') + '에 합칠 수 있습니다.')
+      }
+      seen.set(rk, r.state)
+      for (const t of r.tasks ?? []) {
+        const tk = project + '|task|' + t.id + '|' + t.attempt
+        const was = seen.get(tk)
+        if (was !== undefined && was !== t.state && t.state === 'failed') {
+          notify('failed:' + tk, '작업 #' + t.id + ' 실패', t.title + (t.note ? ' · ' + t.note : ''))
+        }
+        seen.set(tk, t.state)
+      }
+    }
+  }
+
   function recipients() {
     const tasks = run?.tasks ?? []
     const known = new Set<string>()
@@ -198,6 +220,7 @@ export function workspace() {
     try {
       const latest = await Runs(project)
       if (request !== generation) return
+      announce(latest ?? [])
       runs = latest ?? []
       failure = ''
       if (!restored) {

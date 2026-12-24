@@ -25,8 +25,9 @@ import (
 type App struct {
 	ctx context.Context
 
-	mu  sync.Mutex
-	cli *api.Client
+	mu    sync.Mutex
+	cli   *api.Client
+	notes notifier
 }
 
 func NewApp() *App { return &App{} }
@@ -146,7 +147,6 @@ func (a *App) Send(address, text, key string) (daemon.SendResult, error) {
 	err = cli.Call(ctx, "worker.send", map[string]any{"address": address, "text": text, "key": key}, &r)
 	return r, err
 }
-
 
 // findCera는 데몬을 띄울 cera 실행 파일을 찾는다: CERA_BIN, 앱 옆, 개발 중이면 저장소 bin/, PATH.
 func findCera() string {
