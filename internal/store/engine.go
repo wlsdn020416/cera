@@ -28,6 +28,12 @@ type Run struct {
 	State      string `json:"state"` // draft, queued, running, paused, done, cancelled
 	CreatedMs  int64  `json:"created_ms"`
 	FinishedMs int64  `json:"finished_ms,omitempty"`
+	// BaseBranch는 실행을 시작할 때 체크아웃돼 있던 브랜치다(main에 합칠 대상). 예전 실행은 빈 값.
+	BaseBranch string `json:"base_branch,omitempty"`
+	// Landed*는 결과를 대상 브랜치에 합친 기록이다.
+	LandedInto   string `json:"landed_into,omitempty"`
+	LandedCommit string `json:"landed_commit,omitempty"`
+	LandedMs     int64  `json:"landed_ms,omitempty"`
 }
 
 // TaskRow는 tasks 표의 한 줄 전체다.
