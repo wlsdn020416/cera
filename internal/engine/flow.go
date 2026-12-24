@@ -328,9 +328,9 @@ func (e *Engine) agentArgv(t store.TaskRow) ([]string, string, error) {
 	sid := ""
 	if t.Agent == "claude" {
 		sid = uuid4()
-		// 지시 파일은 worktree 밖(.cera/tasks)에 있어 읽을 때마다 허락을 묻는다: 그 폴더만 허용.
+		// 지시·반려 의견·검사 출력 파일은 worktree 밖(.cera/...)에 있어 읽을 때마다 허락을 묻는다: 그 폴더들만 허용.
 		// --add-dir은 값을 여러 개 받으므로 반드시 다른 옵션 앞에 둔다(뒤에 두면 첫 지시를 폴더로 먹는다).
-		argv = append(argv, "--add-dir", filepath.Dir(t.SpecPath), "--session-id", sid)
+		argv = append(argv, "--add-dir", filepath.Dir(t.SpecPath), e.ceraDir("feedback"), e.ceraDir("checks"), "--session-id", sid)
 	}
 	first := fmt.Sprintf("작업 지시 파일 %s 을 읽고 그대로 작업하세요. 끝나면 그 파일 맨 아래 '보고' 절의 명령을 실행해야 작업이 끝난 것으로 처리됩니다.", t.SpecPath)
 	return append(argv, first), sid, nil

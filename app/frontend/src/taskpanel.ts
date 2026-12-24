@@ -89,7 +89,7 @@ export function taskPanel(changed: (project: string, task?: store.TaskRow) => vo
   const content = byId('content')
   const approve = byId<HTMLButtonElement>('approve')
   const reject = byId<HTMLButtonElement>('reject')
-  const retry = byId<HTMLButtonElement>('retry')
+  const retry = byId<HTMLButtonElement>('retry-task')
   const canRetry = (state: string) => state === 'failed' || state === 'send_failed' || state === 'timed_out'
   const comment = byId<HTMLInputElement>('comment')
   const cancel = byId<HTMLButtonElement>('cancel')

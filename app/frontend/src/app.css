@@ -54,7 +54,7 @@ article code { color: var(--honey); padding: 2px 4px; }
 }
 
 #badge:not(:empty) { margin-left: auto; background: var(--base); padding: 2px 9px; border-radius: 5px; }
-#details { padding: 16px; overflow: auto; flex: 1; overflow-wrap: anywhere; font-size: 13px; }
+#details { padding: 16px; overflow: auto; flex: 1; min-height: 0; overflow-wrap: anywhere; font-size: 13px; }
 #details > h3 { display: flex; align-items: center; gap: 9px; font-size: 15px; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; margin: 16px 0; }
 dd, dt { font-size: 12px; }
@@ -65,7 +65,7 @@ dd { font-family: var(--font-mono); }
 #details section h3 { color: var(--wax); font-size: 13px; margin-bottom: 6px; }
 #details code { display: block; margin: 10px 0 2px; color: var(--honey); font-size: 12px; }
 .note { padding: 8px 10px; border-left: 2px solid var(--honey); background: var(--raised); }
-#decision { padding: 14px; border-top: 1px solid var(--line); }
+#decision { padding: 14px; border-top: 1px solid var(--line); flex-shrink: 0; }
 #actions, #rejection { display: flex; gap: 8px; }
 #actions button { padding: 8px 12px; flex: 1; }
 #approve:enabled {
@@ -78,8 +78,8 @@ dd { font-family: var(--font-mono); }
 #approve:enabled:hover { background: #93e48a; }
 #approve:enabled kbd, #send:enabled, #submit-plan:enabled { color: var(--base); }
 #approve:enabled kbd { background: transparent; border-color: #41863b; }
-#retry:enabled { color: var(--honey); border-color: #7a5a1e; background: #2a2114; }
-#retry:enabled:hover { border-color: var(--honey); }
+#retry-task:enabled { color: var(--honey); border-color: #7a5a1e; background: #2a2114; }
+#retry-task:enabled:hover { border-color: var(--honey); }
 #comment { flex: 1; font-size: 13px; }
 [role=alert]:not(:empty) { color: var(--red); font-size: 13px; overflow-wrap: anywhere; max-height: 68px; overflow: auto; margin: 6px 0; }
 

@@ -109,7 +109,7 @@ main {
   grid-template-columns: clamp(248px, 23vw, 354px) minmax(0, 1fr) clamp(236px, 23vw, 352px);
   grid-template-rows: minmax(0, 1fr);
 }
-.panel { background: var(--surface); display: flex; flex-direction: column; min-width: 0; }
+.panel { background: var(--surface); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .panel > header, .monitor header {
   padding: 0 15px;
   height: 40px;
