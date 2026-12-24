@@ -236,7 +236,7 @@ export function taskPanel(changed: (project: string, task?: store.TaskRow) => vo
     byId('context').textContent = task ? '#' + task.id + ' · ' + task.title : ''
     const badge = byId('badge')
     badge.dataset.state = task?.state || ''
-    badge.textContent = task ? statusText(task.state) : ''
+    badge.textContent = task ? statusText(task.state, task.depends_on) : ''
     if (!task) {
       byId('details').replaceChildren(element('p', '작업을 선택하면 담당 일벌과 리뷰 결과를 확인할 수 있습니다.', 'hint'))
       return

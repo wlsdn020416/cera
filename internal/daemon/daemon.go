@@ -124,6 +124,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 
 	var watcher sync.WaitGroup
 	watcher.Go(func() { d.watchHC(ctx) })
+	watcher.Go(func() { d.watchTrust(ctx) })
 	srv := api.NewServer()
 	d.routes(srv)
 	err = srv.Serve(ctx, l)
@@ -315,6 +316,7 @@ func (d *Daemon) refreshTerm(ctx context.Context, c *hc.Client, e *hc.Event) {
 		return
 	}
 	d.mu.Lock()
+	t = keepTrustMark(d.terms[t.Address], t)
 	d.terms[t.Address] = t
 	d.broadcastLocked(liveEvent{Type: "terminal", Terminal: &t}, t.Labels["cera.project"])
 	d.mu.Unlock()

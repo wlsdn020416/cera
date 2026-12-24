@@ -25,9 +25,9 @@
   <main>
     <aside class="hive panel">
       <header><span data-pixel="hive"></span><h2>벌집</h2><span id="run-state"></span>
-        <button id="start" disabled>▶ 실행</button>
+        <button id="start" title="이 실행(작업 전체)을 시작합니다" disabled>▶ 전체 실행</button>
         <button id="land" hidden>⤴ main에 합치기</button>
-        <button id="stop" title="새 작업 배정만 멈춥니다" disabled>Ⅱ 멈춤</button>
+        <button id="stop" title="이 실행 전체의 새 작업 배정을 멈춥니다(돌고 있는 작업자는 계속합니다)" disabled>Ⅱ 전체 멈춤</button>
       </header>
       <select id="runs" aria-label="최근 실행" disabled><option>최근 실행 없음</option></select>
       <div id="run-note" role="status"></div>
