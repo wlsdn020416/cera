@@ -312,3 +312,21 @@ func cmdTask(args []string) error {
 	}
 	return nil
 }
+
+// cmdRetry: cera retry <작업>. 실패한 작업을 다음 시도로 다시 배정한다.
+func cmdRetry(args []string) error {
+	id, _, err := parseID(args, "작업")
+	if err != nil {
+		return err
+	}
+	project, err := needProject()
+	if err != nil {
+		return err
+	}
+	var t store.TaskRow
+	if err := call(time.Minute, "task.retry", map[string]any{"project": project, "task": id, "key": newKey()}, &t); err != nil {
+		return err
+	}
+	fmt.Printf("작업 #%d: %s (시도 %d)\n", t.ID, t.State, t.Attempt)
+	return nil
+}

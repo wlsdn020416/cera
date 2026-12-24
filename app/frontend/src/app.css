@@ -78,6 +78,8 @@ dd { font-family: var(--font-mono); }
 #approve:enabled:hover { background: #93e48a; }
 #approve:enabled kbd, #send:enabled, #submit-plan:enabled { color: var(--base); }
 #approve:enabled kbd { background: transparent; border-color: #41863b; }
+#retry:enabled { color: var(--honey); border-color: #7a5a1e; background: #2a2114; }
+#retry:enabled:hover { border-color: var(--honey); }
 #comment { flex: 1; font-size: 13px; }
 [role=alert]:not(:empty) { color: var(--red); font-size: 13px; overflow-wrap: anywhere; max-height: 68px; overflow: auto; margin: 6px 0; }
 

@@ -185,4 +185,16 @@ func (d *Daemon) engineRoutes(s *api.Server) {
 		}
 		return t, nil
 	}))
+	// task.retry {project, task, key}: 실패·배정 실패·시간 초과 작업을 다음 시도로 다시 배정.
+	s.Handle("task.retry", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		var in projectParams
+		if err := decode(p, &in); err != nil {
+			return nil, err
+		}
+		t, err := e.Retry(ctx, in.Task, in.Key)
+		if err != nil {
+			return nil, api.Errorf("retry_failed", "%v", storeErr(err))
+		}
+		return t, nil
+	}))
 }

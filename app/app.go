@@ -379,6 +379,13 @@ func (a *App) Decide(project string, task int64, decision, comment, key string) 
 	return out, err
 }
 
+// Retry는 실패한 작업(failed, send_failed, timed_out)을 다음 시도로 다시 배정한다.
+func (a *App) Retry(project string, task int64, key string) (store.TaskRow, error) {
+	var out store.TaskRow
+	err := a.call(time.Minute, "task.retry", map[string]any{"project": project, "task": task, "key": key}, &out)
+	return out, err
+}
+
 // Answer는 막힘 배너의 [예]/[아니오]다. 데몬이 화면의 선택 창을 읽어 그 답으로 옮겨 누른다.
 func (a *App) Answer(project string, task int64, answer, key string) error {
 	return a.call(15*time.Second, "task.keys", map[string]any{"project": project, "task": task, "answer": answer, "key": key}, nil)

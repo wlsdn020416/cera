@@ -1,4 +1,4 @@
-import { Decide, TaskDetail, TaskDiff } from '../wailsjs/go/main/App'
+import { Decide, Retry, TaskDetail, TaskDiff } from '../wailsjs/go/main/App'
 import type { engine, store } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import { diffView } from './diffview'
@@ -89,6 +89,8 @@ export function taskPanel(changed: (project: string, task?: store.TaskRow) => vo
   const content = byId('content')
   const approve = byId<HTMLButtonElement>('approve')
   const reject = byId<HTMLButtonElement>('reject')
+  const retry = byId<HTMLButtonElement>('retry')
+  const canRetry = (state: string) => state === 'failed' || state === 'send_failed' || state === 'timed_out'
   const comment = byId<HTMLInputElement>('comment')
   const cancel = byId<HTMLButtonElement>('cancel')
   const error = byId('decision-error')
@@ -105,8 +107,11 @@ export function taskPanel(changed: (project: string, task?: store.TaskRow) => vo
   let ready = false
 
   function controls() {
-    byId('decision').hidden = !task || !canDecide(task.state)
-    approve.disabled = reject.disabled = busy || !ready
+    const again = !!task && canRetry(task.state)
+    byId('decision').hidden = !task || !(canDecide(task.state) || again)
+    approve.hidden = reject.hidden = again
+    retry.hidden = !again
+    approve.disabled = reject.disabled = retry.disabled = busy || !ready
     comment.readOnly = cancel.disabled = busy
   }
 
@@ -143,6 +148,25 @@ export function taskPanel(changed: (project: string, task?: store.TaskRow) => vo
     }
   }
 
+  async function again() {
+    const current = task
+    const path = project
+    if (!ready || busy || !current || !canRetry(current.state)) return
+    busy = true
+    controls()
+    error.textContent = ''
+    try {
+      changed(path, await Retry(path, current.id, crypto.randomUUID()))
+    } catch (e) {
+      if (project === path && task?.id === current.id) error.textContent = errorText(e)
+      changed(path)
+    } finally {
+      busy = false
+      controls()
+    }
+  }
+
+  retry.onclick = () => void again()
   approve.onclick = () => void decide(true)
   reject.onclick = () => rejecting(true)
   cancel.onclick = () => rejecting(false)

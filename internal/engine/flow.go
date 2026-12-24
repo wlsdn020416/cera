@@ -328,9 +328,9 @@ func (e *Engine) agentArgv(t store.TaskRow) ([]string, string, error) {
 	sid := ""
 	if t.Agent == "claude" {
 		sid = uuid4()
-		argv = append(argv, "--session-id", sid)
-		// 지시 파일은 worktree 밖(.cera/tasks)에 있어 읽을 때마다 허락을 묻는다: 그 폴더만 읽기 허용.
-		argv = append(argv, "--add-dir", filepath.Dir(t.SpecPath))
+		// 지시 파일은 worktree 밖(.cera/tasks)에 있어 읽을 때마다 허락을 묻는다: 그 폴더만 허용.
+		// --add-dir은 값을 여러 개 받으므로 반드시 다른 옵션 앞에 둔다(뒤에 두면 첫 지시를 폴더로 먹는다).
+		argv = append(argv, "--add-dir", filepath.Dir(t.SpecPath), "--session-id", sid)
 	}
 	first := fmt.Sprintf("작업 지시 파일 %s 을 읽고 그대로 작업하세요. 끝나면 그 파일 맨 아래 '보고' 절의 명령을 실행해야 작업이 끝난 것으로 처리됩니다.", t.SpecPath)
 	return append(argv, first), sid, nil
@@ -985,4 +985,45 @@ func (e *Engine) Reconcile(ctx context.Context, live []Worker) {
 		}
 	}
 	e.Kick()
+}
+
+// Retry는 실패한 작업(failed, send_failed, timed_out)을 다음 시도로 다시 배정한다.
+// 남은 작업자 터미널은 끝내고, worktree와 브랜치(지금까지의 커밋)는 그대로 이어 쓴다.
+// 시도 번호가 바뀌므로 배정 키도 바뀌어 새 작업자가 뜬다.
+func (e *Engine) Retry(ctx context.Context, taskID int64, key string) (store.TaskRow, error) {
+	e.mu.Lock()
+	t, err := e.st.Task(ctx, taskID)
+	if err != nil {
+		e.mu.Unlock()
+		return t, err
+	}
+	if key != "" {
+		if done, _ := e.st.HasEvent(ctx, "retry:"+key); done {
+			e.mu.Unlock()
+			return t, nil
+		}
+	}
+	retryable := []string{StFailed, StSendFailed, StTimedOut}
+	if !in(t.State, retryable...) {
+		e.mu.Unlock()
+		return t, fmt.Errorf("작업 %d은 %s 상태라 다시 시도할 수 없습니다(실패·배정 실패·시간 초과만)", t.ID, t.State)
+	}
+	next := t.Attempt + 1
+	nt, err := e.st.UpdateTask(ctx, t.ID, store.Change{From: retryable, Attempt: &t.Attempt, To: StReady, Key: keyOr(key, "retry:", ""),
+		Set:  map[string]any{"attempt": next, "terminal": "", "session_id": "", "dispatch_failures": 0, "work_started_ms": 0, "note": "다시 시도"},
+		Data: map[string]any{"from": t.State, "attempt": next}})
+	e.mu.Unlock()
+	if err != nil {
+		return t, staleMsg(err, t.State, "다시 시도")
+	}
+	if t.Terminal != "" {
+		sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		if err := e.rt.Stop(sctx, t.Terminal); err != nil {
+			e.log.Printf("task %d retry: stop old worker %s: %v", t.ID, t.Terminal, err)
+		}
+		cancel()
+	}
+	e.notify()
+	e.Kick()
+	return nt, nil
 }

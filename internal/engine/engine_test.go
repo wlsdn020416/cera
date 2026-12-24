@@ -409,3 +409,49 @@ func contains(s []string, v string) bool {
 	}
 	return false
 }
+
+// Claude 실행 명령: 값을 여러 개 받는 --add-dir 뒤에 곧바로 첫 지시가 오면 폴더로 먹힌다.
+func TestClaudeArgvKeepsFirstMessageLast(t *testing.T) {
+	e := &Engine{cfg: DefaultConfig(t.TempDir(), "cera")}
+	argv, sid, err := e.agentArgv(store.TaskRow{Agent: "claude", SpecPath: "/p/.cera/tasks/1.md"})
+	if err != nil || sid == "" {
+		t.Fatalf("sid=%q err=%v", sid, err)
+	}
+	n := len(argv)
+	if argv[n-3] != "--session-id" || argv[n-2] != sid {
+		t.Fatalf("an option without variadic values must come right before the first message: %q", argv)
+	}
+	for i, a := range argv {
+		if a == "--add-dir" && (i+2 >= n || argv[i+2] == argv[n-1]) {
+			t.Fatalf("--add-dir is directly followed by the first message: %q", argv)
+		}
+	}
+}
+
+func TestRetryFailedTask(t *testing.T) {
+	h := newHarness(t, []store.NewTask{{Title: "x", Spec: "x", Agent: "codex", Check: "fail please"}})
+	h.e.cfg.MaxAttempts = 1
+	run, tasks, _ := h.e.CreatePlan(h.ctx, "g")
+	id := tasks[0].ID
+	h.e.AcceptPlan(h.ctx, run.ID)
+	h.e.StartRun(h.ctx, run.ID)
+	h.step()
+	h.git.commits["cera/t"+fmt.Sprint(id)] = []string{"c1"}
+	h.report(id, "done")
+	h.step()
+	failed := h.want(id, StFailed)
+	if _, err := h.e.Retry(h.ctx, id, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.rt.stopped) != 1 || h.rt.stopped[0] != failed.Terminal {
+		t.Fatalf("old worker not stopped: %v", h.rt.stopped)
+	}
+	h.step()
+	tk := h.want(id, StDispatched)
+	if tk.Attempt != failed.Attempt+1 || len(h.rt.started) != 2 || tk.Terminal == failed.Terminal {
+		t.Fatalf("retry did not start a new worker: attempt %d started %d term %s", tk.Attempt, len(h.rt.started), tk.Terminal)
+	}
+	if _, err := h.e.Retry(h.ctx, id, ""); err == nil {
+		t.Fatal("retry of a working task must fail")
+	}
+}

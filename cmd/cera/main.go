@@ -59,6 +59,8 @@ func main() {
 		err = cmdDecide(args, true)
 	case "reject":
 		err = cmdDecide(args, false)
+	case "retry":
+		err = cmdRetry(args)
 	default:
 		err = fmt.Errorf("아직 없는 명령입니다: %s (cera help)", cmd)
 	}
@@ -85,6 +87,7 @@ func usage() {
   send <작업> "<글>"      작업자에게 프롬프트 보내기
   approve <작업>          승인(실행 브랜치에 병합)
   reject <작업> --comment "<의견>"  반려(작업자에게 의견 전달)
+  retry <작업>            실패한 작업을 다음 시도로 다시 배정
   report <작업> --status done|blocked|failed --summary "<한 줄>" [--file 보고.md]
                           작업자가 부르는 보고 명령
   version                 버전
