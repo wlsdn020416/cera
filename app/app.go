@@ -208,6 +208,27 @@ func (a *App) Plan(project, goal, key string) (daemon.RunView, error) {
 	return out, err
 }
 
+// EditPlan은 초안의 작업을 수정·삭제·병합하고 새 목록을 돌려준다.
+func (a *App) EditPlan(project string, run int64, edit engine.PlanEdit) (daemon.RunView, error) {
+	var out daemon.RunView
+	err := a.call(time.Minute, "plan.edit", map[string]any{"project": project, "run": run, "edit": edit}, &out)
+	return out, err
+}
+
+// Concurrency는 프로젝트의 동시 작업 수다.
+func (a *App) Concurrency(project string) (int, error) {
+	var out int
+	err := a.call(time.Minute, "concurrency.get", map[string]any{"project": project}, &out)
+	return out, err
+}
+
+// SetConcurrency는 다음 배정부터 적용할 동시 작업 수를 저장한다.
+func (a *App) SetConcurrency(project string, concurrency int) (int, error) {
+	var out int
+	err := a.call(time.Minute, "concurrency.set", map[string]any{"project": project, "concurrency": concurrency}, &out)
+	return out, err
+}
+
 // StartRun은 계획을 확정하고 실행한다. StopRun은 새 배정을 멈춘다.
 func (a *App) StartRun(project string, run int64) (daemon.RunView, error) {
 	var out daemon.RunView

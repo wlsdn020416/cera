@@ -39,6 +39,12 @@ func (d *Daemon) runView(ctx context.Context, e *engine.Engine, st *store.Store,
 	if tasks == nil {
 		tasks = []store.TaskRow{}
 	}
+	// 편집할 수 있는 초안에만 본문을 실어 최근 실행 목록이 커지지 않게 한다.
+	if r.State != "draft" {
+		for i := range tasks {
+			tasks[i].SpecBody = nil
+		}
+	}
 	return RunView{Run: r, Tasks: tasks}, err
 }
 
@@ -88,6 +94,37 @@ func (d *Daemon) engineRoutes(s *api.Server) {
 			_ = st.SaveRequest(ctx, "plan:"+in.Key, "plan.create", v)
 		}
 		return v, err
+	}))
+
+	// plan.edit {project, run, edit}: 작업 ID로 초안 하나를 편집하고 최신 목록을 돌려준다.
+	s.Handle("plan.edit", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		var in struct {
+			Run  int64           `json:"run"`
+			Edit engine.PlanEdit `json:"edit"`
+		}
+		if err := decode(p, &in); err != nil || in.Run <= 0 {
+			return nil, api.Errorf("bad_params", "실행 번호와 계획 편집 내용을 확인하세요")
+		}
+		if err := e.EditPlan(ctx, in.Run, in.Edit); err != nil {
+			return nil, api.Errorf("edit_failed", "%v", err)
+		}
+		return d.runView(ctx, e, st, in.Run)
+	}))
+
+	s.Handle("concurrency.get", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		return e.Config().Concurrency, nil
+	}))
+	s.Handle("concurrency.set", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		var in struct {
+			Concurrency int `json:"concurrency"`
+		}
+		if err := decode(p, &in); err != nil {
+			return nil, api.Errorf("bad_params", "동시 작업 수는 정수여야 합니다")
+		}
+		if err := e.SetConcurrency(in.Concurrency); err != nil {
+			return nil, api.Errorf("bad_config", "%v", err)
+		}
+		return in.Concurrency, nil
 	}))
 
 	runOp := func(op func(context.Context, *engine.Engine, int64) (store.Run, error)) api.Handler {

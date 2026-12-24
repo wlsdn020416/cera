@@ -177,7 +177,7 @@ func LoadConfig(root, ceraExe string) (Config, error) {
 	if err := json.Unmarshal(b, &over); err != nil {
 		return cfg, fmt.Errorf(".cera/config.json: %w", err)
 	}
-	if over.Concurrency > 0 {
+	if validConcurrency(over.Concurrency) {
 		cfg.Concurrency = over.Concurrency
 	}
 	if !over.Worktree.empty() {
@@ -256,7 +256,11 @@ func New(cfg Config, st *store.Store, git Git, judge Judge, rt Runtime, logger *
 }
 
 // Config는 현재 설정이다.
-func (e *Engine) Config() Config { return e.cfg }
+func (e *Engine) Config() Config {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.cfg
+}
 
 // Kick은 다음 단계를 바로 돌게 한다.
 func (e *Engine) Kick() {
@@ -459,22 +463,27 @@ func (e *Engine) reportCommands(agent string, id int64, attempt int, status, sum
 	return "PowerShell: & " + cmd + "\ncmd/sh: " + cmd
 }
 
-func (e *Engine) writeSpec(t store.TaskRow) error {
-	var body string
+func specBody(t store.TaskRow) (string, error) {
 	if t.SpecBody != nil {
-		body = *t.SpecBody
-	} else {
-		// 이전 DB에는 본문이 없으므로 완전한 기존 파일에서만 복원한다.
-		b, err := os.ReadFile(t.SpecPath)
-		if err != nil {
-			return err
-		}
-		_, rest, ok := strings.Cut(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n## 내용\n")
-		end := strings.LastIndex(rest, "\n## 보고\n")
-		if !ok || end < 0 {
-			return fmt.Errorf("작업 %d 지시 파일이 불완전합니다", t.ID)
-		}
-		body = rest[:end]
+		return *t.SpecBody, nil
+	}
+	// 이전 DB에는 본문이 없으므로 완전한 기존 파일에서만 복원한다.
+	b, err := os.ReadFile(t.SpecPath)
+	if err != nil {
+		return "", err
+	}
+	_, rest, ok := strings.Cut(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n## 내용\n")
+	end := strings.LastIndex(rest, "\n## 보고\n")
+	if !ok || end < 0 {
+		return "", fmt.Errorf("작업 %d 지시 파일이 불완전합니다", t.ID)
+	}
+	return strings.TrimSpace(rest[:end]), nil
+}
+
+func (e *Engine) writeSpec(t store.TaskRow) error {
+	body, err := specBody(t)
+	if err != nil {
+		return err
 	}
 
 	if err := os.MkdirAll(filepath.Dir(t.SpecPath), 0o755); err != nil {

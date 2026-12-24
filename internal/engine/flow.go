@@ -88,20 +88,25 @@ func (e *Engine) stepRun(ctx context.Context, run store.Run) error {
 			}
 			e.notify()
 		}
+		// 놓친 시작 이벤트를 먼저 복구해야 이 작업자도 배정 한도에 들어간다.
+		if tasks[i].State == StSendFailed && tasks[i].Terminal != "" {
+			e.recheckWorker(ctx, tasks[i])
+		}
 	}
 	state := map[int64]string{}
 	for _, t := range tasks {
 		state[t.ID] = t.State
 	}
 	changed := false
-	active, allMerged := 0, true
+	active, err := e.st.CountTasks(ctx, activeStates...)
+	if err != nil {
+		return err
+	}
+	allMerged := true
 	pendingWork := false // 리뷰를 미루게 하는 상태(작업 중·검사 중)
 	for _, t := range tasks {
 		if t.State != StMerged {
 			allMerged = false
-		}
-		if in(t.State, activeStates...) {
-			active++
 		}
 		if in(t.State, StDispatched, StWorking, StReported, StTesting) {
 			pendingWork = true
@@ -135,10 +140,6 @@ func (e *Engine) stepRun(ctx context.Context, run store.Run) error {
 			}
 			fallthrough
 		case StReady, StSendFailed, StDispatched:
-			if t.State == StSendFailed && t.Terminal != "" {
-				e.recheckWorker(ctx, t)
-				continue
-			}
 			if t.Terminal != "" || (t.State != StDispatched && active >= e.cfg.Concurrency) {
 				continue
 			}

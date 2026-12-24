@@ -43,7 +43,7 @@ type TaskRow struct {
 	RunID            int64    `json:"run_id"`
 	Seq              int      `json:"seq"`
 	Title            string   `json:"title"`
-	SpecBody         *string  `json:"-"`
+	SpecBody         *string  `json:"spec,omitempty"`
 	DispatchFailures int      `json:"-"`
 	WorkStarted      int64    `json:"-"`
 	SpecPath         string   `json:"spec_path"`
@@ -281,6 +281,18 @@ func (s *Store) RunTasks(ctx context.Context, runID int64) ([]TaskRow, error) {
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// CountTasks는 프로젝트 전체에서 해당 상태인 작업 수를 센다. 멈춘 실행의 작업자도 포함한다.
+func (s *Store) CountTasks(ctx context.Context, states ...string) (int, error) {
+	args := make([]any, len(states))
+	for i, state := range states {
+		args[i] = state
+	}
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE state IN (`+
+		strings.TrimSuffix(strings.Repeat("?,", len(states)), ",")+`)`, args...).Scan(&n)
+	return n, err
 }
 
 // TaskByTerminal은 hc 터미널 주소로 작업을 찾는다(가장 최근 것).
