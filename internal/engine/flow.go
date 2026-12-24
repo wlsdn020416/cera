@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -917,13 +918,42 @@ func (e *Engine) Diff(ctx context.Context, taskID int64) (TaskDiff, error) {
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return TaskDiff{}, err
 	}
+	// 병합 뒤에는 실행 브랜치가 작업 커밋을 품어 비교가 비므로, 병합 커밋의 첫 부모(병합 직전 실행 브랜치)와 비교한다.
+	base := run.Branch
+	if t.State == StMerged {
+		base = e.mergedBase(ctx, t.ID, run)
+	}
 	var d TaskDiff
-	if d.Files, err = e.git.ChangedFiles(ctx, run.Branch, t.Branch); err != nil {
+	if d.Files, err = e.git.ChangedFiles(ctx, base, t.Branch); err != nil {
 		return d, err
 	}
-	d.Stat, _ = e.git.DiffStat(ctx, run.Branch, t.Branch)
-	d.Diff, d.Truncated, err = e.git.Diff(ctx, run.Branch, t.Branch, 2<<20)
+	d.Stat, _ = e.git.DiffStat(ctx, base, t.Branch)
+	d.Diff, d.Truncated, err = e.git.Diff(ctx, base, t.Branch, 2<<20)
 	return d, err
+}
+
+// mergedBase는 병합된 작업의 비교 기준이다: 병합 커밋^1, 없으면(이미 들어 있던 경우) 실행 시작 커밋.
+func (e *Engine) mergedBase(ctx context.Context, taskID int64, run store.Run) string {
+	evs, err := e.st.TaskEvents(ctx, taskID, 200)
+	if err == nil {
+		for _, ev := range evs {
+			if ev.Type != "task."+StMerged {
+				continue
+			}
+			var data struct {
+				Commit  string `json:"commit"`
+				Already bool   `json:"already"`
+			}
+			if json.Unmarshal(ev.Data, &data) == nil && data.Commit != "" && !data.Already {
+				return data.Commit + "^1"
+			}
+			break
+		}
+	}
+	if run.BaseCommit != "" {
+		return run.BaseCommit
+	}
+	return run.Branch
 }
 
 // Reconcile은 데몬이 다시 떴을 때 일하던 작업과 실제 작업자를 맞춘다. live는 지금 살아 있는 작업자들.

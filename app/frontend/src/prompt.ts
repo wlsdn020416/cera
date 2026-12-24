@@ -7,6 +7,7 @@ export interface Recipient {
   task?: number
   address?: string
   blocked: boolean
+  ended?: boolean
   label: string
 }
 
@@ -69,7 +70,7 @@ export function promptBox() {
       input.value = current?.text || ''
       fit()
     }
-    input.placeholder = next && !next.address ? '터미널이 배정되면 보낼 수 있습니다.' : '작업자에게 보낼 내용을 입력하세요'
+    input.placeholder = next?.ended ? '병합이 끝난 작업입니다.' : next && !next.address ? '터미널이 배정되면 보낼 수 있습니다.' : '작업자에게 보낼 내용을 입력하세요'
     render()
   }
 

@@ -130,7 +130,8 @@ export function terminalView() {
         automatic = true
       } else if (!blocked && automatic) expand(false)
     },
-    select(address?: string, label?: string) {
+    select(address?: string, label?: string, empty?: string) {
+      placeholder.textContent = empty || '연결된 작업자 터미널이 없습니다.'
       watching.textContent = label || address || ''
       watching.title = address || ''
       if (current?.address !== address) switchTo(address)

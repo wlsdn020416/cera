@@ -63,8 +63,10 @@ export function workspace() {
     const known = new Set<string>()
     targets = tasks.map((t, i) => {
       if (t.terminal) known.add(t.terminal)
+      // 병합된 작업의 작업자 터미널은 엔진이 정리하므로 연결하지 않는다.
+      const ended = t.state === 'merged'
       return {
-        project, task: t.id, address: t.terminal, blocked: t.state === 'blocked',
+        project, task: t.id, address: ended ? undefined : t.terminal, blocked: t.state === 'blocked', ended,
         label: '일벌 ' + (i + 1) + ' · ' + t.agent + ' · ' + t.title,
       }
     })
@@ -79,7 +81,7 @@ export function workspace() {
     recipient.disabled = !targets.length
     const switched = last?.project !== target?.project || last?.task !== target?.task ||
       last?.address !== target?.address
-    terminal.select(target?.address, target?.label)
+    terminal.select(target?.address, target?.label, target?.ended ? '병합이 끝나 작업자 터미널을 정리했습니다. 작업 기록은 기록 탭에 있습니다.' : undefined)
     if (target?.blocked && (forceExpand || !last?.blocked || switched)) terminal.autoExpand(true)
     else if (!target?.blocked && last?.blocked) terminal.autoExpand(false)
     prompt.select(target)
