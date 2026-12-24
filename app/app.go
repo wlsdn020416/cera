@@ -402,3 +402,17 @@ func (a *App) Cost(project string, run int64) (daemon.CostView, error) {
 	err := a.call(30*time.Second, "cost.get", map[string]any{"project": project, "run": run}, &out)
 	return out, err
 }
+
+// WorkerSettings는 작업자 설정과 이 PC의 스킬·플러그인·MCP 목록이다(refresh면 커넥터 목록을 새로 읽는다).
+func (a *App) WorkerSettings(project string, refresh bool) (daemon.WorkerView, error) {
+	var out daemon.WorkerView
+	err := a.call(60*time.Second, "worker.get", map[string]any{"project": project, "refresh": refresh}, &out)
+	return out, err
+}
+
+// SaveWorkerSettings는 작업자 설정을 저장한다(다음에 띄우는 작업자부터 적용).
+func (a *App) SaveWorkerSettings(settings engine.WorkerSettings) (engine.WorkerSettings, error) {
+	var out engine.WorkerSettings
+	err := a.call(60*time.Second, "worker.set", map[string]any{"settings": settings}, &out)
+	return out, err
+}

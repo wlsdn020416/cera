@@ -138,7 +138,7 @@ dialog footer button { padding: 7px 16px; }
 #proposal ol { margin-bottom: 0; padding-left: 22px; }
 #proposal li { padding: 6px 0; }
 #proposal small { display: block; }
-#submit-plan:enabled { background: var(--scout); }
+#submit-plan:enabled { background: var(--scout); border-color: var(--scout); color: #0e1414; font-weight: 600; }
 @media (max-height: 660px) {
   #screen.expanded { height: 24vh; }
   #prompt { max-height: 58px; }
@@ -150,3 +150,16 @@ dialog footer button { padding: 7px 16px; }
   #blocked { margin-block: -6px 6px; padding-block: 3px; }
   #feedback:not(:empty) { max-height: 21px; }
 }
+
+/* 작업자 설정창 */
+dialog.wide { width: min(720px, 92vw); }
+#settings-body { padding: 14px 20px; max-height: 64vh; overflow: auto; display: grid; gap: 12px; }
+#settings-body fieldset { margin: 0; padding: 8px 12px 10px; border: 1px solid var(--line); border-radius: 8px; }
+#settings-body legend { padding: 0 6px; color: var(--honey); font-weight: 600; }
+#settings-body fieldset > p { margin: 0 0 6px; color: var(--muted, #a99f8d); font-size: 12px; }
+#settings-body .opt { display: grid; grid-template-columns: 20px 1fr; column-gap: 6px; padding: 4px 0; cursor: pointer; align-items: start; }
+#settings-body .opt input { margin-top: 3px; }
+#settings-body .opt small { grid-column: 2; color: var(--muted, #a99f8d); font-size: 12px; line-height: 1.4; }
+#settings-dialog footer { gap: 8px; align-items: center; }
+#settings-status { margin: 0 auto 0 0; font-size: 12px; color: var(--scout); }
+#save-settings:enabled { background: var(--scout); border-color: var(--scout); color: #0e1414; font-weight: 600; }

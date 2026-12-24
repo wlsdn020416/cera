@@ -16,6 +16,7 @@
       <div title="작업 토큰"><b>꿀통 · 작업</b> 측정 준비 중</div>
       <div title="조율 토큰"><b>밀랍통 · 조율</b> 측정 준비 중</div>
     </div>
+    <button id="settings" title="작업자 설정: 권한, 스킬, MCP" aria-label="작업자 설정" disabled>⚙ 설정</button>
     <button id="plan" class="cyan" disabled><span data-pixel="spark"></span>정찰벌 출동</button>
   </header>
   <div id="connection" role="status">데몬에 연결하는 중…</div>
@@ -111,6 +112,11 @@
       <p id="plan-error" role="alert"></p>
     </div>
     <footer><button id="close">닫기</button><button class="cyan" id="submit-plan">계획 세우기</button></footer>
+  </dialog>
+  <dialog id="settings-dialog" class="wide" aria-labelledby="settings-title">
+    <header><span data-pixel="card"></span><h2 id="settings-title">작업자 설정</h2></header>
+    <div id="settings-body"></div>
+    <footer><p id="settings-status" role="status"></p><button id="refresh-settings">MCP 다시 확인</button><button id="close-settings">닫기</button><button class="cyan" id="save-settings">저장</button></footer>
   </dialog>
   <script type="module" src="./src/main.ts"></script>
 </body>

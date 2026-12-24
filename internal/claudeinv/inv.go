@@ -83,7 +83,7 @@ func skillsIn(dir, source, prefix string) []Skill {
 	}
 	var out []Skill
 	for _, e := range ents {
-		if !e.IsDir() || (source == "user" && e.Name() == "synced") {
+		if !isDir(filepath.Join(dir, e.Name()), e) || (source == "user" && e.Name() == "synced") {
 			continue
 		}
 		name, desc := readSkill(filepath.Join(dir, e.Name(), "SKILL.md"))
@@ -94,6 +94,15 @@ func skillsIn(dir, source, prefix string) []Skill {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// isDir는 폴더 링크(심볼릭 링크·정션)도 폴더로 본다.
+func isDir(path string, e os.DirEntry) bool {
+	if e.IsDir() {
+		return true
+	}
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir()
 }
 
 func readSkill(path string) (name, desc string) {

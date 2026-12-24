@@ -4,6 +4,7 @@ import type { daemon, store } from '../wailsjs/go/models'
 import { errorText, sameProject } from './bridge'
 import { hive } from './hive'
 import { planner } from './plan'
+import { settingsDialog } from './settings'
 import { promptBox, type Recipient } from './prompt'
 import { shortcuts } from './shortcuts'
 import { taskPanel } from './taskpanel'
@@ -26,6 +27,7 @@ export function workspace() {
   const workers = workerList(() => recipients())
   const canvas = hive(choose)
   const plan = planner(canvas.planning, useRun)
+  const settings = settingsDialog()
   const panel = taskPanel((path, updated) => {
     if (path !== project) return
     if (updated && run?.id === updated.run_id) {
@@ -53,6 +55,7 @@ export function workspace() {
     stop.disabled = !online || busy || state !== 'running'
     dropdown.disabled = !runs.length || busy
     plan(online ? project : '')
+    if (online) settings(project)
     byId('run-state').textContent = runStates.get(state) || state
     note.textContent = failure || (busy ? '처리 중…' : state === 'draft' ? '계획 확인 후 실행' :
       online && !project ? '등록된 프로젝트가 없습니다.' : '')
