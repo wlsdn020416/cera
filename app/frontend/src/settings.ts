@@ -1,10 +1,11 @@
-import { SaveWorkerSettings, WorkerSettings } from '../wailsjs/go/main/App'
+import { Concurrency, SaveWorkerSettings, SetConcurrency, WorkerSettings } from '../wailsjs/go/main/App'
 import type { claudeinv, engine } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import { byId, element } from './ui'
 
 // 작업자 설정창: auto mode, 도구, 스킬·플러그인·MCP를 체크박스로 켜고 끈다.
 // 기본은 모두 꺼서 작업자를 가볍게 띄운다. 저장하면 다음에 띄우는 작업자부터 적용된다.
+// 동시 작업 수만 프로젝트마다 따로 저장한다.
 export function settingsDialog() {
   const dialog = byId<HTMLDialogElement>('settings-dialog')
   const open = byId<HTMLButtonElement>('settings')
@@ -12,10 +13,57 @@ export function settingsDialog() {
   const status = byId('settings-status')
   const save = byId<HTMLButtonElement>('save-settings')
   const refresh = byId<HTMLButtonElement>('refresh-settings')
-  byId<HTMLButtonElement>('close-settings').onclick = () => dialog.close()
+  const close = byId<HTMLButtonElement>('close-settings')
+  close.onclick = () => dialog.close()
   let project = ''
   let current: engine.WorkerSettings | undefined
   let busy = false
+  let path = '' // 창을 연 프로젝트. 열려 있는 동안 고른 프로젝트가 바뀌어도 여기에 저장한다.
+  let opened = 0
+  let saved: number | undefined // 저장된 동시 작업 수. 아직 못 읽었으면 undefined
+
+  const count = element('select')
+  for (const n of ['1', '2', '3', '4']) count.add(new Option(n + '개', n))
+  const countLabel = element('label', '동시에 일하는 작업자', 'count')
+  countLabel.append(count)
+  const countBox = group('동시 작업 수', '이 프로젝트에서 한꺼번에 맡기는 작업 수입니다(기본 2개). 줄여도 이미 일하는 작업자는 멈추지 않습니다.', [countLabel])
+  const countError = element('p')
+  countError.setAttribute('role', 'alert')
+  countBox.append(countError)
+
+  function showCount(value?: number) {
+    saved = value
+    count.value = value === undefined ? '' : String(value)
+    count.disabled = value === undefined
+  }
+
+  async function loadCount() {
+    const request = opened
+    showCount()
+    countError.textContent = ''
+    try {
+      const value = await Concurrency(path)
+      if (request === opened) showCount(value)
+    } catch (e) {
+      if (request === opened) countError.textContent = '동시 작업 수를 읽지 못했습니다 · ' + errorText(e)
+    }
+  }
+
+  // 바꿨을 때만 저장한다. 실패하면 저장된 값으로 되돌린다.
+  async function saveCount() {
+    countError.textContent = ''
+    if (saved === undefined || count.value === String(saved)) return
+    const before = saved
+    count.disabled = true
+    try {
+      showCount(await SetConcurrency(path, Number(count.value)))
+    } catch (e) {
+      showCount(await Concurrency(path).catch(() => before))
+      countError.textContent = '동시 작업 수를 저장하지 못했습니다 · ' + errorText(e)
+      countBox.scrollIntoView({ block: 'nearest' })
+      throw new Error('저장하지 못했습니다. 동시 작업 수를 확인하세요.')
+    }
+  }
 
   const short = (s = '') => s.length > 90 ? s.slice(0, 88) + '…' : s
 
@@ -54,6 +102,7 @@ export function settingsDialog() {
     const synced = skills.filter(s => s.source === 'synced')
     const mcp = inv.mcp ?? []
     body.replaceChildren(
+      countBox,
       group('권한', '', [
         check('auto_mode', '1', 'auto mode', ws.auto_mode, '허락을 묻는 창을 Claude가 판단해 넘깁니다. 끄면 파일 편집과 미리 허용한 명령(검사·커밋·보고)만 묻지 않습니다.'),
       ]),
@@ -88,39 +137,56 @@ export function settingsDialog() {
   }
 
   async function load(fresh: boolean) {
+    const request = opened
     busy = true
     save.disabled = refresh.disabled = true
     status.textContent = fresh ? 'MCP 서버를 다시 확인하는 중… (몇 초 걸립니다)' : '불러오는 중…'
     try {
-      render(await WorkerSettings(project, fresh))
+      const view = await WorkerSettings(path, fresh)
+      if (request === opened) render(view)
     } catch (e) {
-      status.textContent = errorText(e)
+      if (request === opened) status.textContent = errorText(e)
     } finally {
-      busy = false
-      save.disabled = refresh.disabled = false
+      if (request === opened) {
+        busy = false
+        save.disabled = refresh.disabled = false
+      }
     }
   }
 
   open.onclick = () => {
-    body.replaceChildren()
+    opened++
+    path = project
+    current = undefined
+    body.replaceChildren(countBox)
     dialog.showModal()
+    void loadCount()
     void load(false)
   }
   refresh.onclick = () => void load(true)
   dialog.oncancel = e => { if (busy) e.preventDefault() }
   save.onclick = async () => {
     if (busy) return
+    // 작업자 설정을 못 읽었으면 빈 화면을 저장해 기존 설정을 지우지 않는다.
+    const workers = current && collect()
+    if (!workers && saved === undefined) {
+      status.textContent = '설정을 읽지 못해 저장할 것이 없습니다.'
+      return
+    }
+    const request = opened
     busy = true
-    save.disabled = true
+    save.disabled = refresh.disabled = close.disabled = true
     try {
-      current = await SaveWorkerSettings(collect())
-      status.textContent = '저장했습니다. 다음에 띄우는 작업자부터 적용됩니다.'
-      window.setTimeout(() => { if (dialog.open && !busy) dialog.close() }, 700)
+      await saveCount()
+      if (workers) current = await SaveWorkerSettings(workers)
+      status.textContent = workers ? '저장했습니다. 다음에 띄우는 작업자부터 적용됩니다.'
+        : '동시 작업 수만 저장했습니다. 작업자 설정은 읽지 못해 그대로 두었습니다.'
+      if (workers) window.setTimeout(() => { if (request === opened && dialog.open && !busy) dialog.close() }, 700)
     } catch (e) {
       status.textContent = errorText(e)
     } finally {
       busy = false
-      save.disabled = false
+      save.disabled = refresh.disabled = close.disabled = false
     }
   }
 
