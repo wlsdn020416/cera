@@ -522,7 +522,11 @@ func TestClaudeWorkerArgsDiet(t *testing.T) {
 	}
 	// 일부 켬: herdr 스킬, a 플러그인, fs 서버, 커넥터 Docs만.
 	ws := WorkerSettings{Skills: []string{"herdr"}, Plugins: []string{"a@m"}, MCP: []string{"fs", "claude.ai Docs"}, KnownConnectors: []string{"claude.ai Docs", "claude.ai Play"}}
+	ws.Allow = []string{"PowerShell(npx tsc:*)"}
 	args, s = claudeWorkerArgs(ws, inv, "")
+	if !strings.Contains(s, `"permissions":{"allow":["PowerShell(npx tsc:*)"]}`) {
+		t.Fatalf("settings = %s", s)
+	}
 	joined = strings.Join(args, " ")
 	if strings.Contains(s, `"herdr":"off"`) || !strings.Contains(s, `"a@m":true`) || !strings.Contains(s, `"disableClaudeAiConnectors":false`) {
 		t.Fatalf("settings = %s", s)

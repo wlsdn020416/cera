@@ -132,6 +132,15 @@ export function settingsDialog() {
       group('권한', '', [
         check('auto_mode', '1', 'auto mode', ws.auto_mode, '허락을 묻는 창을 Claude가 판단해 넘깁니다. 끄면 파일 편집과 미리 허용한 명령(검사·커밋·보고)만 묻지 않습니다.'),
       ]),
+      group('항상 허용한 명령', '모든 프로젝트의 Claude 작업자에 적용됩니다. 지운 뒤 저장하세요.', (ws.allow ?? []).map(rule => {
+        const row = element('div')
+        row.dataset.rule = rule
+        const remove = element('button', '지우기')
+        remove.type = 'button'
+        remove.onclick = () => row.remove()
+        row.append(rule + ' ', remove)
+        return row
+      })),
       group('도구', '', [
         check('all_tools', '1', '모든 도구', ws.all_tools, '웹 검색, 하위 에이전트, 할 일 목록 등. 끄면 파일 읽기·편집·셸만 줍니다(약 7k 토큰 절약).'),
         check('bundled_skills', '1', 'Claude Code 기본 스킬', ws.bundled_skills, '코드 리뷰, 간소화 등 Claude Code에 들어 있는 스킬.'),
@@ -158,6 +167,7 @@ export function settingsDialog() {
       skills: on('skills'),
       plugins: on('plugins'),
       mcp: on('mcp'),
+      allow: Array.from(body.querySelectorAll<HTMLElement>('[data-rule]'), row => row.dataset.rule!),
       known_connectors: current?.known_connectors,
     } as engine.WorkerSettings
   }

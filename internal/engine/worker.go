@@ -14,6 +14,7 @@ import (
 // WorkerSettings는 Claude 작업자에게 무엇을 켤지다(설정창에서 고른다). 기본은 모두 꺼서 작업자를 가볍게 띄운다.
 // 사용자의 Claude 설정 파일은 바꾸지 않고, 작업자를 띄울 때만 옵션으로 덮어쓴다.
 type WorkerSettings struct {
+	Allow         []string `json:"allow,omitempty"`
 	AutoMode      bool     `json:"auto_mode"`      // 켜면 --permission-mode auto(묻는 창을 Claude가 판단), 끄면 acceptEdits
 	Skills        []string `json:"skills"`         // 켤 스킬 이름(사용자·프로젝트·동기화 스킬)
 	Plugins       []string `json:"plugins"`        // 켤 플러그인 id(플러그인 스킬은 플러그인 단위로만 켜고 끈다)
@@ -63,6 +64,9 @@ var leanTools = []string{"Read", "Edit", "Write", "Bash", "PowerShell", "Glob", 
 // 반환하는 옵션 중 값을 여러 개 받는 것(--mcp-config, --disallowedTools)은 뒤에 다른 옵션이 와야 한다.
 func claudeWorkerArgs(ws WorkerSettings, inv claudeinv.Inventory, ceraExe string) (args []string, settings string) {
 	set := map[string]any{"autoMemoryEnabled": false, "disableBundledSkills": !ws.BundledSkills}
+	if len(ws.Allow) > 0 {
+		set["permissions"] = map[string][]string{"allow": ws.Allow}
+	}
 	if ceraExe != "" {
 		set["env"] = map[string]string{"PATH": filepath.Dir(ceraExe) + string(os.PathListSeparator) + os.Getenv("PATH")}
 	}
