@@ -19,6 +19,7 @@ type LiveEvent = { seq: number } & (
   | { type: 'terminal'; terminal: HcTerminal }
   | { type: 'terminal_removed'; address: string }
   | { type: 'hc'; hc: daemon.HCStatus }
+  | { type: 'tasks'; project: string }
   | { type: 'missed' }
 )
 
@@ -27,8 +28,17 @@ export function errorText(error: unknown) {
   return String(error)
 }
 
+export function sameProject(a: string, b: string) {
+  const key = (path: string) => path.replace(/[\\/]+$/, '').replaceAll('\\', '/').toLowerCase()
+  return key(a) === key(b)
+}
+
+export const onEvent: typeof EventsOn = (name, callback) =>
+  'runtime' in window ? EventsOn(name, callback) : () => {}
+
 interface View {
-  replace(workers: daemon.Worker[]): void
+  replace(workers: daemon.Worker[], project: string): void
+  tasks(): void
   update(terminal: HcTerminal, project: string, all: boolean): boolean
   remove(address: string): void
   resize(terminal: HcTerminal): void
@@ -41,6 +51,7 @@ export function startBridge(view: View) {
   const hc = document.querySelector<HTMLElement>('#hc')!
   const notice = document.querySelector<HTMLElement>('#connection')!
   let retry: number | undefined
+  let debounce: number | undefined
   let generation = 0
   let seq = 0
   let connected = false
@@ -55,6 +66,7 @@ export function startBridge(view: View) {
   function disconnected(error: unknown) {
     generation++
     connected = false
+    window.clearTimeout(debounce)
     pending = undefined
     view.ready(false)
     showHc()
@@ -72,7 +84,11 @@ export function startBridge(view: View) {
       const info = await Connect()
       if (request !== generation) return
       const previous = project.value
-      project.replaceChildren(...info.projects.map(path => new Option(path, path)))
+      project.replaceChildren(...info.projects.map(path => {
+        const option = new Option(path.split(/[\\/]/).filter(Boolean).pop() || path, path)
+        option.title = path
+        return option
+      }))
       if (!info.projects.length) project.add(new Option('프로젝트 없음', ''))
       project.value = info.projects.includes(previous) ? previous : info.project
       project.disabled = !info.projects.length
@@ -95,7 +111,8 @@ export function startBridge(view: View) {
       if (request !== generation) return
       seq = state.seq
       showHc(state.hc)
-      view.replace(state.workers)
+      window.clearTimeout(debounce)
+      view.replace(state.workers ?? [], project.value)
       view.ready(true)
       notice.hidden = true
       pending = undefined
@@ -121,6 +138,12 @@ export function startBridge(view: View) {
     if (event.seq > seq + 1) return void refresh()
     seq = event.seq
     switch (event.type) {
+      case 'tasks':
+        if (event.project && sameProject(event.project, project.value)) {
+          window.clearTimeout(debounce)
+          debounce = window.setTimeout(view.tasks, 300)
+        }
+        break
       case 'terminal':
         if (!view.update(event.terminal, project.value, all.checked)) void refresh()
         break
@@ -133,13 +156,20 @@ export function startBridge(view: View) {
     }
   }
 
+  if (!('go' in window)) {
+    showHc()
+    notice.textContent = '브라우저 미리보기 · 프로젝트와 터미널을 연결하려면 Cera 데스크톱 앱에서 열어 주세요.'
+    return
+  }
   project.addEventListener('change', () => {
-    view.replace([])
+    window.clearTimeout(debounce)
+    view.ready(false)
+    view.replace([], project.value)
     void refresh()
   })
   all.addEventListener('change', refresh)
-  EventsOn('cera:event', receive)
-  EventsOn('cera:connection', (event: { connected: boolean; error?: string }) => {
+  onEvent('cera:event', receive)
+  onEvent('cera:connection', (event: { connected: boolean; error?: string }) => {
     if (!event.connected) disconnected(event.error)
   })
   void connect()

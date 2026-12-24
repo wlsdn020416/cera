@@ -1,0 +1,139 @@
+.hive { container: hive / size; overflow-y: auto; }
+.hive header { gap: 7px; }
+.hive header button { font-size: 12px; padding: 3px 7px; }
+#run-state { margin-right: auto; color: var(--muted); }
+#start:enabled { color: var(--honey); }
+#stop:enabled { color: var(--red); }
+#runs { margin: 10px 12px; flex: none; }
+#run-note:not(:empty) {
+  padding: 0 12px 8px; color: var(--honey); font-size: 12px;
+  max-height: 56px; overflow: auto; overflow-wrap: anywhere;
+}
+#landscape {
+  position: relative;
+  container-type: size;
+  flex: 0 1 43%;
+  max-height: 340px;
+  min-height: 84px;
+  background: radial-gradient(ellipse at 50% 60%, #322514, transparent 70%),
+    radial-gradient(var(--raised) 1px, transparent 1px) 0 0 / 14px 14px, var(--base);
+  border-block: 1px solid var(--line);
+  overflow: hidden;
+}
+#comb {
+  position: absolute; inset: 0 0 20px; display: grid;
+  grid-template-columns: repeat(4, 54px); grid-auto-rows: 60px;
+  place-content: safe center; justify-items: center;
+  padding: 14px 0 36px; overflow: hidden auto; scrollbar-width: thin;
+}
+.cell {
+  --hex: polygon(0 50%, 25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%);
+  width: 64px; height: 56px; position: relative; display: grid; place-items: center;
+  scroll-margin-block: 16px;
+}
+.cell:nth-child(even) { top: 30px; }
+.cell[data-state] { cursor: pointer; }
+.cell::before, .tile, .tile::after { content: ''; position: absolute; inset: 0; clip-path: var(--hex); }
+.cell::before { background: #634923; }
+.cell[data-state=working]:not(.selected)::before {
+  background: repeating-conic-gradient(var(--honey) 0 9deg, transparent 9deg 18deg);
+}
+.tile { inset: 2px; background: var(--raised); }
+.empty .cell::before { background: var(--line); }
+.empty .tile { background: var(--surface); }
+.cell.selected::before, .cell[data-state]:hover::before { background: var(--honey); }
+.selected .tile { background: #432f15; inset: 3px; }
+.bee { width: 32px; height: 32px; flex: none; position: relative; display: block; }
+.bee canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bee canvas + canvas { visibility: hidden; }
+.cell .bee { animation: breathe 1.7s steps(2) infinite; }
+.cell .ring { position: absolute; top: 72%; width: 30px; height: 7px; }
+.selected .ring {
+  border: 2px dashed var(--honey); border-radius: 50%;
+  animation: blink .8s steps(2) alternate infinite;
+}
+.cell[data-state=working] .bee { animation: breathe .5s steps(2) infinite; }
+:is(.flight, .cell[data-state=working]) canvas { animation: wings .2s steps(1) infinite; }
+:is(.flight, .cell[data-state=working]) canvas + canvas { animation-delay: -.1s; }
+.bubble {
+  position: absolute; top: -9px; right: 7px; width: 19px; line-height: 18px; text-align: center;
+  color: var(--base); background: var(--red); font: bold 15px/18px var(--font-pixel);
+  border-radius: 4px; z-index: 1; box-shadow: 0 0 0 2px var(--base);
+  animation: bounce .6s steps(2) infinite;
+}
+.bubble::after { content: ''; position: absolute; left: 4px; bottom: -4px; border: 4px solid transparent; border-left-color: var(--red); }
+[data-state=blocked] .bee { animation: shake .35s steps(2) infinite; }
+[data-state=waiting_user] .bubble { background: var(--green); animation: blink 1s steps(2) alternate infinite; }
+[data-state=waiting_user] .bubble::after { border-left-color: var(--green); }
+[data-state=waiting_user] .bee::after { content: ''; position: absolute; right: 1px; bottom: 4px; width: 5px; height: 6px; background: var(--honey); box-shadow: 2px -2px var(--wax); }
+.cell:is([data-state=merging], [data-state=merged]) .tile::after {
+  background: linear-gradient(135deg, var(--wax) 18%, var(--honey) 18% 69%, #cb8017 69%);
+  transform-origin: bottom; animation: fill .55s steps(8);
+}
+.cell:is([data-state=merging], [data-state=merged]) .bee { display: none; }
+.cell:is([data-state=merging], [data-state=merged])::after {
+  content: '✓'; font: bold 22px var(--font-pixel); color: var(--base); position: relative;
+}
+.cell.selected:is([data-state=merged], [data-state=merging]) .ring { border-color: var(--base); }
+#meadow {
+  position: absolute; inset: auto 0 0; height: 7px; pointer-events: none;
+  background: repeating-linear-gradient(90deg, #374b24 0 6px, #26391c 6px 14px, #202e18 14px 20px);
+}
+#meadow i { position: absolute; width: 2px; height: 12px; bottom: 5px; background: #578744; color: var(--honey); }
+#meadow i:nth-child(even) { height: 19px; color: var(--wax); }
+#meadow i:nth-child(3n) { height: 8px; color: var(--claude); }
+#meadow i::before { content: ''; position: absolute; width: 3px; height: 3px; background: var(--wax); box-shadow: 3px 0, 0 3px, -3px 0, 0 -3px, 3px 7px #578744; }
+.flight { position: relative; height: 40px; pointer-events: none; overflow: hidden; }
+#landscape .flight { position: absolute; inset: 32% 0 auto; z-index: 2; }
+.flight [data-bee] { position: absolute; left: calc(50% - 16px); animation: fly 2.2s linear infinite; }
+.flight [data-bee]::before { content: ''; position: absolute; top: 15px; left: -8px; width: 4px; height: 4px; background: var(--scout); box-shadow: -10px 4px #5ce1e688, -22px 2px #5ce1e644; }
+.list-head small { margin-left: auto; }
+#tasks { overflow: auto; padding: 6px 8px; }
+#tasks:empty { display: none; }
+#tasks button {
+  background: transparent; text-align: left; justify-content: start; width: 100%;
+  border: 1px solid transparent; padding: 7px 9px; margin: 2px 0;
+}
+#tasks button:hover { background: var(--raised); }
+#tasks button[aria-pressed=true] { background: #302515; border-color: #99671d; box-shadow: inset 3px 0 var(--honey); }
+#tasks button > span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
+#tasks small { display: block; }
+#tasks .badge { margin-left: auto; }
+#tasks kbd { font-family: var(--font-pixel); }
+@container (max-height: 125px) {
+  #comb { bottom: 0; }
+  #meadow { display: none; }
+  .cell { scroll-margin-block: 14px 2px; }
+}
+@container hive (max-height: 310px) {
+  .hive .list-head { display: none; }
+  #tasks { min-height: 54px; padding-block: 2px; }
+  #runs { margin: 4px 8px; padding-block: 3px; }
+  #landscape { flex-basis: 86px; }
+  #comb {
+    grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 68px;
+    grid-template-rows: 56px; padding: 16px 8px 0; overflow: auto hidden;
+  }
+  .cell:nth-child(even) { top: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #landscape .flight { inset: 0 0 auto auto; width: 44px; }
+  #landscape .flight [data-bee]::before { display: none; }
+}
+@keyframes wings { 0% { visibility: visible; } 50% { visibility: hidden; } }
+@keyframes breathe { 50% { transform: translateY(-3px); } }
+@keyframes shake { 50% { transform: translateX(2px); } }
+@keyframes blink { to { opacity: .7; } }
+@keyframes bounce { 50% { transform: translateY(-6px); } }
+@keyframes fill { from { transform: scaleY(0); } }
+@keyframes fly {
+  0% { left: -36px; top: 8px; }
+  40% { top: 0; }
+  82%, 100% { left: calc(100% + 40px); top: 8px; }
+}
+@media (max-height: 680px) {
+  #landscape { flex-basis: 34%; }
+  #runs { margin-block: 5px; }
+  .hive > header { height: 34px; }
+  #tasks button { padding-block: 3px; }
+}

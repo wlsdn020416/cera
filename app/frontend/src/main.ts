@@ -1,17 +1,13 @@
 import { startBridge } from './bridge'
 import { paintIcons } from './pixel'
-import { promptBox } from './prompt'
-import { terminalView } from './terminal'
-import { workerList } from './workers'
+import { workspace } from './runs'
+import { bee } from './sprites'
 import './style.css'
 import './app.css'
+import './hive.css'
 
 paintIcons(document)
-const prompt = promptBox()
-const terminal = terminalView()
-const workers = workerList(worker => {
-  terminal.select(worker)
-  prompt.select(worker)
+document.querySelectorAll<HTMLElement>('[data-bee]').forEach(node => {
+  node.replaceChildren(bee(node.dataset.bee || ''))
 })
-
-startBridge({ ...workers, resize: terminal.resize, ready: prompt.ready })
+startBridge(workspace())

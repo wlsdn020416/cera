@@ -1,0 +1,221 @@
+import { Runs, StartRun, StopRun } from '../wailsjs/go/main/App'
+import type { daemon, store } from '../wailsjs/go/models'
+import { errorText, sameProject } from './bridge'
+import { hive } from './hive'
+import { planner } from './plan'
+import { promptBox, type Recipient } from './prompt'
+import { shortcuts } from './shortcuts'
+import { taskPanel } from './taskpanel'
+import { terminalView } from './terminal'
+import { byId, canDecide } from './ui'
+import { workerList } from './workers'
+
+const runStates = new Map(Object.entries({
+  draft: '초안', queued: '대기', paused: '멈춤', running: '실행 중', done: '완료', cancelled: '취소',
+}))
+
+export function workspace() {
+  const dropdown = byId<HTMLSelectElement>('runs')
+  const recipient = byId<HTMLSelectElement>('recipient')
+  const start = byId<HTMLButtonElement>('start')
+  const stop = byId<HTMLButtonElement>('stop')
+  const note = byId('run-note')
+  const prompt = promptBox()
+  const terminal = terminalView()
+  const workers = workerList(() => recipients())
+  const canvas = hive(choose)
+  const plan = planner(canvas.planning, useRun)
+  const panel = taskPanel((path, updated) => {
+    if (path !== project) return
+    if (updated && run?.id === updated.run_id) {
+      run.tasks = run.tasks.map(t => t.id === updated.id && !(t.updated_ms > updated.updated_ms) ? updated : t)
+      task = run.tasks.find(t => t.id === task?.id)
+      render()
+    }
+    void refresh()
+  })
+  let project = ''
+  let runs: daemon.RunView[] = []
+  let run: daemon.RunView | undefined
+  let task: store.TaskRow | undefined
+  let other: string | undefined
+  let targets: Recipient[] = []
+  let last: Recipient | undefined
+  let online = false
+  let busy = false
+  let generation = 0
+  let failure = ''
+
+  function controls() {
+    const state = run?.state || ''
+    start.disabled = !online || busy || !['draft', 'queued', 'paused'].includes(state)
+    stop.disabled = !online || busy || state !== 'running'
+    dropdown.disabled = !runs.length || busy
+    plan(online ? project : '')
+    byId('run-state').textContent = runStates.get(state) || state
+    note.textContent = failure || (busy ? '처리 중…' : state === 'draft' ? '계획 확인 후 실행' :
+      online && !project ? '등록된 프로젝트가 없습니다.' : '')
+  }
+
+  function recipients(forceExpand = false) {
+    const tasks = run?.tasks ?? []
+    const known = new Set<string>()
+    targets = tasks.map((t, i) => {
+      if (t.terminal) known.add(t.terminal)
+      return {
+        project, task: t.id, address: t.terminal, blocked: t.state === 'blocked',
+        label: '일벌 ' + (i + 1) + ' · ' + t.agent + ' · ' + t.title,
+      }
+    })
+    targets.push(...workers.others(project, known))
+    if (other && !targets.some(t => t.address === other)) other = undefined
+    const index = other ? targets.findIndex(t => t.address === other) : tasks.findIndex(t => t.id === task?.id)
+    const target: Recipient | undefined = targets[index]
+    recipient.replaceChildren(...targets.map((t, i) => new Option(t.label, String(i))))
+    if (!target) recipient.add(new Option('작업자 선택', ''), 0)
+    recipient.value = target ? String(index) : ''
+    recipient.title = target?.label || ''
+    recipient.disabled = !targets.length
+    const switched = last?.project !== target?.project || last?.task !== target?.task ||
+      last?.address !== target?.address
+    terminal.select(target?.address, target?.label)
+    if (target?.blocked && (forceExpand || !last?.blocked || switched)) terminal.autoExpand(true)
+    else if (!target?.blocked && last?.blocked) terminal.autoExpand(false)
+    prompt.select(target)
+    last = target
+  }
+
+  function render(forceExpand = false) {
+    const tasks = run?.tasks ?? []
+    canvas.render(tasks, tasks.findIndex(t => t.id === task?.id))
+    recipients(forceExpand)
+    void panel.select(project, task)
+    controls()
+  }
+
+  function choose(index: number) {
+    const next = run?.tasks[index]
+    if (!next) return false
+    other = undefined
+    task = next
+    render(true)
+    return true
+  }
+
+  function show(next?: daemon.RunView, reset = false) {
+    if (reset || next?.id !== run?.id) {
+      task = undefined
+      other = undefined
+    }
+    run = next
+    if (!other) task = run?.tasks.find(t => t.id === task?.id) ?? run?.tasks[0]
+    dropdown.replaceChildren(...runs.map(r => new Option('#' + r.id + ' · ' + r.goal, String(r.id))))
+    if (!run) dropdown.add(new Option('최근 실행 없음', ''))
+    dropdown.value = run ? String(run.id) : ''
+    dropdown.title = run?.goal || ''
+    render()
+  }
+
+  async function refresh() {
+    if (!project || !online) return
+    const request = ++generation
+    try {
+      const latest = await Runs(project)
+      if (request !== generation) return
+      runs = latest ?? []
+      failure = ''
+      show(runs.find(r => r.id === run?.id) ?? runs[0])
+    } catch (e) {
+      if (request !== generation) return
+      failure = '실행 조회 실패 · ' + errorText(e)
+      controls()
+    }
+  }
+
+  function useRun(path: string, result: daemon.RunView) {
+    if (project !== path) return
+    generation++
+    failure = ''
+    runs = [result, ...runs.filter(r => r.id !== result.id)].sort((a, b) => b.id - a.id)
+    show(result, true)
+    void refresh()
+  }
+
+  async function execute(action: typeof StartRun) {
+    if (!run || busy || !online) return
+    const path = project
+    const id = run.id
+    busy = true
+    failure = ''
+    controls()
+    try {
+      const result = await action(path, id)
+      if (path !== project) return
+      generation++
+      runs = runs.map(r => r.id === id ? result : r)
+      show(result)
+      void refresh()
+    } catch (e) {
+      if (path === project) failure = errorText(e)
+    } finally {
+      busy = false
+      controls()
+    }
+  }
+
+  start.onclick = () => void execute(StartRun)
+  stop.onclick = () => void execute(StopRun)
+  dropdown.onchange = () => show(runs.find(r => r.id === Number(dropdown.value)), true)
+  byId('show-terminal').onclick = () => terminal.expand()
+  recipient.onchange = () => {
+    const index = Number(recipient.value)
+    if (!recipient.value || choose(index)) return
+    const target = targets[index]
+    if (target.task && sameProject(target.project, project)) {
+      const owner = runs.find(r => r.tasks.some(t => t.id === target.task))
+      if (owner) {
+        other = undefined
+        run = owner
+        task = owner.tasks.find(t => t.id === target.task)
+        show(owner)
+        return
+      }
+    }
+    other = target.address
+    task = undefined
+    render(true)
+  }
+
+  shortcuts(choose, () => {
+    const tasks = run?.tasks ?? []
+    const index = tasks.findIndex(t => t.id === task?.id)
+    for (let offset = 1; offset <= tasks.length; offset++) {
+      const i = (index + offset) % tasks.length
+      const state = tasks[i].state
+      if (['blocked', 'send_failed', 'timed_out'].includes(state) || canDecide(state)) return choose(i)
+    }
+    return false
+  })
+  show()
+  return {
+    update: workers.update, remove: workers.remove, resize: terminal.resize, tasks: refresh,
+    replace(next: daemon.Worker[], path: string) {
+      workers.replace(next)
+      if (path !== project) {
+        project = path
+        generation++
+        runs = []
+        failure = ''
+        show(undefined, true)
+      } else recipients()
+    },
+    ready(value: boolean) {
+      online = value
+      prompt.ready(value)
+      panel.ready(value)
+      controls()
+      if (value) void refresh()
+      else generation++
+    },
+  }
+}
