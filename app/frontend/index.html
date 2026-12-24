@@ -148,7 +148,7 @@
       <p id="land-error" role="alert"></p>
       <label><input type="checkbox" id="land-cleanup" checked> 합친 뒤 실행 worktree와 브랜치 정리</label>
     </div>
-    <footer><button id="close-land">닫기</button><button id="confirm-land" disabled>합치기</button></footer>
+    <footer><button id="abort-sync" hidden>받아오기 취소</button><button id="sync-land" hidden title="main의 최신 내용을 실행 브랜치로 받아오고, 충돌은 Claude 작업자가 실행 worktree에서 풉니다. main은 건드리지 않습니다.">main 받아와 충돌 풀기</button><button id="close-land">닫기</button><button id="confirm-land" disabled>합치기</button></footer>
   </dialog>
 
   <dialog id="settings-dialog" class="wide" aria-labelledby="settings-title">

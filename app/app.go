@@ -248,6 +248,18 @@ func (a *App) Land(project string, run int64, cleanup bool, key string) (daemon.
 	return out, err
 }
 
+// SyncRun은 main 최신 내용을 실행 브랜치로 받아온다. 충돌이면 agent로 해결 작업자를 띄운다.
+func (a *App) SyncRun(project string, run int64, agent string) (daemon.SyncResult, error) {
+	var out daemon.SyncResult
+	err := a.call(2*time.Minute, "run.sync", map[string]any{"project": project, "run": run, "agent": agent}, &out)
+	return out, err
+}
+
+// AbortSync는 받아오던 병합을 취소한다.
+func (a *App) AbortSync(project string, run int64) error {
+	return a.call(time.Minute, "run.sync_abort", map[string]any{"project": project, "run": run}, nil)
+}
+
 func (a *App) StopRun(project string, run int64) (daemon.RunView, error) {
 	var out daemon.RunView
 	err := a.call(time.Minute, "run.stop", map[string]any{"project": project, "run": run}, &out)

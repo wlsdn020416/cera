@@ -156,6 +156,7 @@ func (d *Daemon) routes(s *api.Server) {
 	d.workerRoutes(s)
 	d.sessionRoutes(s)
 	d.landRoutes(s)
+	d.syncRoutes(s)
 	d.trustRoutes(s)
 	d.projectRemoveRoute(s)
 

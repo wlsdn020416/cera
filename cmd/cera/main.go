@@ -47,6 +47,8 @@ func main() {
 		err = cmdRemove(args)
 	case "land":
 		err = cmdLand(args)
+	case "sync":
+		err = cmdSync(args)
 	case "stop":
 		err = cmdRun(args, "run.stop")
 	case "cost":
@@ -87,6 +89,7 @@ func usage() {
   stop [<실행>]           새 작업 배정 멈춤(작업자는 그대로)
   remove [<폴더>]          프로젝트를 목록에서 빼기(폴더와 .cera 기록은 남김)
   land [<실행>] [--yes] [--keep]  결과를 시작 브랜치(main)에 합치기(--keep: worktree·브랜치 남김)
+  sync <실행> [--agent claude|codex|none] [--abort]  main 최신 내용을 실행으로 받아오기(충돌은 해결 작업자가 품)
   runs [--json]           실행과 작업 목록
   cost [실행] [--json]    꿀(작업자)·밀랍(판단 호출) 토큰
   task <작업> [diff]      작업 상세, 변경 내용

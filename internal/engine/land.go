@@ -62,6 +62,8 @@ type LandPreview struct {
 	ConflictFiles []string
 	Dirty         []string
 	CheckedOutAt  string
+	Resolving     bool // 실행 worktree에서 받아온 병합의 충돌을 푸는 중
+	Worktree      string
 	Blocked       string
 }
 
@@ -108,7 +110,8 @@ func (e *Engine) LandPreview(ctx context.Context, runID int64) (LandPreview, err
 	if err != nil {
 		return LandPreview{}, err
 	}
-	p := LandPreview{Run: runID, Branch: run.Branch, Commits: []CommitInfo{}, Files: []string{}, ConflictFiles: []string{}, Dirty: []string{}}
+	p := LandPreview{Run: runID, Branch: run.Branch, Worktree: e.runWorktree(runID), Commits: []CommitInfo{}, Files: []string{}, ConflictFiles: []string{}, Dirty: []string{}}
+	p.Resolving = e.Resolving(ctx, runID)
 	if p.Branch == "" {
 		p.Branch = runBranch(runID)
 	}
@@ -147,6 +150,8 @@ func (e *Engine) LandPreview(ctx context.Context, runID int64) (LandPreview, err
 	}
 	switch {
 	case p.Blocked != "":
+	case p.Resolving:
+		p.Blocked = "main 최신 내용을 받아와 충돌을 푸는 중입니다. 해결 작업자가 병합을 커밋하면 합칠 수 있습니다."
 	case len(p.ConflictFiles) > 0:
 		p.Blocked = fmt.Sprintf("%s 브랜치와 충돌하는 파일이 있어 합칠 수 없습니다. %s에서 먼저 충돌을 풀어 주세요.", p.Target, p.Branch)
 	case len(p.Dirty) > 0:
@@ -176,6 +181,8 @@ func (e *Engine) Land(ctx context.Context, runID int64, cleanup bool) (LandDone,
 	case run.State != "done":
 		return done, ErrLandState
 	case p.Target == "":
+		return done, errors.New(p.Blocked)
+	case p.Resolving:
 		return done, errors.New(p.Blocked)
 	case len(p.ConflictFiles) > 0:
 		return done, fmt.Errorf("%w: %s", ErrLandConflict, strings.Join(p.ConflictFiles, ", "))

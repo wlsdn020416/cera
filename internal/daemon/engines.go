@@ -298,6 +298,16 @@ func (g gitAdapter) CheckWorktree(ctx context.Context, path, sha string) error {
 func (g gitAdapter) RemoveWorktree(ctx context.Context, path string, force bool) error {
 	return g.r.RemoveWorktree(ctx, path, force)
 }
+func (g gitAdapter) StartMerge(ctx context.Context, dir, from, message string) (engine.SyncOutcome, error) {
+	s, err := g.r.StartMerge(ctx, dir, from, message)
+	return engine.SyncOutcome{Commit: s.Commit, Already: s.Already, Conflicts: s.Conflicts}, err
+}
+func (g gitAdapter) MergeInProgress(ctx context.Context, dir string) bool {
+	return g.r.MergeInProgress(ctx, dir)
+}
+func (g gitAdapter) AbortMerge(ctx context.Context, dir string) error {
+	return g.r.AbortMerge(ctx, dir)
+}
 func (g gitAdapter) Merge(ctx context.Context, wt, target, sha, msg string) (engine.MergeOutcome, error) {
 	m, err := g.r.MergeInto(ctx, wt, target, sha, msg)
 	return engine.MergeOutcome{Commit: m.Commit, Conflict: m.Conflict, AlreadyMerged: m.AlreadyMerged, Files: m.Files}, err
