@@ -7,7 +7,6 @@ export interface Recipient {
   task?: number
   address?: string
   blocked: boolean
-  ended?: boolean
   session?: boolean // 앱에서 직접 띄운 터미널
   label: string
 }

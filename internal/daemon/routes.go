@@ -35,6 +35,7 @@ type Worker struct {
 	State   string            `json:"state"`
 	Status  string            `json:"status,omitempty"`
 	Kind    string            `json:"kind,omitempty"`
+	Msg     string            `json:"msg,omitempty"` // 막혔을 때 무엇을 묻는지(에이전트 보고)
 	Turn    uint64            `json:"turn"`
 	Cwd     string            `json:"cwd,omitempty"`
 	Where   string            `json:"where,omitempty"`
@@ -294,7 +295,7 @@ func (d *Daemon) workerSend(ctx context.Context, p json.RawMessage) (any, error)
 func toWorker(t hc.Terminal) Worker {
 	w := Worker{Address: t.Address, Name: t.Name, Agent: t.Agent, State: t.State, Turn: t.Turn, Cwd: t.Cwd, Labels: t.Labels, Task: t.Labels["cera.task"]}
 	if t.Status != nil {
-		w.Status, w.Kind = t.Status.State, t.Status.Kind
+		w.Status, w.Kind, w.Msg = t.Status.State, t.Status.Kind, t.Status.Msg
 		if w.Agent == "" {
 			w.Agent = t.Status.App
 		}

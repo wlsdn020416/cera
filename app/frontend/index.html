@@ -115,6 +115,29 @@
     </div>
     <footer><button id="close">닫기</button><button class="cyan" id="submit-plan">계획 세우기</button></footer>
   </dialog>
+  <dialog id="blocked-dialog" aria-labelledby="blocked-title">
+    <header><span data-pixel="terminal"></span><h2 id="blocked-title">작업자가 답을 기다립니다</h2></header>
+    <div id="blocked-body">
+      <p id="blocked-who"></p>
+      <p id="blocked-what"></p>
+      <pre id="blocked-msg"></pre>
+      <p class="hint">[예]는 이번 한 번만 허락합니다. 내용이 애매하면 [터미널 열기]로 화면을 직접 보고 고르세요.</p>
+      <p id="blocked-more"></p>
+      <p id="blocked-error" role="alert"></p>
+    </div>
+    <footer><button id="blocked-later">나중에</button><button id="blocked-open">↗ 터미널 열기</button><button id="blocked-no">아니오</button><button class="cyan" id="blocked-yes">예 <kbd>Enter</kbd></button></footer>
+  </dialog>
+  <dialog id="approval-dialog" aria-labelledby="approval-title">
+    <header><span data-bee></span><h2 id="approval-title">확인이 필요합니다</h2></header>
+    <div id="approval-body">
+      <p id="approval-task"></p>
+      <p id="approval-meta"></p>
+      <p class="hint">작업자가 끝냈고 검사와 심사를 통과했습니다. 승인하면 실행 브랜치에 합치고 다음 작업을 시작합니다. 먼저 보려면 [검토하기]를 누르고 Diff·보고 탭을 보세요.</p>
+      <p id="approval-more"></p>
+      <p id="approval-error" role="alert"></p>
+    </div>
+    <footer><button id="approval-reject">반려…</button><button id="approval-review">검토하기</button><button class="cyan" id="approval-approve">승인 <kbd>Enter</kbd></button></footer>
+  </dialog>
   <dialog id="land-dialog" class="wide" aria-labelledby="land-title">
     <header><span data-pixel="hive"></span><h2 id="land-title">main에 합치기</h2></header>
     <div id="land-body">

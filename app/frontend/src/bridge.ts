@@ -9,7 +9,7 @@ export interface HcTerminal {
   name: string
   agent: string
   state: string
-  status?: { state: string; kind: string; app: string } | null
+  status?: { state: string; kind: string; app: string; msg?: string } | null
   turn: number
   cwd: string
   labels?: Record<string, string> | null

@@ -21,9 +21,11 @@ export function workerList(changed: () => void) {
     else {
       const worker = workers.get(t.address)!
       const status = t.status?.state
-      if (worker.name === t.name && worker.status === status && worker.agent === t.agent) return true
+      const kind = t.status?.kind || undefined
+      const msg = t.status?.msg || undefined
+      if (worker.name === t.name && worker.status === status && worker.agent === t.agent && worker.kind === kind && worker.msg === msg) return true
       workers.set(t.address, {
-        ...worker, name: t.name, agent: t.agent, status, labels: t.labels ?? undefined,
+        ...worker, name: t.name, agent: t.agent, status, kind, msg, labels: t.labels ?? undefined,
         task: t.labels?.['cera.task'],
       })
       changed()
@@ -50,5 +52,20 @@ export function workerList(changed: () => void) {
     workers.clear()
     for (const w of next) workers.set(w.address, w)
   }
-  return { replace, update, remove, others }
+  // 이 프로젝트에서 답을 기다리는 작업자들(가운데 팝업용).
+  function blocked(project: string) {
+    const list: { address: string, project: string, task?: number, label: string, kind: string, msg: string }[] = []
+    for (const w of workers.values()) {
+      const owner = w.labels?.['cera.project'] || ''
+      if (w.status !== 'blocked' || !owner || (project && !sameProject(owner, project))) continue
+      const task = Number(w.task || w.labels?.['cera.task']) || undefined
+      const session = w.labels?.['cera.session'] === '1'
+      list.push({
+        address: w.address, project: owner, task, kind: w.kind || '', msg: w.msg || '',
+        label: session ? '⌨ ' + (w.labels?.['cera.title'] || w.name || w.address) : [task && '작업 #' + task, w.agent, w.address].filter(Boolean).join(' · '),
+      })
+    }
+    return list
+  }
+  return { replace, update, remove, others, blocked }
 }

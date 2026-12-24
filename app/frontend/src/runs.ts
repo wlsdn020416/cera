@@ -11,6 +11,8 @@ import { folderOpener, projectRemover } from './folder'
 import { answerBar, goalBox, type Recipient } from './prompt'
 import { saveChoice, savedChoice, type Choice } from './remember'
 import { shortcuts } from './shortcuts'
+import { approvalPopup } from './approval'
+import { blockedPopup } from './blocked'
 import { taskPanel } from './taskpanel'
 import { terminalBar } from './terminal'
 import { byId, canDecide } from './ui'
@@ -31,7 +33,11 @@ export function workspace() {
   const note = byId('run-note')
   const prompt = answerBar()
   const terminal = terminalBar()
-  const workers = workerList(() => recipients())
+  const blockedAsk = blockedPopup()
+  const workers = workerList(() => {
+    recipients()
+    blockedAsk.check(workers.blocked(project))
+  })
   const canvas = hive(choose)
   const plan = planner(canvas.planning, useRun, updateRun)
   const editPlan = byId<HTMLButtonElement>('edit-plan')
@@ -39,6 +45,11 @@ export function workspace() {
   const settings = settingsDialog()
   const goal = goalBox(text => plan.start(text))
   sessionNotices()
+  // 확인 대기 작업이 생기면 가운데 팝업으로 알린다. 팝업을 띄울 때 그 작업을 골라 둔다.
+  const approval = approvalPopup(id => {
+    const i = run?.tasks.findIndex(t => t.id === id) ?? -1
+    if (i >= 0 && run?.tasks[i].id !== task?.id) choose(i)
+  }, () => window.setTimeout(() => byId<HTMLButtonElement>('reject').click(), 150))
   folderOpener()
   projectRemover()
   const closeSession = byId<HTMLButtonElement>('close-session')
@@ -104,15 +115,17 @@ export function workspace() {
   function recipients() {
     const tasks = run?.tasks ?? []
     const known = new Set<string>()
-    targets = tasks.map((t, i) => {
+    // 병합된 작업의 작업자 터미널은 엔진이 정리했으므로 터미널 목록에서 뺀다(작업은 왼쪽 작업 목록에서 고른다).
+    targets = []
+    tasks.forEach((t, i) => {
       if (t.terminal) known.add(t.terminal)
-      // 병합된 작업의 작업자 터미널은 엔진이 정리하므로 연결하지 않는다.
-      const ended = t.state === 'merged'
-      return {
-        project, task: t.id, address: ended ? undefined : t.terminal, blocked: t.state === 'blocked', ended,
+      if (t.state === 'merged') return
+      targets.push({
+        project, task: t.id, address: t.terminal, blocked: t.state === 'blocked',
         label: '일벌 ' + (i + 1) + ' · ' + t.agent + ' · ' + t.title,
-      }
+      })
     })
+    const merged = !other && task?.state === 'merged'
     targets.push(...workers.others(project, known))
     if (pendingFocus && targets.some(t => t.address === pendingFocus)) {
       other = pendingFocus
@@ -125,14 +138,14 @@ export function workspace() {
       pendingFocus ??= other
       other = undefined
     }
-    const index = other ? targets.findIndex(t => t.address === other) : tasks.findIndex(t => t.id === task?.id)
+    const index = other ? targets.findIndex(t => t.address === other) : targets.findIndex(t => t.task !== undefined && t.task === task?.id)
     const target: Recipient | undefined = targets[index]
     recipient.replaceChildren(...targets.map((t, i) => new Option(t.label, String(i))))
     if (!target) recipient.add(new Option('작업자 선택', ''), 0)
     recipient.value = target ? String(index) : ''
     recipient.title = target?.label || ''
     recipient.disabled = !targets.length
-    terminal.select(target?.address, target?.label, target?.ended ? '병합이 끝나 작업자 터미널을 정리했습니다. 작업 기록은 기록 탭에 있습니다.' : undefined)
+    terminal.select(target?.address, target?.label, merged ? '병합이 끝나 작업자 터미널을 정리했습니다. 작업 기록은 기록 탭에 있습니다.' : undefined)
     prompt.select(target)
     closeSession.hidden = !target?.session
     last = target
@@ -144,6 +157,7 @@ export function workspace() {
     canvas.render(tasks, tasks.findIndex(t => t.id === task?.id))
     void panel.select(project, task)
     controls()
+    approval.check(project, run)
   }
 
   // 사람이 고른 것만 기억한다.
@@ -250,9 +264,10 @@ export function workspace() {
     remember()
   }
   recipient.onchange = () => {
-    const index = Number(recipient.value)
-    if (!recipient.value || choose(index)) return
-    const target = targets[index]
+    if (!recipient.value) return
+    const target = targets[Number(recipient.value)]
+    const inRun = target.task ? run?.tasks.findIndex(t => t.id === target.task) ?? -1 : -1
+    if (inRun >= 0 && choose(inRun)) return
     if (target.task && sameProject(target.project, project)) {
       const owner = runs.find(r => r.tasks.some(t => t.id === target.task))
       if (owner) {
@@ -285,6 +300,7 @@ export function workspace() {
     update: workers.update, remove: workers.remove, tasks: refresh,
     replace(next: daemon.Worker[], path: string) {
       workers.replace(next)
+      blockedAsk.check(workers.blocked(path))
       if (path !== project) {
         project = path
         restored = false

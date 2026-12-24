@@ -1,0 +1,69 @@
+import { Decide } from '../wailsjs/go/main/App'
+import type { daemon, store } from '../wailsjs/go/models'
+import { errorText } from './bridge'
+import { byId } from './ui'
+
+// 승인 팝업: 작업이 "확인 대기"가 되면 화면 가운데에 띄운다(오른쪽 패널의 승인 버튼은 놓치기 쉬웠다).
+// 같은 작업의 같은 시도는 한 번만 띄운다. "나중에"로 닫으면 오른쪽 패널에서 그대로 결정할 수 있다.
+export function approvalPopup(select: (taskId: number) => void, rejectSelected: () => void) {
+  const dialog = byId<HTMLDialogElement>('approval-dialog')
+  const title = byId('approval-task')
+  const meta = byId('approval-meta')
+  const more = byId('approval-more')
+  const error = byId('approval-error')
+  const approve = byId<HTMLButtonElement>('approval-approve')
+  const shown = new Set<string>()
+  let project = ''
+  let current: store.TaskRow | undefined
+  let busy = false
+
+  const key = (path: string, t: store.TaskRow) => `${path}|${t.id}|${t.attempt}`
+
+  function render() {
+    approve.disabled = busy
+  }
+
+  function check(path: string, run?: daemon.RunView) {
+    if (dialog.open || !path || !run) return
+    const pending = run.tasks.filter(t => t.state === 'waiting_user')
+    const next = pending.find(t => !shown.has(key(path, t)))
+    if (!next) return
+    shown.add(key(path, next))
+    project = path
+    current = next
+    title.textContent = `#${next.id} ${next.title}`
+    meta.textContent = [next.agent, next.attempt > 0 ? `${next.attempt + 1}번째 시도` : '', '검사 통과 · 심사 완료'].filter(Boolean).join(' · ')
+    more.textContent = pending.length > 1 ? `확인 대기 작업이 ${pending.length}개 있습니다.` : ''
+    error.textContent = ''
+    busy = false
+    render()
+    select(next.id)
+    dialog.showModal()
+    approve.focus()
+  }
+
+  approve.onclick = async () => {
+    if (!current || busy) return
+    busy = true
+    error.textContent = ''
+    render()
+    try {
+      await Decide(project, current.id, 'approve', '', crypto.randomUUID())
+      dialog.close()
+    } catch (e) {
+      error.textContent = errorText(e)
+    } finally {
+      busy = false
+      render()
+    }
+  }
+  // 검토하기: 팝업만 닫는다. 작업은 이미 골라져 있어 Diff·보고 탭을 바로 볼 수 있다.
+  byId<HTMLButtonElement>('approval-review').onclick = () => dialog.close()
+  byId<HTMLButtonElement>('approval-reject').onclick = () => {
+    dialog.close()
+    rejectSelected()
+  }
+  dialog.oncancel = e => { if (busy) e.preventDefault() }
+
+  return { check }
+}
