@@ -25,6 +25,7 @@
     <aside class="hive panel">
       <header><span data-pixel="hive"></span><h2>벌집</h2><span id="run-state"></span>
         <button id="start" disabled>▶ 실행</button>
+        <button id="land" hidden>⤴ main에 합치기</button>
         <button id="stop" title="새 작업 배정만 멈춥니다" disabled>Ⅱ 멈춤</button>
       </header>
       <select id="runs" aria-label="최근 실행" disabled><option>최근 실행 없음</option></select>
@@ -118,6 +119,19 @@
     </div>
     <footer><button id="close">닫기</button><button class="cyan" id="submit-plan">계획 세우기</button></footer>
   </dialog>
+  <dialog id="land-dialog" class="wide" aria-labelledby="land-title">
+    <header><span data-pixel="hive"></span><h2 id="land-title">main에 합치기</h2></header>
+    <div id="land-body">
+      <p id="land-summary" role="status"></p>
+      <ul id="land-commits"></ul>
+      <p id="land-files"></p>
+      <pre id="land-stat"></pre>
+      <p id="land-error" role="alert"></p>
+      <label><input type="checkbox" id="land-cleanup" checked> 합친 뒤 실행 worktree와 브랜치 정리</label>
+    </div>
+    <footer><button id="close-land">닫기</button><button id="confirm-land" disabled>합치기</button></footer>
+  </dialog>
+
   <dialog id="settings-dialog" class="wide" aria-labelledby="settings-title">
     <header><span data-pixel="card"></span><h2 id="settings-title">작업자 설정</h2></header>
     <div id="settings-body"></div>

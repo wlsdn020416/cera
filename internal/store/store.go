@@ -114,6 +114,13 @@ UPDATE messages SET delivered='unknown' WHERE sender='engine' AND delivered='pen
 ALTER TABLE tasks ADD COLUMN size TEXT NOT NULL DEFAULT 'medium';
 ALTER TABLE tasks ADD COLUMN model TEXT NOT NULL DEFAULT '';
 `,
+	`
+-- 실행을 시작한 브랜치(합칠 대상)와 합친 기록.
+ALTER TABLE runs ADD COLUMN base_branch TEXT NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN landed_into TEXT NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN landed_commit TEXT NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN landed_ms INTEGER NOT NULL DEFAULT 0;
+`,
 }
 
 // Open은 dir(.cera 폴더)을 만들고 DB를 열어 최신 스키마로 올린다.

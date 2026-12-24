@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // 엔진이 쓰는 실행·작업 기록. 상태 전이는 모두 조건부 UPDATE + 이벤트 한 줄을 한 트랜잭션으로 쓴다(설계 5장, 8A).
@@ -148,11 +149,11 @@ func nonNil(v []string) []string {
 	return v
 }
 
-const runCols = `id, goal, summary, repo, COALESCE(base_commit,''), COALESCE(branch,''), state, created_ms, COALESCE(finished_ms,0)`
+const runCols = `id, goal, summary, repo, COALESCE(base_commit,''), COALESCE(branch,''), state, created_ms, COALESCE(finished_ms,0), base_branch, landed_into, landed_commit, landed_ms`
 
 func scanRun(sc interface{ Scan(...any) error }) (Run, error) {
 	var r Run
-	err := sc.Scan(&r.ID, &r.Goal, &r.Summary, &r.Repo, &r.BaseCommit, &r.Branch, &r.State, &r.CreatedMs, &r.FinishedMs)
+	err := sc.Scan(&r.ID, &r.Goal, &r.Summary, &r.Repo, &r.BaseCommit, &r.Branch, &r.State, &r.CreatedMs, &r.FinishedMs, &r.BaseBranch, &r.LandedInto, &r.LandedCommit, &r.LandedMs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -194,7 +195,7 @@ func (s *Store) Runs(ctx context.Context, states ...string) ([]Run, error) {
 func (s *Store) SetRun(ctx context.Context, id int64, from []string, to string, fields map[string]any, data any) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		set, args := "state = ?", []any{to}
-		for _, col := range []string{"base_commit", "branch", "finished_ms", "summary"} {
+		for _, col := range []string{"base_commit", "branch", "finished_ms", "summary", "base_branch"} {
 			if v, ok := fields[col]; ok {
 				set += ", " + col + " = ?"
 				args = append(args, v)
@@ -216,6 +217,21 @@ func (s *Store) SetRun(ctx context.Context, id int64, from []string, to string, 
 			return ErrStale
 		}
 		return insertEvent(tx, ctx, &id, nil, "engine", "run."+to, "", data)
+	})
+}
+
+// MarkLanded는 실행 결과를 대상 브랜치에 합친 기록을 남긴다(run.landed 이벤트). 이미 기록돼 있으면 ErrStale.
+func (s *Store) MarkLanded(ctx context.Context, id int64, into, commit string, data any) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE runs SET landed_into = ?, landed_commit = ?, landed_ms = ? WHERE id = ? AND landed_commit = ''`,
+			into, commit, time.Now().UnixMilli(), id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrStale
+		}
+		return insertEvent(tx, ctx, &id, nil, "engine", "run.landed", "", data)
 	})
 }
 

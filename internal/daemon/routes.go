@@ -154,6 +154,7 @@ func (d *Daemon) routes(s *api.Server) {
 	d.costRoute(s)
 	d.workerRoutes(s)
 	d.sessionRoutes(s)
+	d.landRoutes(s)
 
 	s.Handle("worker.send", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
 		return d.workerSend(ctx, p)

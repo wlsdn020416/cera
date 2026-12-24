@@ -369,6 +369,18 @@ func (a *App) StartRun(project string, run int64) (daemon.RunView, error) {
 	return out, err
 }
 
+func (a *App) LandPreview(project string, run int64) (daemon.LandPreview, error) {
+	var out daemon.LandPreview
+	err := a.call(30*time.Second, "run.land_preview", map[string]any{"project": project, "run": run}, &out)
+	return out, err
+}
+
+func (a *App) Land(project string, run int64, cleanup bool, key string) (daemon.LandResult, error) {
+	var out daemon.LandResult
+	err := a.call(120*time.Second, "run.land", map[string]any{"project": project, "run": run, "cleanup": cleanup, "key": key}, &out)
+	return out, err
+}
+
 func (a *App) StopRun(project string, run int64) (daemon.RunView, error) {
 	var out daemon.RunView
 	err := a.call(time.Minute, "run.stop", map[string]any{"project": project, "run": run}, &out)

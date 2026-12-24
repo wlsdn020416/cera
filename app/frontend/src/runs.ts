@@ -3,6 +3,7 @@ import { useCost } from './cost'
 import type { daemon, store } from '../wailsjs/go/models'
 import { errorText, sameProject } from './bridge'
 import { hive } from './hive'
+import { landDialog } from './land'
 import { planner } from './plan'
 import { settingsDialog } from './settings'
 import { sessionDialog } from './session'
@@ -22,6 +23,9 @@ export function workspace() {
   const dropdown = byId<HTMLSelectElement>('runs')
   const recipient = byId<HTMLSelectElement>('recipient')
   const start = byId<HTMLButtonElement>('start')
+  const land = byId<HTMLButtonElement>('land')
+  const openLand = landDialog(refresh)
+  land.onclick = () => { if (run) void openLand(project, run.id) }
   const stop = byId<HTMLButtonElement>('stop')
   const note = byId('run-note')
   const prompt = promptBox()
@@ -73,13 +77,19 @@ export function workspace() {
   function controls() {
     const state = run?.state || ''
     start.disabled = !online || busy || !['draft', 'queued', 'paused'].includes(state)
+    const target = run?.base_branch || 'main'
+    land.hidden = state !== 'done' || !!run?.landed_commit
+    land.disabled = !online || busy
+    land.textContent = '⤴ ' + target + '에 합치기'
     stop.disabled = !online || busy || state !== 'running'
     dropdown.disabled = !runs.length || busy
     plan(online ? project : '')
     if (online) settings(project)
     session(online ? project : '')
     byId('run-state').textContent = runStates.get(state) || state
-    note.textContent = failure || (busy ? '처리 중…' : state === 'draft' ? '계획 확인 후 실행' :
+    note.textContent = failure || (busy ? '처리 중…' :
+      run?.landed_commit ? '✓ ' + (run.landed_into || target) + '에 합침 · ' + run.landed_commit.slice(0, 8) :
+      state === 'draft' ? '계획 확인 후 실행' :
       online && !project ? '등록된 프로젝트가 없습니다.' : '')
   }
 

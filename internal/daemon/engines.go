@@ -232,6 +232,33 @@ func (r *hcRuntime) Tail(ctx context.Context, addr string, lines int) (string, e
 
 type gitAdapter struct{ r *gitx.Repo }
 
+func (g gitAdapter) CurrentBranch(ctx context.Context) (string, error) { return g.r.CurrentBranch(ctx) }
+func (g gitAdapter) PlanLand(ctx context.Context, target, branch string) (engine.LandCheck, error) {
+	p, err := g.r.PlanLand(ctx, target, branch)
+	return engine.LandCheck{TargetSHA: p.TargetSHA, BranchSHA: p.BranchSHA, Already: p.Already, FastForward: p.FastForward,
+		Conflicts: p.Conflicts, CheckedOutAt: p.CheckedOutAt, Dirty: p.Dirty}, err
+}
+func (g gitAdapter) Land(ctx context.Context, target, branch, message string) (engine.LandOutcome, error) {
+	o, err := g.r.Land(ctx, target, branch, message)
+	if errors.Is(err, gitx.ErrLandConflict) {
+		err = engine.ErrLandConflict
+	} else if errors.Is(err, gitx.ErrLandDirty) {
+		err = engine.ErrLandDirty
+	}
+	return engine.LandOutcome{Commit: o.Commit, FastForward: o.FastForward, Already: o.Already}, err
+}
+func (g gitAdapter) DeleteMergedBranch(ctx context.Context, name, into string) error {
+	return g.r.DeleteMergedBranch(ctx, name, into)
+}
+func (g gitAdapter) CommitSubjects(ctx context.Context, base, branch string) ([]engine.CommitInfo, error) {
+	cs, err := g.r.Commits(ctx, base, branch)
+	out := make([]engine.CommitInfo, len(cs))
+	for i, c := range cs {
+		out[i] = engine.CommitInfo{SHA: c.SHA, Subject: c.Subject}
+	}
+	return out, err
+}
+
 func (g gitAdapter) Head(ctx context.Context, ref string) (string, error) { return g.r.Head(ctx, ref) }
 func (g gitAdapter) EnsureBranch(ctx context.Context, name, from string) error {
 	return g.r.EnsureBranch(ctx, name, from)

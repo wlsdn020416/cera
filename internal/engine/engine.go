@@ -411,7 +411,16 @@ func (e *Engine) StartRun(ctx context.Context, runID int64) (store.Run, error) {
 	if err := e.git.EnsureWorktree(ctx, e.runWorktree(runID), branch); err != nil {
 		return run, err
 	}
-	if err := e.st.SetRun(ctx, runID, []string{"queued", "paused"}, "running", map[string]any{"base_commit": base, "branch": branch}, nil); err != nil && !errors.Is(err, store.ErrStale) {
+	fields := map[string]any{"base_commit": base, "branch": branch}
+	// 합칠 대상: 처음 시작할 때 체크아웃돼 있던 브랜치를 기록한다.
+	if run.BaseBranch == "" {
+		if l, ok := e.git.(Lander); ok {
+			if b, err := l.CurrentBranch(ctx); err == nil && b != "" {
+				fields["base_branch"] = b
+			}
+		}
+	}
+	if err := e.st.SetRun(ctx, runID, []string{"queued", "paused"}, "running", fields, nil); err != nil && !errors.Is(err, store.ErrStale) {
 		return run, err
 	}
 	e.notify()

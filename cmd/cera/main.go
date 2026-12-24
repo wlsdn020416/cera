@@ -43,6 +43,8 @@ func main() {
 		err = cmdPlan(args)
 	case "run":
 		err = cmdRun(args, "run.start")
+	case "land":
+		err = cmdLand(args)
 	case "stop":
 		err = cmdRun(args, "run.stop")
 	case "cost":
@@ -81,6 +83,7 @@ func usage() {
   plan "<목표>" [--yes]    계획 세우기(판단 호출) → 확인 후 실행
   run [<실행>]            실행 시작·재개
   stop [<실행>]           새 작업 배정 멈춤(작업자는 그대로)
+  land [<실행>] [--yes] [--keep]  결과를 시작 브랜치(main)에 합치기(--keep: worktree·브랜치 남김)
   runs [--json]           실행과 작업 목록
   cost [실행] [--json]    꿀(작업자)·밀랍(판단 호출) 토큰
   task <작업> [diff]      작업 상세, 변경 내용
