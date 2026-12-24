@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -76,8 +78,7 @@ func (d *Daemon) routes(s *api.Server) {
 	})
 
 	s.Handle("daemon.stop", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
-		go func() { time.Sleep(100 * time.Millisecond); d.stop() }() // 응답을 보낸 뒤 멈춘다
-		return map[string]bool{"stopping": true}, nil
+		return api.AfterReply(map[string]bool{"stopping": true}, d.stop), nil
 	})
 
 	s.Handle("project.open", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
@@ -152,44 +153,72 @@ func (d *Daemon) routes(s *api.Server) {
 		return d.workerSend(ctx, p)
 	})
 
-	// events.subscribe는 실시간 알림을 이 연결로 보낸다. 시작 seq를 돌려준다.
+	// events.subscribe는 실시간 알림을 이 연결로 보낸다. 시작 seq와 터미널 스냅샷부터 보낸다.
 	s.Handle("events.subscribe", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
-		ch := make(chan liveEvent, 256)
-		d.mu.Lock()
-		if _, ok := d.subs[c]; ok {
-			seq := d.liveSeq
-			d.mu.Unlock()
-			return map[string]uint64{"seq": seq}, nil // 같은 연결의 두 번째 구독은 하나로 친다(멱등)
+		var in struct {
+			Project string `json:"project"`
 		}
-		d.subs[c] = ch
-		seq := d.liveSeq
-		d.mu.Unlock()
-		go func() {
-			hb := time.NewTicker(15 * time.Second)
-			defer hb.Stop()
-			defer func() { d.mu.Lock(); delete(d.subs, c); d.mu.Unlock() }()
-			for {
-				select {
-				case e := <-ch:
-					if c.Notify("event", e) != nil {
-						return
-					}
-				case <-hb.C:
-					d.mu.Lock()
-					cur := d.liveSeq
-					d.mu.Unlock()
-					if c.Notify("heartbeat", map[string]uint64{"seq": cur}) != nil {
-						return
-					}
-				case <-c.Done():
-					return
-				case <-ctx.Done():
-					return
-				}
+		if err := decode(p, &in); err != nil {
+			return nil, err
+		}
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		sub := d.subs[c]
+		if sub != nil && !sameProject(sub.project, in.Project) {
+			return nil, api.Errorf("bad_params", "already subscribed to another project")
+		}
+		terminals := []hc.Terminal{}
+		for _, t := range d.terms {
+			if in.Project == "" || sameProject(in.Project, t.Labels["cera.project"]) {
+				terminals = append(terminals, t)
 			}
-		}()
-		return map[string]uint64{"seq": seq}, nil
+		}
+		snapshot := map[string]any{"seq": d.liveSeq, "terminals": terminals}
+		if sub != nil {
+			return snapshot, nil
+		}
+		sub = &subscription{project: in.Project, events: make(chan liveEvent, 257)}
+		d.subs[c] = sub
+		// 스냅샷을 쓰는 동안 들어온 알림은 큐에 보관한다.
+		ready := make(chan struct{})
+		go d.sendEvents(ctx, c, sub, ready)
+		return api.AfterReply(snapshot, func() { close(ready) }), nil
 	})
+}
+
+func (d *Daemon) sendEvents(ctx context.Context, c *api.Conn, sub *subscription, ready <-chan struct{}) {
+	defer func() { d.mu.Lock(); delete(d.subs, c); d.mu.Unlock() }()
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		return
+	}
+	hb := time.NewTicker(15 * time.Second)
+	defer hb.Stop()
+	for {
+		select {
+		case e := <-sub.events:
+			if e.Type == "missed" {
+				d.mu.Lock()
+				sub.missed = false
+				d.mu.Unlock()
+			}
+			if c.Notify("event", e) != nil {
+				return
+			}
+		case <-hb.C:
+			d.mu.Lock()
+			cur := d.liveSeq
+			d.mu.Unlock()
+			if c.Notify("heartbeat", map[string]uint64{"seq": cur}) != nil {
+				return
+			}
+		case <-c.Done():
+			return
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // SendResult는 worker.send 결과다.
@@ -262,5 +291,12 @@ func toWorker(t hc.Terminal) Worker {
 }
 
 func sameProject(a, b string) bool {
-	return strings.EqualFold(strings.TrimRight(a, `\/`), strings.TrimRight(b, `\/`))
+	if a == "" || b == "" {
+		return a == b
+	}
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
 }

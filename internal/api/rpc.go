@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"sync"
+	"time"
 )
 
 // Version은 데몬 API 프로토콜 버전이다. 호환을 깨면 올린다.
@@ -40,7 +42,7 @@ func IsKind(err error, kind string) bool {
 
 type message struct {
 	JSONRPC string          `json:"jsonrpc"`
-	ID      *uint64         `json:"id,omitempty"`
+	ID      json.RawMessage `json:"id,omitempty"`
 	Method  string          `json:"method,omitempty"`
 	Params  json.RawMessage `json:"params,omitempty"`
 	Result  json.RawMessage `json:"result,omitempty"`
@@ -74,7 +76,17 @@ func (s *Server) Handle(method string, h Handler) {
 
 // Serve는 l이 닫히거나 ctx가 끝날 때까지 연결을 받는다.
 func (s *Server) Serve(ctx context.Context, l net.Listener) error {
-	go func() { <-ctx.Done(); l.Close() }()
+	stop := context.AfterFunc(ctx, func() { l.Close() })
+	defer stop()
+	var connections sync.WaitGroup
+	defer func() {
+		s.mu.Lock()
+		for c := range s.conns {
+			c.close()
+		}
+		s.mu.Unlock()
+		connections.Wait()
+	}()
 	for {
 		nc, err := l.Accept()
 		if err != nil {
@@ -83,57 +95,144 @@ func (s *Server) Serve(ctx context.Context, l net.Listener) error {
 			}
 			return err
 		}
-		c := &Conn{nc: nc, done: make(chan struct{})}
+		c := &Conn{nc: nc, done: make(chan struct{}), writes: make(chan struct{}, 1)}
 		s.mu.Lock()
 		s.conns[c] = struct{}{}
 		s.mu.Unlock()
-		go s.serveConn(ctx, c)
+		connections.Go(func() { s.serveConn(ctx, c) })
 	}
 }
 
+const maxConcurrentRequests = 32
+
 func (s *Server) serveConn(ctx context.Context, c *Conn) {
-	cctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(ctx)
+	var requests sync.WaitGroup
 	defer func() {
 		cancel()
 		c.close()
+		requests.Wait()
 		s.mu.Lock()
 		delete(s.conns, c)
 		s.mu.Unlock()
 	}()
+	slots := make(chan struct{}, maxConcurrentRequests)
 	sc := bufio.NewScanner(c.nc)
 	sc.Buffer(make([]byte, 64<<10), maxLine)
 	for sc.Scan() {
-		var m message
-		if err := json.Unmarshal(sc.Bytes(), &m); err != nil || m.ID == nil || m.Method == "" {
-			continue // 알림이나 깨진 줄은 무시한다
+		if ctx.Err() != nil {
+			return
 		}
-		s.mu.RLock()
-		h := s.handlers[m.Method]
-		s.mu.RUnlock()
-		go func(m message) {
-			reply := message{JSONRPC: "2.0", ID: m.ID}
-			if h == nil {
-				reply.Error = &Error{Code: -32601, Message: "method not found: " + m.Method}
-			} else if res, err := h(cctx, c, m.Params); err != nil {
-				var ae *Error
-				if errors.As(err, &ae) {
-					reply.Error = ae
-				} else {
-					reply.Error = &Error{Code: -32000, Message: err.Error()}
-				}
-			} else {
-				b, _ := json.Marshal(res)
-				reply.Result = b
+		var m message
+		line := sc.Bytes()
+		var invalid *Error
+		if !json.Valid(line) {
+			invalid = &Error{Code: -32700, Message: "parse error"}
+		} else if json.Unmarshal(line, &m) != nil || m.JSONRPC != "2.0" || m.Method == "" || !validID(m.ID) ||
+			(len(m.Params) > 0 && m.Params[0] != '{' && m.Params[0] != '[') {
+			invalid = &Error{Code: -32600, Message: "invalid request"}
+		}
+		if invalid != nil {
+			if c.write(message{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: invalid}) != nil {
+				return
 			}
-			c.write(reply)
-		}(m)
+			continue
+		}
+		if m.ID == nil {
+			continue
+		}
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return
+		case <-c.Done():
+			return
+		}
+		requests.Go(func() {
+			defer func() { <-slots }()
+			if ctx.Err() == nil {
+				s.respond(ctx, c, m)
+			}
+		})
 	}
+}
+
+func validID(id json.RawMessage) bool {
+	return len(id) == 0 || id[0] == '"' || id[0] == '-' || id[0] >= '0' && id[0] <= '9' || string(id) == "null"
+}
+
+// AfterReply는 응답을 전송한 후 실행할 함수를 결과에 붙인다.
+func AfterReply(result any, after func()) any { return deferredReply{result, after} }
+
+type deferredReply struct {
+	result any
+	after  func()
+}
+
+func (s *Server) respond(ctx context.Context, c *Conn, m message) {
+	s.mu.RLock()
+	h := s.handlers[m.Method]
+	s.mu.RUnlock()
+	var after func()
+	reply := message{JSONRPC: "2.0", ID: m.ID}
+	if h == nil {
+		reply.Error = &Error{Code: -32601, Message: "method not found: " + m.Method}
+	} else if res, err := h(ctx, c, m.Params); err != nil {
+		if !errors.As(err, &reply.Error) {
+			reply.Error = &Error{Code: -32000, Message: err.Error()}
+		}
+	} else {
+		if r, ok := res.(deferredReply); ok {
+			res, after = r.result, r.after
+		}
+		reply.Result, err = json.Marshal(res)
+		if err != nil {
+			reply.Error = &Error{Code: -32603, Message: err.Error()}
+		}
+	}
+	if ctx.Err() == nil && c.write(reply) == nil && reply.Error == nil && after != nil {
+		after()
+	}
+}
+
+// 쓰기를 기다리는 호출도 취소할 수 있다. 도중에 실패한 연결은 재사용하지 않는다.
+func writeMessage(ctx context.Context, nc net.Conn, writes chan struct{}, m message) error {
+	b, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	select {
+	case writes <- struct{}{}:
+		defer func() { <-writes }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	deadline, _ := ctx.Deadline()
+	if err := nc.SetWriteDeadline(deadline); err != nil {
+		nc.Close()
+		return err
+	}
+	stop := context.AfterFunc(ctx, func() { nc.Close() })
+	_, err = nc.Write(append(b, '\n'))
+	stop()
+	if err != nil {
+		nc.Close()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	return err
 }
 
 // Conn은 클라이언트 연결 하나다. 핸들러가 알림을 보낼 때 쓴다.
 type Conn struct {
 	nc     net.Conn
-	wmu    sync.Mutex
+	writes chan struct{}
 	done   chan struct{}
 	closed sync.Once
 }
@@ -151,13 +250,10 @@ func (c *Conn) Notify(method string, params any) error {
 func (c *Conn) Done() <-chan struct{} { return c.done }
 
 func (c *Conn) write(m message) error {
-	b, err := json.Marshal(m)
+	err := writeMessage(context.Background(), c.nc, c.writes, m)
 	if err != nil {
-		return err
+		c.close()
 	}
-	c.wmu.Lock()
-	defer c.wmu.Unlock()
-	_, err = c.nc.Write(append(b, '\n'))
 	return err
 }
 
@@ -176,7 +272,7 @@ type Notice struct {
 // Client는 데몬 API 클라이언트다(CLI와 앱이 같이 쓴다).
 type Client struct {
 	nc      net.Conn
-	wmu     sync.Mutex
+	writes  chan struct{}
 	mu      sync.Mutex
 	nextID  uint64
 	pending map[uint64]chan message
@@ -187,16 +283,18 @@ type Client struct {
 
 // Dial은 데몬에 연결하고 hello를 마친다.
 func Dial(ctx context.Context, path string) (*Client, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	nc, err := DialConn(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{nc: nc, pending: map[uint64]chan message{}, notices: make(chan Notice, 256), done: make(chan struct{})}
+	c := &Client{nc: nc, writes: make(chan struct{}, 1), pending: map[uint64]chan message{}, notices: make(chan Notice, 256), done: make(chan struct{})}
 	go c.readLoop()
 	var h HelloResult
 	if err := c.Call(ctx, "hello", map[string]any{"client": "cera", "version": Version}, &h); err != nil {
 		nc.Close()
-		return nil, err
+		return nil, fmt.Errorf("cera daemon hello: %w", err)
 	}
 	if h.Version != Version {
 		nc.Close()
@@ -212,7 +310,7 @@ type HelloResult struct {
 	PID           int    `json:"pid"`
 }
 
-// Notices는 알림 채널이다. 가득 차면 오래된 것부터 버리지 않고 새 것을 버린다(구독 쪽이 missed로 맞춘다).
+// Notices는 알림 채널이다. 가득 차면 missed 알림을 한 번 보내 state.get으로 복구하게 한다.
 func (c *Client) Notices() <-chan Notice { return c.notices }
 
 // Done은 연결이 끊기면 닫힌다.
@@ -239,10 +337,12 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 	ch := make(chan message, 1)
 	c.pending[id] = ch
 	c.mu.Unlock()
-	b, _ := json.Marshal(message{JSONRPC: "2.0", ID: &id, Method: method, Params: p})
-	c.wmu.Lock()
-	_, err = c.nc.Write(append(b, '\n'))
-	c.wmu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+	}()
+	err = writeMessage(ctx, c.nc, c.writes, message{JSONRPC: "2.0", ID: json.RawMessage(strconv.FormatUint(id, 10)), Method: method, Params: p})
 	if err != nil {
 		return err
 	}
@@ -256,37 +356,52 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 		}
 		return nil
 	case <-ctx.Done():
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
 		return ctx.Err()
 	}
 }
 
 func (c *Client) readLoop() {
+	defer c.nc.Close()
+	var protocolErr error
+	var missed bool
 	sc := bufio.NewScanner(c.nc)
 	sc.Buffer(make([]byte, 64<<10), maxLine)
 	for sc.Scan() {
 		var m message
-		if json.Unmarshal(sc.Bytes(), &m) != nil {
-			continue
+		if json.Unmarshal(sc.Bytes(), &m) != nil || m.JSONRPC != "2.0" {
+			protocolErr = errors.New("invalid JSON-RPC response")
+			break
 		}
 		if m.ID != nil {
+			id, err := strconv.ParseUint(string(m.ID), 10, 64)
+			if err != nil || (m.Error == nil) == (m.Result == nil) {
+				protocolErr = errors.New("invalid JSON-RPC reply")
+				break
+			}
 			c.mu.Lock()
-			ch := c.pending[*m.ID]
-			delete(c.pending, *m.ID)
+			ch := c.pending[id]
+			delete(c.pending, id)
 			c.mu.Unlock()
 			if ch != nil {
 				ch <- m
 			}
 			continue
 		}
-		select {
-		case c.notices <- Notice{Method: m.Method, Params: m.Params}:
-		default:
+		// 마지막 한 자리는 유실 표시용이다. 이후 알림이 없어도 복구할 수 있다.
+		if missed && len(c.notices) > 0 {
+			continue
+		}
+		missed = len(c.notices) == cap(c.notices)-1
+		if missed {
+			c.notices <- Notice{Method: "event", Params: json.RawMessage(`{"type":"missed"}`)}
+		} else {
+			c.notices <- Notice{Method: m.Method, Params: m.Params}
 		}
 	}
-	err := sc.Err()
+	err := protocolErr
+	if err == nil {
+		err = sc.Err()
+	}
 	if err == nil {
 		err = io.EOF
 	}

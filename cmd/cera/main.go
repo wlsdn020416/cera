@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -64,40 +65,38 @@ func usage() {
 
 func cmdDaemon(args []string) error {
 	if len(args) > 0 {
-		switch args[0] {
-		case "status":
-			c, err := api.Dial(context.Background(), api.DefaultPath())
-			if err != nil {
-				fmt.Println("데몬이 돌고 있지 않습니다.")
-				return nil
-			}
-			defer c.Close()
-			var st daemon.Status
-			if err := c.Call(context.Background(), "daemon.status", nil, &st); err != nil {
-				return err
-			}
-			fmt.Printf("데몬 %s (pid %d), %s부터\n", st.Version, st.PID, time.UnixMilli(st.StartedMs).Format("01-02 15:04:05"))
-			fmt.Printf("hc: %s\n", hcLine(st.HC))
-			fmt.Printf("프로젝트 %d개, hc 터미널 %d개\n", len(st.Projects), st.Terminals)
-			for _, p := range st.Projects {
-				fmt.Println("  -", p)
-			}
+		if args[0] != "status" && args[0] != "stop" {
+			return fmt.Errorf("daemon %s: 알 수 없는 하위 명령", args[0])
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		c, err := api.Dial(ctx, api.DefaultPath())
+		if errors.Is(err, api.ErrNotRunning) {
+			fmt.Println("데몬이 돌고 있지 않습니다.")
 			return nil
-		case "stop":
-			c, err := api.Dial(context.Background(), api.DefaultPath())
-			if err != nil {
-				fmt.Println("데몬이 돌고 있지 않습니다.")
-				return nil
-			}
-			defer c.Close()
-			if err := c.Call(context.Background(), "daemon.stop", nil, nil); err != nil {
+		}
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		if args[0] == "stop" {
+			if err := stopDaemon(ctx, c); err != nil {
 				return err
 			}
 			fmt.Println("데몬을 멈췄습니다.")
 			return nil
-		default:
-			return fmt.Errorf("daemon %s: 알 수 없는 하위 명령", args[0])
 		}
+		var st daemon.Status
+		if err := c.Call(ctx, "daemon.status", nil, &st); err != nil {
+			return err
+		}
+		fmt.Printf("데몬 %s (pid %d), %s부터\n", st.Version, st.PID, time.UnixMilli(st.StartedMs).Format("01-02 15:04:05"))
+		fmt.Printf("hc: %s\n", hcLine(st.HC))
+		fmt.Printf("프로젝트 %d개, hc 터미널 %d개\n", len(st.Projects), st.Terminals)
+		for _, p := range st.Projects {
+			fmt.Println("  -", p)
+		}
+		return nil
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
@@ -108,6 +107,20 @@ func cmdDaemon(args []string) error {
 		return nil
 	}
 	return err
+}
+
+func stopDaemon(ctx context.Context, c *api.Client) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := c.Call(ctx, "daemon.stop", nil, nil); err != nil {
+		return err
+	}
+	select {
+	case <-c.Done():
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("5초 안에 데몬 연결이 종료되지 않았습니다: %w", ctx.Err())
+	}
 }
 
 func hcLine(h daemon.HCStatus) string {
@@ -222,7 +235,7 @@ func findProject() string {
 	}
 	home, _ := os.UserHomeDir()
 	for {
-		if home != "" && strings.EqualFold(dir, home) {
+		if home != "" && (dir == home || runtime.GOOS == "windows" && strings.EqualFold(dir, home)) {
 			return ""
 		}
 		if fi, err := os.Stat(filepath.Join(dir, ".cera")); err == nil && fi.IsDir() {
