@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"sort"
 	"strings"
@@ -147,6 +148,10 @@ func (d *Daemon) routes(s *api.Server) {
 		return st, nil
 	})
 
+	s.Handle("worker.send", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
+		return d.workerSend(ctx, p)
+	})
+
 	// events.subscribe는 실시간 알림을 이 연결로 보낸다. 시작 seq를 돌려준다.
 	s.Handle("events.subscribe", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
 		ch := make(chan liveEvent, 256)
@@ -185,6 +190,63 @@ func (d *Daemon) routes(s *api.Server) {
 		}()
 		return map[string]uint64{"seq": seq}, nil
 	})
+}
+
+// SendResult는 worker.send 결과다.
+type SendResult struct {
+	Delivered string `json:"delivered"` // started(작업 시작 확인), pasted(입력은 됐지만 시작 확인 못 함), duplicate
+	Turn      uint64 `json:"turn"`
+}
+
+func (d *Daemon) workerSend(ctx context.Context, p json.RawMessage) (any, error) {
+	var in struct {
+		Address string `json:"address"`
+		Text    string `json:"text"`
+		Key     string `json:"key"` // 멱등성 키: 같은 키는 한 번만 보낸다
+	}
+	if err := decode(p, &in); err != nil {
+		return nil, err
+	}
+	if in.Address == "" || strings.TrimSpace(in.Text) == "" {
+		return nil, api.Errorf("bad_params", "address and text are required")
+	}
+	if in.Key != "" {
+		if r, ok := d.sent.get(in.Key); ok {
+			r.Delivered = "duplicate"
+			return r, nil
+		}
+	}
+	d.mu.Lock()
+	c := d.hcc
+	t, known := d.terms[in.Address]
+	d.mu.Unlock()
+	if c == nil {
+		return nil, api.Errorf("hc_unavailable", "not connected to herdr-core")
+	}
+	if !known || t.State != "live" {
+		return nil, api.Errorf("not_found", "no live terminal %s", in.Address)
+	}
+	if t.Status != nil && t.Status.State == "blocked" {
+		return nil, api.Errorf("blocked", "%s is waiting for an answer (%s): answer it in the terminal first", in.Address, t.Status.Kind)
+	}
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	r, err := c.Send(cctx, in.Address, in.Text, hc.SendOpt{})
+	if err != nil {
+		var he *hc.Error
+		if errors.As(err, &he) && he.Data.Kind != "" {
+			return nil, api.Errorf(he.Data.Kind, "%s", he.Message)
+		}
+		return nil, err
+	}
+	out := SendResult{Delivered: "pasted", Turn: r.Turn}
+	if r.Started != nil && *r.Started {
+		out.Delivered = "started"
+	}
+	if in.Key != "" {
+		d.sent.put(in.Key, out)
+	}
+	return out, nil
 }
 
 func toWorker(t hc.Terminal) Worker {

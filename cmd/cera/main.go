@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -121,40 +120,10 @@ func hcLine(h daemon.HCStatus) string {
 	return "연결 중"
 }
 
-// connect는 데몬에 연결한다. 없으면 분리된 프로세스로 띄우고 준비될 때까지 기다린다.
+// connect는 데몬에 연결한다. 없으면 이 실행 파일로 데몬을 띄운다.
 func connect(ctx context.Context) (*api.Client, error) {
-	path := api.DefaultPath()
-	if c, err := api.Dial(ctx, path); err == nil {
-		return c, nil
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return nil, err
-	}
-	logDir := daemon.DefaultHome()
-	_ = os.MkdirAll(logDir, 0o755)
-	logPath := filepath.Join(logDir, "daemon.log")
-	logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return nil, err
-	}
-	cmd := exec.Command(exe, "daemon")
-	cmd.Stdout, cmd.Stderr = logf, logf
-	detach(cmd)
-	err = cmd.Start()
-	logf.Close()
-	if err != nil {
-		return nil, fmt.Errorf("데몬을 띄우지 못했습니다: %w", err)
-	}
-	_ = cmd.Process.Release()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		time.Sleep(150 * time.Millisecond)
-		if c, err := api.Dial(ctx, path); err == nil {
-			return c, nil
-		}
-	}
-	return nil, fmt.Errorf("데몬이 10초 안에 준비되지 않았습니다 (로그: %s)", logPath)
+	exe, _ := os.Executable()
+	return api.Connect(ctx, exe, daemon.DefaultHome())
 }
 
 // ---- init ----

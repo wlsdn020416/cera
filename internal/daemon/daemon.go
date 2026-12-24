@@ -41,6 +41,7 @@ type Daemon struct {
 	terms    map[string]hc.Terminal
 	projects map[string]*store.Store // 절대 경로 → 저장소
 	subs     map[*api.Conn]chan liveEvent
+	sent     *recent // worker.send 멱등성 키(최근 것만)
 	liveSeq  uint64
 }
 
@@ -69,7 +70,7 @@ func New(cfg Config) *Daemon {
 	if cfg.Logger == nil {
 		cfg.Logger = log.New(os.Stderr, "cera daemon: ", log.LstdFlags)
 	}
-	return &Daemon{cfg: cfg, log: cfg.Logger, terms: map[string]hc.Terminal{}, projects: map[string]*store.Store{}, subs: map[*api.Conn]chan liveEvent{}}
+	return &Daemon{cfg: cfg, log: cfg.Logger, terms: map[string]hc.Terminal{}, projects: map[string]*store.Store{}, subs: map[*api.Conn]chan liveEvent{}, sent: newRecent(512)}
 }
 
 // DefaultHome은 데몬 설정 폴더다. CERA_HOME으로 바꿀 수 있다.
