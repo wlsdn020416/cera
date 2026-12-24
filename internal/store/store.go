@@ -83,6 +83,16 @@ DELETE FROM reports WHERE id NOT IN (
 CREATE UNIQUE INDEX reports_identity
  ON reports(task_id, attempt, status, COALESCE(commit_sha, ''));
 `,
+	`
+-- 5단계 엔진: 계획 요약, 실행 브랜치, 작업 순번·검사 명령·시작 차례·안내문
+ALTER TABLE runs ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN branch TEXT;
+ALTER TABLE tasks ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN check_cmd TEXT NOT NULL DEFAULT '';
+ALTER TABLE tasks ADD COLUMN start_turn INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN note TEXT NOT NULL DEFAULT '';
+CREATE INDEX tasks_run ON tasks(run_id, seq);
+`,
 }
 
 // Open은 dir(.cera 폴더)을 만들고 DB를 열어 최신 스키마로 올린다.
