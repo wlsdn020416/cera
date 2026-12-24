@@ -792,7 +792,30 @@ func (e *Engine) merge(ctx context.Context, run store.Run, t store.TaskRow) {
 		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StMerging}, Attempt: &t.Attempt, To: StConflict,
 			Set: map[string]any{"note": "병합 충돌: " + strings.Join(head(res.Files, 5), ", ")}, Data: map[string]any{"files": res.Files}})
 	default:
-		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StMerging}, Attempt: &t.Attempt, To: StMerged, Set: map[string]any{"note": strings.TrimSpace(note)}, Data: map[string]any{"commit": res.Commit, "already": res.AlreadyMerged}})
+		if _, err := e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StMerging}, Attempt: &t.Attempt, To: StMerged, Set: map[string]any{"note": strings.TrimSpace(note)}, Data: map[string]any{"commit": res.Commit, "already": res.AlreadyMerged}}); err == nil {
+			tt := t
+			e.background(fmt.Sprintf("cleanup:%d", t.ID), func() { e.cleanupTask(context.WithoutCancel(ctx), tt) })
+		}
+	}
+}
+
+// cleanupTask는 병합된 작업의 작업자 터미널과 worktree를 정리한다. 브랜치는 남긴다.
+// 커밋 안 된 변경이 남은 worktree는 지우지 않고 안내만 남긴다.
+func (e *Engine) cleanupTask(ctx context.Context, t store.TaskRow) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if t.Terminal != "" {
+		if err := e.rt.Stop(ctx, t.Terminal); err != nil {
+			e.log.Printf("task %d stop worker: %v", t.ID, err)
+		}
+	}
+	if t.Worktree == "" {
+		return
+	}
+	if err := e.git.RemoveWorktree(ctx, t.Worktree, false); err != nil {
+		e.mu.Lock()
+		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StMerged}, Set: map[string]any{"note": "worktree를 지우지 못함(남은 변경 확인): " + err.Error()}})
+		e.mu.Unlock()
 	}
 }
 

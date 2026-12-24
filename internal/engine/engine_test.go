@@ -20,6 +20,7 @@ type fakeRT struct {
 	started []StartSpec
 	byKey   map[string]Worker
 	sent    []string
+	stopped []string
 	n       int
 }
 
@@ -48,6 +49,12 @@ func (f *fakeRT) Send(ctx context.Context, addr, text string) (SendOutcome, erro
 	defer f.mu.Unlock()
 	f.sent = append(f.sent, addr+": "+text)
 	return SendOutcome{Delivered: "started", Turn: 2}, nil
+}
+func (f *fakeRT) Stop(ctx context.Context, addr string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stopped = append(f.stopped, addr)
+	return nil
 }
 func (f *fakeRT) Tail(ctx context.Context, addr string, n int) (string, error) { return "", nil }
 
@@ -298,6 +305,9 @@ func TestFullRunTwoTasksWithDependency(t *testing.T) {
 	h.step()
 	if got, _ := h.st.Run(h.ctx, run.ID); got.State != "done" {
 		t.Fatalf("run state = %s", got.State)
+	}
+	if len(h.rt.stopped) != 2 {
+		t.Fatalf("workers stopped after merge = %v", h.rt.stopped)
 	}
 	if len(h.git.merged) != 2 {
 		t.Fatalf("merged = %v", h.git.merged)

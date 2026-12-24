@@ -27,6 +27,8 @@ type Runtime interface {
 	FindByKey(ctx context.Context, key string) (*Worker, error)
 	Send(ctx context.Context, address, text string) (SendOutcome, error)
 	Tail(ctx context.Context, address string, lines int) (string, error)
+	// Stop은 작업자 터미널을 끝내고 지운다(병합이 끝난 뒤 정리). 이미 없으면 nil.
+	Stop(ctx context.Context, address string) error
 }
 
 // StartSpec은 작업자 실행 내용이다.

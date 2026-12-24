@@ -202,6 +202,21 @@ func (r *hcRuntime) Send(ctx context.Context, addr, text string) (engine.SendOut
 	return out, nil
 }
 
+func (r *hcRuntime) Stop(ctx context.Context, addr string) error {
+	c, err := r.client()
+	if err != nil {
+		return err
+	}
+	if err := c.Kill(ctx, addr); err != nil && !hc.IsKind(err, "not_found") && !hc.IsKind(err, "finished") {
+		return err
+	}
+	time.Sleep(300 * time.Millisecond)
+	if err := c.Rm(ctx, addr); err != nil && !hc.IsKind(err, "not_found") {
+		return err
+	}
+	return nil
+}
+
 func (r *hcRuntime) Tail(ctx context.Context, addr string, lines int) (string, error) {
 	c, err := r.client()
 	if err != nil {
