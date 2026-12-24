@@ -459,6 +459,8 @@ type FolderInfo struct {
 	Git    bool   `json:"git"`
 	Commit bool   `json:"commit"`
 	Cera   bool   `json:"cera"`
+	// ClaudeTrusted: Claude Code가 이 폴더를 이미 신뢰하는지(아니면 처음 띄울 때 신뢰 창이 뜬다)
+	ClaudeTrusted bool `json:"claude_trusted"`
 }
 
 // PickFolder는 폴더 고르기 창을 띄운다(취소하면 빈 문자열).
@@ -487,6 +489,11 @@ func (a *App) OpenProject(path string) (string, error) {
 	return out.Project, err
 }
 
+// RemoveProject는 프로젝트를 cera 목록에서 뺀다(폴더와 .cera 기록은 남는다).
+func (a *App) RemoveProject(path string) error {
+	return a.call(20*time.Second, "project.remove", map[string]any{"path": path}, nil)
+}
+
 // StartSession은 프로젝트 폴더에서 에이전트·셸 터미널을 띄운다.
 func (a *App) StartSession(spec daemon.SessionSpec) (daemon.Worker, error) {
 	var out daemon.Worker
@@ -502,6 +509,15 @@ func (a *App) StopSession(address string) error {
 // TerminalKeys는 cera 터미널에 키를 보낸다(직접 입력).
 func (a *App) TerminalKeys(address string, keys []string) error {
 	return a.call(10*time.Second, "terminal.keys", map[string]any{"address": address, "keys": keys}, nil)
+}
+
+// TerminalTail은 cera 터미널의 마지막 화면 몇 줄이다(rm이면 끝난 터미널을 지운다).
+func (a *App) TerminalTail(address string, rm bool) ([]string, error) {
+	var out struct {
+		Lines []string `json:"lines"`
+	}
+	err := a.call(15*time.Second, "terminal.tail", map[string]any{"address": address, "rm": rm}, &out)
+	return out.Lines, err
 }
 
 // TerminalAnswer는 cera 터미널의 선택 창에 예/아니오로 답한다.

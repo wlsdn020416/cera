@@ -56,7 +56,10 @@ func (d *Daemon) keysRoute(s *api.Server) {
 			if err != nil {
 				return nil, err
 			}
-			keys = answerKeys(string(screen), in.Answer)
+			keys = answerKeys(screenText(screen), in.Answer)
+			if len(keys) == 0 {
+				return nil, api.Errorf("no_choice", "화면에서 \"예\" 선택지를 찾지 못했습니다. 터미널에서 직접 골라 주세요(직접 입력을 켜고 방향키로 고른 뒤 Enter).")
+			}
 		}
 		if err := hcc.Keys(cctx, t.Terminal, keys); err != nil {
 			return nil, err

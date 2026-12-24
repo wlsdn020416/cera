@@ -1,4 +1,4 @@
-import { CheckFolder, GitInit, OpenProject, PickFolder } from '../wailsjs/go/main/App'
+import { CheckFolder, GitInit, OpenProject, PickFolder, RemoveProject } from '../wailsjs/go/main/App'
 import { errorText } from './bridge'
 import { byId } from './ui'
 
@@ -58,4 +58,39 @@ export function folderOpener() {
     }
   }
   for (const id of ['open-folder', 'welcome-open']) byId<HTMLButtonElement>(id).onclick = () => void open()
+}
+
+// 목록에서 빼기: 선택한 프로젝트를 cera 목록에서 뺀다(폴더와 .cera 기록은 남는다).
+export function projectRemover() {
+  const select = byId<HTMLSelectElement>('project')
+  const button = byId<HTMLButtonElement>('remove-project')
+  const dialog = byId<HTMLDialogElement>('remove-dialog')
+  const text = byId('remove-text')
+  const error = byId('remove-error')
+  const confirm = byId<HTMLButtonElement>('remove-confirm')
+  byId<HTMLButtonElement>('remove-cancel').onclick = () => dialog.close()
+  let path = ''
+  const sync = () => { button.disabled = !select.value }
+  new MutationObserver(sync).observe(select, { childList: true })
+  select.addEventListener('change', sync)
+  button.onclick = () => {
+    path = select.value
+    if (!path) return
+    text.textContent = `${path} 을(를) Cera 프로젝트 목록에서 뺄까요?`
+    error.textContent = ''
+    dialog.showModal()
+  }
+  confirm.onclick = async () => {
+    confirm.disabled = true
+    error.textContent = ''
+    try {
+      await RemoveProject(path)
+      dialog.close()
+      window.dispatchEvent(new CustomEvent('cera:open-project', { detail: '' }))
+    } catch (e) {
+      error.textContent = errorText(e)
+    } finally {
+      confirm.disabled = false
+    }
+  }
 }

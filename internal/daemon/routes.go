@@ -155,6 +155,8 @@ func (d *Daemon) routes(s *api.Server) {
 	d.workerRoutes(s)
 	d.sessionRoutes(s)
 	d.landRoutes(s)
+	d.trustRoutes(s)
+	d.projectRemoveRoute(s)
 
 	s.Handle("worker.send", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
 		return d.workerSend(ctx, p)
@@ -264,6 +266,10 @@ func (d *Daemon) workerSend(ctx context.Context, p json.RawMessage) (any, error)
 	}
 	if t.Status != nil && t.Status.State == "blocked" {
 		return nil, api.Errorf("blocked", "%s is waiting for an answer (%s): answer it in the terminal first", in.Address, t.Status.Kind)
+	}
+	// 신뢰 창이 떠 있을 때 글+Enter를 보내면 기본 선택 "아니오(종료)"가 골라진다.
+	if d.screenShowsTrust(ctx, in.Address) {
+		return nil, api.Errorf("blocked", "에이전트가 이 폴더를 신뢰할지 묻고 있습니다. 위의 배너에서 [예]를 누른 뒤 보내 주세요")
 	}
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()

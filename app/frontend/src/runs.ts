@@ -7,7 +7,7 @@ import { landDialog } from './land'
 import { planner } from './plan'
 import { settingsDialog } from './settings'
 import { sessionDialog } from './session'
-import { folderOpener } from './folder'
+import { folderOpener, projectRemover } from './folder'
 import { promptBox, type Recipient } from './prompt'
 import { shortcuts } from './shortcuts'
 import { taskPanel } from './taskpanel'
@@ -39,11 +39,13 @@ export function workspace() {
     terminal.expand()
   })
   folderOpener()
+  projectRemover()
   const closeSession = byId<HTMLButtonElement>('close-session')
   closeSession.onclick = async () => {
     const t = last
     if (!t?.session || !t.address) return
     closeSession.disabled = true
+    window.dispatchEvent(new CustomEvent('cera:session-closing', { detail: t.address }))
     try {
       await StopSession(t.address)
     } catch (e) {

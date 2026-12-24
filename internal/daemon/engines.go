@@ -65,11 +65,16 @@ func (d *Daemon) engineFor(ctx context.Context, project string) (string, *engine
 		return abs, old, nil
 	}
 	d.engines[abs] = e
+	ectx, stop := context.WithCancel(runCtx)
+	if d.stops == nil {
+		d.stops = map[string]context.CancelFunc{}
+	}
+	d.stops[abs] = stop
 	live := d.liveWorkersLocked(abs)
 	d.mu.Unlock()
 
-	d.loops.Go(func() { e.Loop(runCtx) })
-	d.loops.Go(func() { d.meterLoop(runCtx, abs, st) })
+	d.loops.Go(func() { e.Loop(ectx) })
+	d.loops.Go(func() { d.meterLoop(ectx, abs, st) })
 	e.Reconcile(ctx, live)
 	return abs, e, nil
 }

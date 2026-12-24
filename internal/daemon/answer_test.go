@@ -28,3 +28,18 @@ func TestAnswerKeys(t *testing.T) {
 		}
 	}
 }
+
+// hc terminal.read는 화면을 JSON({"text": ...})으로 준다. 그대로 넘기면 줄을 못 나눠 Enter만 눌러 "No, exit"이 골라졌다(버그).
+func TestAnswerKeysFromHCJSON(t *testing.T) {
+	raw := []byte(`{"complete":true,"how":"screen","text":" Trust this folder?\n C:\\Users\\x\\cera\n Files here can run code without asking.\n ❯ No, exit\n   Yes, I trust this folder\n enter to confirm · esc to cancel\n"}`)
+	if got := answerKeys(screenText(raw), "yes"); !reflect.DeepEqual(got, []string{"down", "enter"}) {
+		t.Fatalf("yes from hc JSON: %v", got)
+	}
+	// 신뢰 창인데 선택지를 못 읽으면 Enter(= 종료)를 보내지 않는다.
+	if got := answerKeys(" Trust this folder?\n (화면이 깨짐)\n", "yes"); len(got) != 0 {
+		t.Fatalf("unreadable trust prompt: %v", got)
+	}
+	if !trustPrompt.MatchString(screenText(raw)) || claudeTrusted(t.TempDir()) {
+		t.Fatal("trust helpers")
+	}
+}

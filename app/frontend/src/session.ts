@@ -1,4 +1,4 @@
-import { StartSession } from '../wailsjs/go/main/App'
+import { CheckFolder, StartSession, TerminalTail } from '../wailsjs/go/main/App'
 import { errorText } from './bridge'
 import { byId } from './ui'
 
@@ -47,7 +47,17 @@ export function sessionDialog(focus: (address: string) => void) {
     byId('session-model-free').hidden = a !== 'codex'
     prompt.closest('label')!.hidden = a === 'shell'
   }
-  agent.onchange = sync
+  agent.onchange = () => { sync(); void hint() }
+
+  // 처음 여는 폴더면 에이전트가 신뢰 여부를 묻는다(기본 선택이 '종료'): 미리 알려 준다.
+  const note = byId('session-hint')
+  async function hint() {
+    note.textContent = ''
+    if (agent.value === 'shell' || !project) return
+    let trusted = false
+    try { trusted = agent.value === 'claude' && (await CheckFolder(project)).claude_trusted } catch { /* 모르면 안내 */ }
+    if (!trusted) note.textContent = '이 폴더를 처음 열면 에이전트가 "이 폴더를 신뢰할까요?"를 묻습니다. 아래쪽 배너의 [예]를 누르세요. 입력창으로 보내거나 Enter를 누르면 기본 선택(종료)이 골라집니다.'
+  }
 
   function open() {
     if (!project) return
@@ -55,6 +65,7 @@ export function sessionDialog(focus: (address: string) => void) {
     prompt.value = ''
     name.value = ''
     sync()
+    void hint()
     dialog.showModal()
   }
   for (const b of openers) b.onclick = open
@@ -80,6 +91,19 @@ export function sessionDialog(focus: (address: string) => void) {
       start.disabled = false
     }
   }
+
+  // 세션이 끝나면(예: 신뢰 창에서 종료) 마지막 화면을 알림으로 보여 주고 끝난 터미널을 정리한다.
+  const ended = new Set<string>()
+  // 사람이 닫은 세션은 알리지 않는다.
+  window.addEventListener('cera:session-closing', event => { ended.add((event as CustomEvent<string>).detail) })
+  window.addEventListener('cera:session-ended', async event => {
+    const { address, title } = (event as CustomEvent<{ address: string, title: string }>).detail
+    if (ended.has(address)) return
+    ended.add(address)
+    let last = ''
+    try { last = (await TerminalTail(address, true)).slice(-2).join(' · ') } catch { /* 이미 지워짐 */ }
+    window.dispatchEvent(new CustomEvent('cera:notice', { detail: { text: '⌨ ' + title + ' 터미널이 끝났습니다' + (last ? ' — ' + last : ''), ms: 20000 } }))
+  })
 
   return (value: string) => {
     project = value

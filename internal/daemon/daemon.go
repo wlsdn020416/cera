@@ -45,7 +45,8 @@ type Daemon struct {
 	sent     *recent // worker.send 멱등성 키(최근 것만)
 	liveSeq  uint64
 
-	engines map[string]*engine.Engine // 프로젝트 경로 → 엔진
+	engines map[string]*engine.Engine     // 프로젝트 경로 → 엔진
+	stops   map[string]context.CancelFunc // 프로젝트 경로 → 엔진·측정 루프 멈추기(목록에서 뺄 때)
 	runCtx  context.Context
 	loops   sync.WaitGroup
 }

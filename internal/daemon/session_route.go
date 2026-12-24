@@ -208,7 +208,10 @@ func (d *Daemon) sessionRoutes(s *api.Server) {
 			if err != nil {
 				return nil, err
 			}
-			keys = answerKeys(string(screen), in.Answer)
+			keys = answerKeys(screenText(screen), in.Answer)
+			if len(keys) == 0 {
+				return nil, api.Errorf("no_choice", "화면에서 \"예\" 선택지를 찾지 못했습니다. 터미널에서 직접 골라 주세요(직접 입력을 켜고 방향키로 고른 뒤 Enter).")
+			}
 		}
 		if err := hcc.Keys(cctx, in.Address, keys); err != nil {
 			return nil, err
@@ -233,7 +236,7 @@ func (d *Daemon) sessionRoutes(s *api.Server) {
 		}
 		_, cera := os.Stat(filepath.Join(abs, ".cera"))
 		return map[string]any{"path": abs, "git": gitOK(ctx, abs, "rev-parse", "--is-inside-work-tree"),
-			"commit": gitOK(ctx, abs, "rev-parse", "--verify", "HEAD"), "cera": cera == nil}, nil
+			"commit": gitOK(ctx, abs, "rev-parse", "--verify", "HEAD"), "cera": cera == nil, "claude_trusted": claudeTrusted(abs)}, nil
 	})
 
 	// folder.git_init {path}: git 저장소를 만들고 빈 첫 커밋을 만든다(사용자 파일은 커밋하지 않는다).

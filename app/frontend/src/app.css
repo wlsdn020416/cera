@@ -184,3 +184,6 @@ dialog.wide { width: min(720px, 92vw); }
 #open-folder { padding: 4px 10px; }
 .monitor header #new-session, .monitor header #close-session { padding: 2px 10px; }
 .filter-plain { cursor: pointer; font-size: 12px; }
+#session-hint:not(:empty) { margin: 0; padding: 8px 10px; border-left: 3px solid var(--honey); background: #f5a62314; font-size: 12px; line-height: 1.5; }
+#remove-project { padding: 4px 8px; }
+#remove-confirm:enabled { background: #ff8a7a; border-color: #ff8a7a; color: #1a0e0c; font-weight: 600; }

@@ -43,6 +43,8 @@ func main() {
 		err = cmdPlan(args)
 	case "run":
 		err = cmdRun(args, "run.start")
+	case "remove":
+		err = cmdRemove(args)
 	case "land":
 		err = cmdLand(args)
 	case "stop":
@@ -83,6 +85,7 @@ func usage() {
   plan "<목표>" [--yes]    계획 세우기(판단 호출) → 확인 후 실행
   run [<실행>]            실행 시작·재개
   stop [<실행>]           새 작업 배정 멈춤(작업자는 그대로)
+  remove [<폴더>]          프로젝트를 목록에서 빼기(폴더와 .cera 기록은 남김)
   land [<실행>] [--yes] [--keep]  결과를 시작 브랜치(main)에 합치기(--keep: worktree·브랜치 남김)
   runs [--json]           실행과 작업 목록
   cost [실행] [--json]    꿀(작업자)·밀랍(판단 호출) 토큰
@@ -196,6 +199,27 @@ func cmdInit(args []string) error {
 		return err
 	}
 	fmt.Println("프로젝트를 등록했습니다:", out.Project)
+	return nil
+}
+
+func cmdRemove(args []string) error {
+	dir := "."
+	if len(args) > 0 {
+		dir = args[0]
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	c, err := connect(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	abs, _ := filepath.Abs(dir)
+	var out struct{ Removed string }
+	if err := c.Call(ctx, "project.remove", map[string]any{"path": abs}, &out); err != nil {
+		return err
+	}
+	fmt.Println("목록에서 뺐습니다(폴더와 .cera 기록은 그대로):", out.Removed)
 	return nil
 }
 

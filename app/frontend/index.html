@@ -12,6 +12,7 @@
       <select id="project" aria-label="프로젝트" disabled><option value="">프로젝트 없음</option></select>
     </label>
     <button id="open-folder" title="폴더를 열어 프로젝트로 등록">📂 폴더 열기</button>
+    <button id="remove-project" title="선택한 프로젝트를 목록에서 빼기" aria-label="프로젝트 목록에서 빼기" disabled>✕</button>
     <span id="hc" role="status">hc 확인 중</span>
     <div class="gauges" aria-disabled="true">
       <div title="작업 토큰"><b>꿀통 · 작업</b> 측정 준비 중</div>
@@ -146,9 +147,15 @@
       <label>권한<select id="session-permission"></select></label>
       <label>이름(선택)<input id="session-name" maxlength="40" placeholder="예: 리팩터링" /></label>
       <label>첫 지시(선택)<textarea id="session-prompt" rows="3" placeholder="띄우자마자 보낼 내용"></textarea></label>
+      <p id="session-hint" class="hint"></p>
       <p id="session-error" role="alert"></p>
     </div>
     <footer><button id="close-session-dialog">닫기</button><button class="cyan" id="start-session">띄우기</button></footer>
+  </dialog>
+  <dialog id="remove-dialog" aria-labelledby="remove-title">
+    <header><span data-pixel="folder"></span><h2 id="remove-title">목록에서 빼기</h2></header>
+    <div class="form-body"><p id="remove-text"></p><p class="hint">폴더와 파일, .cera 기록(실행·작업 이력)은 지우지 않습니다. 다시 폴더 열기로 등록하면 이력이 돌아옵니다.</p><p id="remove-error" role="alert"></p></div>
+    <footer><button id="remove-cancel">취소</button><button class="cyan" id="remove-confirm">목록에서 빼기</button></footer>
   </dialog>
   <dialog id="folder-dialog" aria-labelledby="folder-title">
     <header><span data-pixel="folder"></span><h2 id="folder-title">폴더 열기</h2></header>

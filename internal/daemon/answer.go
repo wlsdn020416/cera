@@ -15,6 +15,9 @@ func answerKeys(screen, answer string) []string {
 	fallback := []string{"enter"}
 	if answer == "no" {
 		want, fallback = noRe, []string{"escape"}
+	} else if trustPrompt.MatchString(screen) {
+		// 신뢰 창의 기본 선택은 "아니오(종료)"다: 예를 못 찾으면 Enter를 누르지 않는다(빈 목록 → 호출한 쪽이 오류).
+		fallback = nil
 	}
 	lines := strings.Split(strings.ReplaceAll(screen, "\r", ""), "\n")
 	sel, col := -1, 0

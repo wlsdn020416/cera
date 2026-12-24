@@ -11,6 +11,9 @@ export function workerList(changed: () => void) {
   }
 
   function update(t: HcTerminal, project: string, all: boolean) {
+    if (t.state === 'finished' && t.labels?.['cera.session'] === '1' && (!project || sameProject(t.labels?.['cera.project'] || '', project))) {
+      window.dispatchEvent(new CustomEvent('cera:session-ended', { detail: { address: t.address, title: t.labels?.['cera.title'] || t.name || t.address } }))
+    }
     const owner = t.labels?.['cera.project']
     if (t.state !== 'live' || (!all && (!owner || (project && !sameProject(owner, project))))) {
       remove(t.address)

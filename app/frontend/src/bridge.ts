@@ -86,8 +86,12 @@ export function startBridge(view: View) {
       const info = await Connect()
       if (request !== generation) return
       const previous = project.value
-      project.replaceChildren(...info.projects.map(path => {
-        const option = new Option(path.split(/[\\/]/).filter(Boolean).pop() || path, path)
+      // 폴더 이름이 겹치면 상위 폴더 이름을 붙인다(예: bench/cera, Desktop/cera).
+      const parts = (path: string) => path.split(/[\\/]/).filter(Boolean)
+      const names = info.projects.map(path => parts(path).pop() || path)
+      project.replaceChildren(...info.projects.map((path, i) => {
+        const dup = names.filter(n => n === names[i]).length > 1
+        const option = new Option(dup ? parts(path).slice(-2).join('/') : names[i], path)
         option.title = path
         return option
       }))
@@ -184,9 +188,11 @@ export function startBridge(view: View) {
     }
   })
   window.addEventListener('cera:notice', event => {
+    const detail = (event as CustomEvent<string | { text: string, ms?: number }>).detail
+    const text = typeof detail === 'string' ? detail : detail.text
     notice.hidden = false
-    notice.textContent = (event as CustomEvent<string>).detail
-    window.setTimeout(() => { if (connected) notice.hidden = true }, 6000)
+    notice.textContent = text
+    window.setTimeout(() => { if (connected && notice.textContent === text) notice.hidden = true }, typeof detail === 'string' ? 6000 : detail.ms ?? 6000)
   })
   onEvent('cera:event', receive)
   onEvent('cera:connection', (event: { connected: boolean; error?: string }) => {
