@@ -1,0 +1,15 @@
+# 빌드 결과
+/bin/
+app/build/bin/
+app/frontend/dist/
+app/frontend/node_modules/
+app/frontend/wailsjs/
+# Cera 실행 데이터
+.cera/
+# 편집기, OS
+.vscode/
+.idea/
+*.log
+Thumbs.db
+.DS_Store
+.obsidian/
