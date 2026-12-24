@@ -1,12 +1,75 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="ko">
 <head>
-    <meta charset="UTF-8"/>
-    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-    <title>app</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cera · 벌집 작업실</title>
 </head>
 <body>
-<div id="app"></div>
-<script src="./src/main.ts" type="module"></script>
+  <header class="topbar">
+    <h1><span data-pixel="bee"></span>Cera</h1>
+    <div class="project">
+      <span data-pixel="folder"></span>
+      <select id="project" aria-label="프로젝트" disabled><option value="">프로젝트 없음</option></select>
+      <span data-pixel="down"></span>
+    </div>
+    <label class="filter"><input id="all" type="checkbox" />다른 터미널도 보기</label>
+    <span id="hc" role="status">hc 확인 중</span>
+  </header>
+  <div id="connection" role="status">데몬에 연결하는 중…</div>
+  <main>
+    <aside class="panel" aria-labelledby="workers-title">
+      <header>
+        <span data-pixel="hive"></span>
+        <h2 id="workers-title">작업자</h2>
+        <span id="count">0</span>
+      </header>
+      <div id="workers"></div>
+      <p id="empty-list" hidden>표시할 작업자가 없습니다.</p>
+      <template id="card">
+        <button class="worker" type="button">
+          <span class="avatar"></span>
+          <strong class="name"></strong>
+          <span class="status"></span>
+          <span class="meta"><span class="address"></span><span class="agent"></span></span>
+          <span class="where"><span data-pixel="pin"></span><span></span></span>
+        </button>
+      </template>
+    </aside>
+    <section class="panel monitor" aria-labelledby="term-title">
+      <header>
+        <span data-pixel="terminal"></span>
+        <h2 id="term-title">터미널</h2>
+        <strong id="watching"></strong>
+        <span id="size"></span>
+        <span class="readonly"><span data-pixel="lock"></span>보기 전용</span>
+      </header>
+      <div id="placeholder">
+        <span data-pixel="scene"></span>
+        <strong>작업자를 선택해 주세요</strong>
+        <span>선택한 작업자의 터미널이 여기에 표시됩니다.</span>
+      </div>
+      <div id="viewport" hidden><div id="terminal"></div></div>
+      <div id="stream-status" role="status" hidden>
+        <span></span>
+        <button id="retry" type="button">다시 보기</button>
+      </div>
+    </section>
+    <section class="panel composer" aria-labelledby="prompt-title">
+      <header>
+        <span data-pixel="pencil"></span>
+        <h2 id="prompt-title"><label for="prompt">프롬프트</label></h2>
+        <span id="recipient"></span>
+      </header>
+      <div id="feedback" role="status"></div>
+      <textarea id="prompt" rows="3" placeholder="작업자에게 보낼 내용을 입력하세요." spellcheck="false" disabled></textarea>
+      <footer>
+        <span class="shortcut"><kbd>Enter</kbd> 전송</span>
+        <span class="shortcut"><kbd>Shift</kbd> + <kbd>Enter</kbd> 줄바꿈</span>
+        <button id="send" type="button" disabled>보내기 <span data-pixel="arrow"></span></button>
+      </footer>
+    </section>
+  </main>
+  <script type="module" src="./src/main.ts"></script>
 </body>
 </html>
