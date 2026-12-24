@@ -14,7 +14,9 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"github.com/wlsdn020416/cera/internal/api"
 	"github.com/wlsdn020416/cera/internal/daemon"
+	"github.com/wlsdn020416/cera/internal/engine"
 	"github.com/wlsdn020416/cera/internal/hc"
+	"github.com/wlsdn020416/cera/internal/store"
 )
 
 // App은 화면(프론트엔드)과 데몬, hc 사이의 다리다.
@@ -308,4 +310,76 @@ func findCera() string {
 func fileExists(p string) bool {
 	fi, err := os.Stat(p)
 	return err == nil && !fi.IsDir()
+}
+
+// ---- 실행·작업(엔진) ----
+
+func (a *App) call(timeout time.Duration, method string, params map[string]any, out any) error {
+	cli, err := a.client()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, timeout)
+	defer cancel()
+	return cli.Call(ctx, method, params, out)
+}
+
+// Runs는 프로젝트의 최근 실행과 작업이다.
+func (a *App) Runs(project string) ([]daemon.RunView, error) {
+	var out []daemon.RunView
+	err := a.call(time.Minute, "run.list", map[string]any{"project": project}, &out)
+	return out, err
+}
+
+// Plan은 목표로 계획을 세운다(판단 호출, 수십 초). key는 화면이 만든 멱등성 키.
+func (a *App) Plan(project, goal, key string) (daemon.RunView, error) {
+	var out daemon.RunView
+	err := a.call(10*time.Minute, "plan.create", map[string]any{"project": project, "goal": goal, "key": key}, &out)
+	return out, err
+}
+
+// StartRun은 계획을 확정하고 실행한다. StopRun은 새 배정을 멈춘다.
+func (a *App) StartRun(project string, run int64) (daemon.RunView, error) {
+	var out daemon.RunView
+	err := a.call(time.Minute, "run.start", map[string]any{"project": project, "run": run}, &out)
+	return out, err
+}
+
+func (a *App) StopRun(project string, run int64) (daemon.RunView, error) {
+	var out daemon.RunView
+	err := a.call(time.Minute, "run.stop", map[string]any{"project": project, "run": run}, &out)
+	return out, err
+}
+
+// TaskDetail은 작업 상세(지시, 보고, 메시지, 기록)다.
+func (a *App) TaskDetail(project string, task int64) (engine.TaskDetail, error) {
+	var out engine.TaskDetail
+	err := a.call(time.Minute, "task.get", map[string]any{"project": project, "task": task}, &out)
+	return out, err
+}
+
+// TaskDiff는 작업 브랜치의 변경이다.
+func (a *App) TaskDiff(project string, task int64) (engine.TaskDiff, error) {
+	var out engine.TaskDiff
+	err := a.call(time.Minute, "task.diff", map[string]any{"project": project, "task": task}, &out)
+	return out, err
+}
+
+// TaskSend는 작업자에게 프롬프트를 보낸다.
+func (a *App) TaskSend(project string, task int64, text, key string) (engine.SendResult, error) {
+	var out engine.SendResult
+	err := a.call(30*time.Second, "task.send", map[string]any{"project": project, "task": task, "text": text, "key": key}, &out)
+	return out, err
+}
+
+// Decide는 승인(approve)·반려(reject)다.
+func (a *App) Decide(project string, task int64, decision, comment, key string) (store.TaskRow, error) {
+	var out store.TaskRow
+	err := a.call(time.Minute, "task.decide", map[string]any{"project": project, "task": task, "decision": decision, "comment": comment, "key": key}, &out)
+	return out, err
+}
+
+// Keys는 막힘 배너의 빠른 버튼이다(예: ["1"], ["y","enter"]).
+func (a *App) Keys(project string, task int64, keys []string, key string) error {
+	return a.call(15*time.Second, "task.keys", map[string]any{"project": project, "task": task, "keys": keys, "key": key}, nil)
 }
