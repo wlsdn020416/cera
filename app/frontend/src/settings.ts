@@ -125,7 +125,7 @@ export function settingsDialog() {
     const mine = skills.filter(s => s.source !== 'synced')
     const synced = skills.filter(s => s.source === 'synced')
     const mcp = inv.mcp ?? []
-    notifyBox.checked = notifyEnabled()
+    void notifyEnabled().then(on => { notifyBox.checked = on })
     body.replaceChildren(
       notifyGroup,
       countBox,
