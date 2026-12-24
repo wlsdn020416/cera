@@ -132,6 +132,8 @@ type Config struct {
 	WorkTimeoutMin  int                            `json:"work_timeout_min"`
 	CheckTimeoutSec int                            `json:"check_timeout_sec"`
 	StartTimeoutSec int                            `json:"start_timeout_sec"` // dispatched에서 working이 될 때까지
+	// WorkerFile은 작업자 설정(스킬·MCP·auto mode) 파일이다. 작업자를 띄울 때마다 새로 읽는다(빈 값이면 모두 끔).
+	WorkerFile string `json:"-"`
 }
 
 // DefaultConfig는 기본 설정이다.

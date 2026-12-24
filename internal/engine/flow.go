@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/wlsdn020416/cera/internal/claudeinv"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -336,7 +337,18 @@ func (e *Engine) agentArgv(t store.TaskRow) ([]string, string, error) {
 		// 지시·반려 의견·검사 출력 파일은 worktree 밖(.cera/...)에 있어 읽을 때마다 허락을 묻는다: 그 폴더들만 허용.
 		// --add-dir은 값을 여러 개 받으므로 반드시 다른 옵션 앞에 둔다(뒤에 두면 첫 지시를 폴더로 먹는다).
 		// cera를 이름만으로 부를 수 있게 작업자 세션의 PATH 앞에 cera 폴더를 넣는다(허용 규칙이 이 형태에서만 와일드카드로 맞는다).
-		if s := claudeSettings(e.cfg.CeraExe); s != "" {
+		// 작업자 설정(설정창): 고르지 않은 스킬·플러그인·MCP를 끄고 도구를 줄여 기본 컨텍스트를 줄인다.
+		ws, err := LoadWorkerSettings(e.cfg.WorkerFile)
+		if err != nil {
+			e.log.Printf("worker settings: %v (모두 끈 기본값으로 띄웁니다)", err)
+			ws = WorkerSettings{}
+		}
+		if ws.AutoMode {
+			argv = withPermissionMode(argv, "auto")
+		}
+		extra, s := claudeWorkerArgs(ws, claudeinv.Load(claudeinv.Home(), e.cfg.Root), e.cfg.CeraExe)
+		argv = append(argv, extra...)
+		if s != "" {
 			argv = append(argv, "--settings", s)
 		}
 		argv = append(argv, "--add-dir", filepath.Dir(t.SpecPath), e.ceraDir("feedback"), e.ceraDir("checks"))
@@ -410,20 +422,6 @@ func (e *Engine) modelLabel(t store.TaskRow) string {
 		}
 	}
 	return size
-}
-
-// claudeSettings는 작업자 세션 환경(PATH 앞에 cera 폴더)을 정하는 --settings JSON이다.
-func claudeSettings(ceraExe string) string {
-	if ceraExe == "" {
-		return ""
-	}
-	b, err := json.Marshal(map[string]any{"env": map[string]string{
-		"PATH": filepath.Dir(ceraExe) + string(os.PathListSeparator) + os.Getenv("PATH"),
-	}})
-	if err != nil {
-		return ""
-	}
-	return string(b)
 }
 
 func uuid4() string {

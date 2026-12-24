@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wlsdn020416/cera/internal/claudeinv"
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
@@ -492,5 +494,43 @@ func TestClaudeAllowedSplitsChainedCheck(t *testing.T) {
 		if !strings.Contains(rules, want) {
 			t.Fatalf("missing %s in\n%s", want, rules)
 		}
+	}
+}
+
+func TestClaudeWorkerArgsDiet(t *testing.T) {
+	inv := claudeinv.Inventory{
+		Skills:  []claudeinv.Skill{{Name: "herdr"}, {Name: "anthropic-skills:docx"}},
+		Plugins: []claudeinv.Plugin{{ID: "a@m"}, {ID: "b@m"}},
+		MCP:     []claudeinv.MCPServer{{Name: "fs", Config: json.RawMessage(`{"command":"x"}`)}, {Name: "gh", Config: json.RawMessage(`{"command":"y"}`)}},
+	}
+	// 기본값: 모두 끔.
+	args, s := claudeWorkerArgs(WorkerSettings{}, inv, "")
+	var set map[string]any
+	if err := json.Unmarshal([]byte(s), &set); err != nil {
+		t.Fatal(err)
+	}
+	ov := set["skillOverrides"].(map[string]any)
+	if ov["herdr"] != "off" || ov["anthropic-skills:docx"] != "off" || set["disableBundledSkills"] != true || set["disableClaudeAiConnectors"] != true {
+		t.Fatalf("settings = %s", s)
+	}
+	if pl := set["enabledPlugins"].(map[string]any); pl["a@m"] != false || pl["b@m"] != false {
+		t.Fatalf("plugins = %v", pl)
+	}
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, `--strict-mcp-config --mcp-config {"mcpServers":{}}`) || !strings.Contains(joined, "--tools Read,Edit,Write,Bash,PowerShell,Glob,Grep") || strings.Contains(joined, "Skill") {
+		t.Fatalf("args = %s", joined)
+	}
+	// 일부 켬: herdr 스킬, a 플러그인, fs 서버, 커넥터 Docs만.
+	ws := WorkerSettings{Skills: []string{"herdr"}, Plugins: []string{"a@m"}, MCP: []string{"fs", "claude.ai Docs"}, KnownConnectors: []string{"claude.ai Docs", "claude.ai Play"}}
+	args, s = claudeWorkerArgs(ws, inv, "")
+	joined = strings.Join(args, " ")
+	if strings.Contains(s, `"herdr":"off"`) || !strings.Contains(s, `"a@m":true`) || !strings.Contains(s, `"disableClaudeAiConnectors":false`) {
+		t.Fatalf("settings = %s", s)
+	}
+	if !strings.Contains(joined, `{"mcpServers":{"fs":{"command":"x"}}}`) || !strings.Contains(joined, "--disallowedTools mcp__claude_ai_Play__*") || !strings.Contains(joined, ",Skill") {
+		t.Fatalf("args = %s", joined)
+	}
+	if got := strings.Join(withPermissionMode([]string{"claude", "--permission-mode", "acceptEdits"}, "auto"), " "); got != "claude --permission-mode auto" {
+		t.Fatalf("mode = %s", got)
 	}
 }

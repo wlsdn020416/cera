@@ -46,6 +46,7 @@ func (d *Daemon) engineFor(ctx context.Context, project string) (string, *engine
 	}
 	exe, _ := os.Executable()
 	cfg, err := engine.LoadConfig(abs, exe)
+	cfg.WorkerFile = d.workerFile()
 	if err != nil {
 		return "", nil, api.Errorf("bad_config", "%v", err)
 	}
