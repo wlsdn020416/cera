@@ -383,3 +383,10 @@ func (a *App) Decide(project string, task int64, decision, comment, key string) 
 func (a *App) Keys(project string, task int64, keys []string, key string) error {
 	return a.call(15*time.Second, "task.keys", map[string]any{"project": project, "task": task, "keys": keys, "key": key}, nil)
 }
+
+// Cost는 꿀(작업자)·밀랍(판단 호출) 토큰이다. run이 0이면 가장 최근 실행.
+func (a *App) Cost(project string, run int64) (daemon.CostView, error) {
+	var out daemon.CostView
+	err := a.call(30*time.Second, "cost.get", map[string]any{"project": project, "run": run}, &out)
+	return out, err
+}

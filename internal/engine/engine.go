@@ -296,6 +296,7 @@ func (e *Engine) CreatePlan(ctx context.Context, goal string) (store.Run, []stor
 	if goal == "" {
 		return store.Run{}, nil, errors.New("goal is empty")
 	}
+	planStart := time.Now().UnixMilli()
 	draft, err := e.judge.Plan(ctx, goal, repoSummary(e.cfg.Root), repoRules(e.cfg.Root))
 	if err != nil {
 		return store.Run{}, nil, fmt.Errorf("plan: %w", err)
@@ -313,6 +314,9 @@ func (e *Engine) CreatePlan(ctx context.Context, goal string) (store.Run, []stor
 	run, rows, err := e.st.CreateRun(ctx, goal, draft.Summary, e.cfg.Root, draft.Tasks, e.specPath)
 	if err != nil {
 		return run, nil, err
+	}
+	if err := e.st.ClaimPlanJudgment(ctx, run.ID, planStart); err != nil {
+		e.log.Printf("run %d: plan usage: %v", run.ID, err)
 	}
 	for _, t := range rows {
 		if err := e.writeSpec(t); err != nil {

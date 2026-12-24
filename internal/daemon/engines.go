@@ -68,6 +68,7 @@ func (d *Daemon) engineFor(ctx context.Context, project string) (string, *engine
 	d.mu.Unlock()
 
 	d.loops.Go(func() { e.Loop(runCtx) })
+	d.loops.Go(func() { d.meterLoop(runCtx, abs, st) })
 	e.Reconcile(ctx, live)
 	return abs, e, nil
 }

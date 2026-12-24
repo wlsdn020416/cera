@@ -45,6 +45,8 @@ func main() {
 		err = cmdRun(args, "run.start")
 	case "stop":
 		err = cmdRun(args, "run.stop")
+	case "cost":
+		err = cmdCost(args)
 	case "runs":
 		err = cmdRuns(args)
 	case "task":
@@ -78,6 +80,7 @@ func usage() {
   run [<실행>]            실행 시작·재개
   stop [<실행>]           새 작업 배정 멈춤(작업자는 그대로)
   runs [--json]           실행과 작업 목록
+  cost [실행] [--json]    꿀(작업자)·밀랍(판단 호출) 토큰
   task <작업> [diff]      작업 상세, 변경 내용
   send <작업> "<글>"      작업자에게 프롬프트 보내기
   approve <작업>          승인(실행 브랜치에 병합)
