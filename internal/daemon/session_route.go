@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -75,6 +76,13 @@ func sessionArgv(s SessionSpec) ([]string, error) {
 	case "shell":
 		if prompt != "" {
 			return nil, api.Errorf("bad_params", "a shell takes no first prompt")
+		}
+		if runtime.GOOS != "windows" {
+			sh := os.Getenv("SHELL")
+			if sh == "" {
+				sh = "/bin/zsh"
+			}
+			return []string{sh, "-l"}, nil
 		}
 		return []string{"powershell.exe", "-NoLogo"}, nil
 	default:
