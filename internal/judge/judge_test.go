@@ -286,3 +286,50 @@ func TestIntegrationHaikuPlan(t *testing.T) {
 		t.Fatalf("plan=%+v usage=%+v err=%v", p, u, err)
 	}
 }
+
+func TestSemanticRetry(t *testing.T) {
+	var p Plan
+	if err := json.Unmarshal([]byte(planJSON), &p); err != nil {
+		t.Fatal(err)
+	}
+	p.Tasks = append(p.Tasks, p.Tasks[0])
+	p.Tasks[0].DependsOn = []int{2}
+	p.Tasks[1].DependsOn = []int{1}
+	cycle, _ := json.Marshal(p)
+	for _, tc := range []struct{ bad, good string }{
+		{string(cycle), planJSON},
+		{strings.Replace(planJSON, `"depends_on":[]`, `"depends_on":[2]`, 1), planJSON},
+		{`{"verdict":"concerns","summary":"x","findings":[]}`, reviewJSON},
+		{strings.Replace(reviewJSON, "concerns", "pass", 1), reviewJSON},
+		{strings.Replace(reviewJSON, `"task_id":7`, `"task_id":9`, 1), reviewJSON},
+	} {
+		calls := 0
+		j := New(Config{Runner: fakeRunner(func(context.Context, string, string, []string, []byte) ([]byte, []byte, error) {
+			calls++
+			output := tc.bad
+			if calls == 2 {
+				output = tc.good
+			}
+			return []byte(`{"structured_output":` + output + "}"), nil, nil
+		})}, testStore(t))
+		var err error
+		if tc.good == planJSON {
+			_, _, err = j.Plan(t.Context(), 1, PlanInput{})
+		} else {
+			_, _, err = j.Review(t.Context(), 1, []ReviewItem{{TaskID: 7}})
+		}
+		if err != nil || calls != 2 {
+			t.Fatalf("%s: %v, calls=%d", tc.bad, err, calls)
+		}
+	}
+}
+func TestTurnCompletedUsage(t *testing.T) {
+	raw := `{"type":"turn.completed","usage":{"input_tokens":15,"cached_input_tokens":10,"output_tokens":4}}`
+	if u := codexUsage([]byte(raw), "m"); !u.Measured || u.Input != 5 || u.CacheRead != 10 || u.Output != 4 {
+		t.Fatal(u)
+	}
+	both := `{"type":"token_count","total_token_usage":{"input_tokens":42}}` + "\n" + raw
+	if u := codexUsage([]byte(both), "m"); u.Input != 42 || u.Output != 0 {
+		t.Fatal(u)
+	}
+}

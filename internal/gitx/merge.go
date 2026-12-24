@@ -15,12 +15,17 @@ type MergeResult struct {
 }
 
 func (r *Repo) Merge(ctx context.Context, worktree, branch, message string) (MergeResult, error) {
+	return r.MergeInto(ctx, worktree, "", branch, message)
+}
+
+// MergeInto는 병합 직전 실행 worktree가 여전히 target 브랜치인지 확인한다.
+func (r *Repo) MergeInto(ctx context.Context, worktree, target, branch, message string) (MergeResult, error) {
 	dir := r.worktreePath(worktree)
-	_, found, err := r.linkedWorktree(ctx, dir)
+	ref, found, err := r.linkedWorktree(ctx, dir)
 	if err != nil {
 		return MergeResult{}, err
 	}
-	if !found {
+	if !found || (target != "" && ref != "refs/heads/"+target) {
 		return MergeResult{}, ErrWorktreeMismatch
 	}
 	// 기존에 진행 중인 병합을 이번 호출의 충돌로 보고 중단하지 않는다.
@@ -42,6 +47,12 @@ func (r *Repo) Merge(ctx context.Context, worktree, branch, message string) (Mer
 	}
 	if !exitCodeIs(err, 1) {
 		return MergeResult{}, err
+	}
+	if target != "" {
+		current, err := git(ctx, dir, "symbolic-ref", "--quiet", "HEAD")
+		if err != nil || strings.TrimSpace(current) != ref {
+			return MergeResult{}, errors.Join(ErrWorktreeMismatch, err)
+		}
 	}
 	_, mergeErr := git(ctx, dir, "merge", "--no-ff", "-m", message, "--", branch)
 	if mergeErr == nil {

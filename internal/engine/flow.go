@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -30,8 +31,15 @@ const (
 	StMerging     = "merging"
 	StMerged      = "merged"
 	StConflict    = "conflict"
+	StTimedOut    = "timed_out"
 	StSendFailed  = "send_failed"
 	StFailed      = "failed"
+)
+
+const (
+	reviewWaitLimit = 5 * time.Minute
+	reviewTimeout   = 10 * time.Minute
+	mergeTimeout    = 2 * time.Minute
 )
 
 // 작업자가 일하는 중으로 보는 상태.
@@ -69,6 +77,15 @@ func (e *Engine) stepRun(ctx context.Context, run store.Run) error {
 	if err != nil {
 		return err
 	}
+	for i, t := range tasks {
+		if e.recoverReport(ctx, t) || e.expire(ctx, t) || e.recoverMessage(ctx, t) {
+			tasks[i], err = e.st.Task(ctx, t.ID)
+			if err != nil {
+				return err
+			}
+			e.notify()
+		}
+	}
 	state := map[int64]string{}
 	for _, t := range tasks {
 		state[t.ID] = t.State
@@ -83,7 +100,7 @@ func (e *Engine) stepRun(ctx context.Context, run store.Run) error {
 		if in(t.State, activeStates...) {
 			active++
 		}
-		if in(t.State, StDispatched, StWorking, StBlocked, StReported, StTesting) {
+		if in(t.State, StDispatched, StWorking, StReported, StTesting) {
 			pendingWork = true
 		}
 	}
@@ -94,6 +111,8 @@ func (e *Engine) stepRun(ctx context.Context, run store.Run) error {
 		return nil
 	}
 
+	var merges, tested []store.TaskRow
+	reviewDue := false
 	for _, t := range tasks {
 		switch t.State {
 		case StPlanned:
@@ -112,48 +131,55 @@ func (e *Engine) stepRun(ctx context.Context, run store.Run) error {
 				continue
 			}
 			fallthrough
-		case StReady:
-			if active >= e.cfg.Concurrency {
+		case StReady, StSendFailed, StDispatched:
+			if t.State == StSendFailed && t.Terminal != "" {
+				e.recheckWorker(ctx, t)
+				continue
+			}
+			if t.Terminal != "" || (t.State != StDispatched && active >= e.cfg.Concurrency) {
 				continue
 			}
 			if err := e.dispatch(ctx, run, t); err != nil {
-				e.log.Printf("task %d dispatch: %v", t.ID, err)
-				_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StReady, StDispatched}, To: StSendFailed, Set: map[string]any{"note": "작업자를 띄우지 못함: " + err.Error()}})
+				failures := t.DispatchFailures + 1
+				to := StSendFailed
+				if failures >= e.cfg.MaxAttempts {
+					to = StFailed
+				}
+				_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StReady, StDispatched, StSendFailed}, To: to, Set: map[string]any{"dispatch_failures": failures, "note": fmt.Sprintf("작업자 배정 실패 (%d/%d): %v", failures, e.cfg.MaxAttempts, err)}})
 			} else {
-				active++
+				if t.State != StDispatched {
+					active++
+				}
 				pendingWork = true
 			}
 			changed = true
-		case StDispatched:
-			if t.Terminal == "" { // 띄우기 전에 멈췄다: 키로 찾아 보고 없으면 다시 띄운다
-				if err := e.dispatch(ctx, run, t); err != nil {
-					e.log.Printf("task %d redispatch: %v", t.ID, err)
-				}
-				changed = true
-			} else if e.cfg.StartTimeoutSec > 0 && e.now().Sub(time.UnixMilli(t.Updated)) > time.Duration(e.cfg.StartTimeoutSec)*time.Second {
-				_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StDispatched}, To: StSendFailed, Set: map[string]any{"note": "작업자가 정해진 시간 안에 일을 시작하지 않음(터미널을 확인하세요)"}})
+		case StReported, StTesting:
+			e.background(fmt.Sprintf("check:%d:%d", t.ID, t.Attempt), func() { e.runTaskCheck(ctx, t) })
+		case StWaitingUser:
+			if e.checkBranch(ctx, t) {
 				changed = true
 			}
-		case StReported, StTesting:
-			tt := t
-			e.background(fmt.Sprintf("check:%d:%d", t.ID, t.Attempt), func() { e.runTaskCheck(context.WithoutCancel(ctx), run, tt) })
 		case StMerging:
-			tt := t
-			e.background(fmt.Sprintf("merge:%d", t.ID), func() { e.merge(context.WithoutCancel(ctx), run, tt) })
+			merges = append(merges, t)
+		case StTested:
+			tested = append(tested, t)
+			if e.now().Sub(time.UnixMilli(t.Updated)) >= reviewWaitLimit {
+				reviewDue = true
+			}
 		}
 	}
-
-	// 묶음 리뷰: 검사 통과한 작업이 있고, 일하거나 검사 중인 작업이 없을 때 한 번에.
-	if !pendingWork {
-		var tested []store.TaskRow
-		for _, t := range tasks {
-			if t.State == StTested {
-				tested = append(tested, t)
+	if len(merges) > 0 {
+		e.background(fmt.Sprintf("merge:%d", run.ID), func() {
+			for _, t := range merges {
+				if ctx.Err() != nil {
+					return
+				}
+				e.merge(ctx, run, t)
 			}
-		}
-		if len(tested) > 0 {
-			e.background(fmt.Sprintf("review:%d", run.ID), func() { e.review(context.WithoutCancel(ctx), run, tested) })
-		}
+		})
+	}
+	if len(tested) > 0 && (!pendingWork || reviewDue) {
+		e.background(fmt.Sprintf("review:%d", run.ID), func() { e.review(ctx, run, tested) })
 	}
 	if changed {
 		e.notify()
@@ -161,14 +187,69 @@ func (e *Engine) stepRun(ctx context.Context, run store.Run) error {
 	return nil
 }
 
+func (e *Engine) checkBranch(ctx context.Context, t store.TaskRow) bool {
+	if strings.Contains(t.Note, "작업 브랜치 변경됨") {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	r, err := e.completedReport(ctx, t)
+	if err != nil {
+		return false
+	}
+	warning := e.branchWarning(ctx, t, r.Commit)
+	if !strings.Contains(warning, "변경됨") {
+		return false
+	}
+	_, err = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StWaitingUser}, Attempt: &t.Attempt, Set: map[string]any{"note": t.Note + warning}})
+	return err == nil
+}
+
+func (e *Engine) expire(ctx context.Context, t store.TaskRow) bool {
+	var to, note string
+	switch {
+	case t.State == StDispatched && t.Terminal != "" && e.cfg.StartTimeoutSec > 0 && e.now().Sub(time.UnixMilli(t.Updated)) >= time.Duration(e.cfg.StartTimeoutSec)*time.Second:
+		to, note = StSendFailed, "작업자가 정해진 시간 안에 일을 시작하지 않음(터미널을 확인하세요)"
+	case t.State == StWorking:
+		start := t.WorkStarted
+		if start == 0 {
+			start = t.Updated
+		}
+		if e.now().Sub(time.UnixMilli(start)) < time.Duration(e.cfg.WorkTimeoutMin)*time.Minute {
+			return false
+		}
+		to, note = StTimedOut, "작업 시간 초과, 터미널에서 진행 상황을 확인하세요"
+	default:
+		return false
+	}
+	_, err := e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{t.State}, To: to, Set: map[string]any{"note": note}})
+	return err == nil
+}
+
 // ---- 배정 ----
 
 func (e *Engine) dispatchKey(t store.TaskRow) string {
-	return fmt.Sprintf("run:%d/task:%d/attempt:%d/dispatch", t.RunID, t.ID, t.Attempt)
+	project := sha256.Sum256([]byte(filepath.Clean(e.cfg.Root)))
+	return fmt.Sprintf("project:%x/run:%d/task:%d/attempt:%d/dispatch", project[:8], t.RunID, t.ID, t.Attempt)
+}
+
+// 이미 주소를 받은 작업자는 중복으로 띄우지 않는다. 놓친 시작 이벤트만 복구한다.
+func (e *Engine) recheckWorker(ctx context.Context, t store.TaskRow) {
+	if t.DispatchFailures >= e.cfg.MaxAttempts {
+		return
+	}
+	w, err := e.rt.FindByKey(ctx, e.dispatchKey(t))
+	if err == nil && w != nil && w.Live && w.Address == t.Terminal && w.Labels["cera.project"] == e.cfg.Root {
+		e.workerState(ctx, t, *w)
+	}
+	_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StSendFailed}, Set: map[string]any{"dispatch_failures": t.DispatchFailures + 1}})
 }
 
 // dispatch는 worktree를 만들고 작업자를 띄운다. 키 라벨로 먼저 찾아 같은 작업자를 두 번 띄우지 않는다.
 func (e *Engine) dispatch(ctx context.Context, run store.Run, t store.TaskRow) error {
+	if err := e.writeSpec(t); err != nil {
+		return err
+	}
 	key := e.dispatchKey(t)
 	wt, br := e.taskWorktree(t.ID), taskBranch(t.ID)
 	if err := e.git.EnsureBranch(ctx, br, run.Branch); err != nil {
@@ -178,8 +259,8 @@ func (e *Engine) dispatch(ctx context.Context, run store.Run, t store.TaskRow) e
 		return err
 	}
 	// intent: 띄우기 전에 상태와 키를 먼저 남긴다.
-	if t.State != StDispatched {
-		if _, err := e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StReady}, To: StDispatched, Key: key + "/intent",
+	if t.State != StDispatched || t.Worktree == "" || t.Branch == "" {
+		if _, err := e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StReady, StSendFailed, StDispatched}, To: StDispatched, Key: key + "/intent",
 			Set: map[string]any{"worktree": wt, "branch": br, "note": ""}}); err != nil {
 			return err
 		}
@@ -187,6 +268,26 @@ func (e *Engine) dispatch(ctx context.Context, run store.Run, t store.TaskRow) e
 	w, err := e.rt.FindByKey(ctx, key)
 	if err != nil {
 		return err
+	}
+	// 이전 버전의 intent만 있는 경우 기존 키와 프로젝트 라벨이 모두 맞아야 이어 쓴다.
+	if w == nil && in(t.State, StDispatched, StSendFailed) {
+		legacy := attemptPrefix(t) + "dispatch"
+		exists, err := e.st.HasEvent(ctx, legacy+"/intent")
+		if err != nil {
+			return err
+		}
+		if exists {
+			old, err := e.rt.FindByKey(ctx, legacy)
+			if err != nil {
+				return err
+			}
+			if old != nil && old.Labels["cera.project"] == e.cfg.Root {
+				w = old
+			}
+		}
+	}
+	if w != nil && w.Live && w.Labels["cera.project"] != e.cfg.Root {
+		return errors.New("다른 프로젝트의 작업자 라벨")
 	}
 	if w == nil || !w.Live {
 		argv, sessionID, err := e.agentArgv(t)
@@ -205,8 +306,14 @@ func (e *Engine) dispatch(ctx context.Context, run store.Run, t store.TaskRow) e
 			t.SessionID = sessionID
 		}
 	}
-	_, err = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StDispatched}, Key: key + "/done", Type: "task.started",
+	if w.Address == "" {
+		return errors.New("빈 터미널 주소")
+	}
+	nt, err := e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StDispatched}, Key: key + "/done", Type: "task.started",
 		Set: map[string]any{"terminal": w.Address, "start_turn": w.Turn, "session_id": t.SessionID}, Data: map[string]any{"terminal": w.Address}})
+	if err == nil && w.Live && w.Status != "" {
+		e.workerState(ctx, nt, *w)
+	}
 	return err
 }
 
@@ -245,24 +352,40 @@ func (e *Engine) OnWorker(ctx context.Context, w Worker) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	t, err := e.st.Task(ctx, id)
-	if err != nil || (t.Terminal != "" && t.Terminal != w.Address) {
+	if err != nil || t.Terminal == "" || t.Terminal != w.Address || (w.Labels["cera.project"] != "" && w.Labels["cera.project"] != e.cfg.Root) {
 		return
 	}
+	if e.recoverReport(ctx, t) {
+		return
+	}
+	// 재시작 스냅샷의 done은 전송 대기 중인 새 시도가 아니라 이전 시도의 결과다.
+	if w.Live && w.Status == "done" && t.State == StWorking && t.Attempt > 0 && e.recoverMessage(ctx, t) {
+		e.notify()
+		return
+	}
+	e.workerState(ctx, t, w)
+}
+
+func (e *Engine) workerState(ctx context.Context, t store.TaskRow, w Worker) {
 	var c *store.Change
 	switch {
-	case !w.Live:
-		if in(t.State, activeStates...) {
-			c = &store.Change{From: activeStates, To: StFailed, Set: map[string]any{"note": "작업자 터미널이 보고 없이 끝남"}}
+	case !w.Live || w.Status == "error":
+		if in(t.State, StDispatched, StWorking, StBlocked, StSendFailed) {
+			c = &store.Change{From: []string{t.State}, To: StFailed, Set: map[string]any{"note": "작업자 터미널이 보고 없이 끝남"}}
 		}
 	case w.Status == "blocked":
-		if in(t.State, StDispatched, StWorking) {
-			c = &store.Change{From: []string{StDispatched, StWorking}, To: StBlocked, Set: map[string]any{"note": "작업자가 답을 기다림(" + kindWord(w.Kind) + ")"}}
+		if in(t.State, StDispatched, StWorking, StSendFailed) {
+			c = &store.Change{From: []string{t.State}, To: StBlocked, Set: map[string]any{"note": "작업자가 답을 기다림(" + kindWord(w.Kind) + ")"}}
+		}
+	case w.Status == "done":
+		if in(t.State, StDispatched, StWorking, StBlocked, StSendFailed) {
+			c = &store.Change{From: []string{t.State}, To: StFailed, Set: map[string]any{"note": "작업자가 완료됐지만 보고가 없음"}}
 		}
 	case w.Status == "working" || w.Turn > t.StartTurn:
 		if in(t.State, StDispatched, StBlocked, StSendFailed) {
-			c = &store.Change{From: []string{StDispatched, StBlocked, StSendFailed}, To: StWorking, Set: map[string]any{"note": ""}}
+			c = &store.Change{From: []string{StDispatched, StBlocked, StSendFailed}, To: StWorking, Set: map[string]any{"note": "", "work_started_ms": e.now().UnixMilli()}}
 		}
-	case in(w.Status, "idle", "done") && t.State == StWorking:
+	case w.Status == "idle" && t.State == StWorking:
 		if t.Note == "" {
 			c = &store.Change{From: []string{StWorking}, Set: map[string]any{"note": "작업자가 멈췄지만 아직 보고가 없음"}}
 		}
@@ -270,7 +393,7 @@ func (e *Engine) OnWorker(ctx context.Context, w Worker) {
 	if c == nil {
 		return
 	}
-	if _, err := e.st.UpdateTask(ctx, id, *c); err == nil {
+	if _, err := e.st.UpdateTask(ctx, t.ID, *c); err == nil {
 		e.notify()
 		e.Kick()
 	}
@@ -293,7 +416,7 @@ func kindWord(k string) string {
 // ReportInput은 cera report가 보내는 내용이다.
 type ReportInput struct {
 	Task    int64  `json:"task"`
-	Attempt *int   `json:"attempt,omitempty"` // 비면 현재 시도
+	Attempt *int   `json:"attempt,omitempty"` // 첫 시도만 생략 가능
 	Status  string `json:"status"`
 	Summary string `json:"summary"`
 	File    string `json:"file,omitempty"`
@@ -309,7 +432,7 @@ type ReportResult struct {
 	OutScope  []string `json:"out_of_scope,omitempty"`
 }
 
-const reportUsage = `예: cera report 7 --status done --summary "로그인 버튼 추가"`
+const reportUsage = `예: cera report 7 --attempt 0 --status done --summary "로그인 버튼 추가"`
 
 // Report는 작업자의 보고를 받는다(설계 6.3). 형식이 틀리면 거절하고 고칠 방법을 돌려준다.
 func (e *Engine) Report(ctx context.Context, in ReportInput) (ReportResult, error) {
@@ -329,9 +452,12 @@ func (e *Engine) Report(ctx context.Context, in ReportInput) (ReportResult, erro
 	if err != nil {
 		return ReportResult{}, err
 	}
-	attempt := t.Attempt
+	attempt := 0
 	if in.Attempt != nil {
 		attempt = *in.Attempt
+	}
+	if in.Attempt == nil && t.Attempt != 0 {
+		return ReportResult{State: t.State, Message: fmt.Sprintf("--attempt %d 옵션이 필요합니다.", t.Attempt)}, nil
 	}
 	if attempt != t.Attempt {
 		return ReportResult{State: t.State, Message: fmt.Sprintf("오래된 시도(%d)의 보고입니다. 현재 시도는 %d 입니다.", attempt, t.Attempt)}, nil
@@ -342,33 +468,62 @@ func (e *Engine) Report(ctx context.Context, in ReportInput) (ReportResult, erro
 	}
 	var out []string
 	if in.Status == "done" {
+		if t.Branch == "" || t.Worktree == "" {
+			return ReportResult{State: t.State, Message: "작업 브랜치가 아직 없습니다."}, nil
+		}
 		if dirty, err := e.git.Dirty(ctx, t.Worktree); err != nil {
 			return ReportResult{}, err
 		} else if len(dirty) > 0 {
 			return ReportResult{State: t.State, Message: "커밋 안 된 변경이 있습니다. 커밋한 뒤 다시 보고하세요: " + strings.Join(head(dirty, 8), ", ")}, nil
 		}
-		commits, err := e.git.Commits(ctx, run.Branch, t.Branch)
+		sha, err := e.git.Head(ctx, t.Branch)
+		if err != nil {
+			return ReportResult{}, err
+		}
+		if sha == "" || in.Commit != "" && !strings.EqualFold(in.Commit, sha) {
+			return ReportResult{State: t.State, Message: "--commit이 작업 브랜치 HEAD와 다릅니다."}, nil
+		}
+		in.Commit = sha
+		commits, err := e.git.Commits(ctx, run.Branch, sha)
 		if err != nil {
 			return ReportResult{}, err
 		}
 		if len(commits) == 0 {
 			return ReportResult{State: t.State, Message: "이 작업 브랜치(" + t.Branch + ")에 커밋이 없습니다. 커밋한 뒤 다시 보고하세요."}, nil
 		}
-		if in.Commit == "" {
-			in.Commit = commits[len(commits)-1]
+		files, err := e.git.ChangedFiles(ctx, run.Branch, sha)
+		if err != nil {
+			return ReportResult{}, err
 		}
-		if files, err := e.git.ChangedFiles(ctx, run.Branch, t.Branch); err == nil {
-			out = e.git.OutOfScope(files, t.Scope)
-		}
+		out = e.git.OutOfScope(files, t.Scope)
 	}
-	inserted, err := e.st.AddReport(ctx, store.Report{TaskID: t.ID, Attempt: attempt, Status: in.Status, Summary: in.Summary, File: in.File, Commit: in.Commit})
+	r := store.Report{TaskID: t.ID, Attempt: attempt, Status: in.Status, Summary: in.Summary, File: in.File, Commit: in.Commit}
+	return e.applyReport(ctx, t, r, out)
+}
+
+var reportingStates = []string{StDispatched, StWorking, StBlocked, StSendFailed, StTimedOut}
+
+func (e *Engine) recoverReport(ctx context.Context, t store.TaskRow) bool {
+	if !in(t.State, reportingStates...) {
+		return false
+	}
+	r, err := e.st.TaskReport(ctx, t, true)
 	if err != nil {
-		return ReportResult{}, err
+		return false
 	}
-	if !inserted {
-		return ReportResult{Accepted: true, Duplicate: true, State: t.State, Message: "이미 받은 보고입니다."}, nil
+	var out []string
+	if r.Status == "done" && r.Commit != "" {
+		if run, err := e.st.Run(ctx, t.RunID); err == nil {
+			if files, err := e.git.ChangedFiles(ctx, run.Branch, r.Commit); err == nil {
+				out = e.git.OutOfScope(files, t.Scope)
+			}
+		}
 	}
-	from := []string{StDispatched, StWorking, StBlocked, StSendFailed}
+	result, err := e.applyReport(ctx, t, r, out)
+	return err == nil && result.Accepted
+}
+
+func (e *Engine) applyReport(ctx context.Context, t store.TaskRow, in store.Report, out []string) (ReportResult, error) {
 	note := ""
 	if len(out) > 0 {
 		note = "범위 밖 변경: " + strings.Join(head(out, 5), ", ")
@@ -382,7 +537,7 @@ func (e *Engine) Report(ctx context.Context, in ReportInput) (ReportResult, erro
 	case "failed":
 		to, note = StFailed, "작업자 보고: "+in.Summary
 	}
-	nt, err := e.st.UpdateTask(ctx, t.ID, store.Change{From: from, To: to, Set: map[string]any{"note": note},
+	applied, err := e.st.ApplyReport(ctx, in, store.Change{From: reportingStates, To: to, Set: map[string]any{"note": note},
 		Data: map[string]any{"status": in.Status, "summary": in.Summary, "commit": in.Commit, "out_of_scope": out}})
 	if errors.Is(err, store.ErrStale) {
 		return ReportResult{State: t.State, Message: fmt.Sprintf("지금 상태(%s)에서는 보고를 받지 않습니다.", t.State)}, nil
@@ -390,13 +545,16 @@ func (e *Engine) Report(ctx context.Context, in ReportInput) (ReportResult, erro
 	if err != nil {
 		return ReportResult{}, err
 	}
+	if !applied {
+		return ReportResult{Accepted: true, Duplicate: true, State: t.State, Message: "이미 받은 보고입니다."}, nil
+	}
 	e.notify()
 	e.Kick()
 	msg := "보고를 받았습니다."
 	if to == StReported {
 		msg = "보고를 받았습니다. 검사를 시작합니다."
 	}
-	return ReportResult{Accepted: true, State: nt.State, Message: msg, OutScope: out}, nil
+	return ReportResult{Accepted: true, State: to, Message: msg, OutScope: out}, nil
 }
 
 func inSet(s string, set ...string) bool { return in(s, set...) }
@@ -412,47 +570,6 @@ func head(s []string, n int) []string {
 
 func (e *Engine) checkOutputPath(t store.TaskRow) string {
 	return e.ceraDir("checks", fmt.Sprintf("t%d-a%d.txt", t.ID, t.Attempt))
-}
-
-// runTaskCheck는 완료 조건 검사를 작업 worktree에서 돌린다. 실패하면 시도 한도 안에서 작업자에게 되돌려 보낸다.
-func (e *Engine) runTaskCheck(ctx context.Context, run store.Run, t store.TaskRow) {
-	if t.State == StReported {
-		nt, err := e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StReported}, To: StTesting})
-		if err != nil {
-			return
-		}
-		t = nt
-		e.notify()
-	}
-	if strings.TrimSpace(t.Check) == "" {
-		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StTesting}, To: StTested, Set: map[string]any{"note": "검사 명령 없음"}})
-		return
-	}
-	output, ok, err := e.runChecks(ctx, t.Worktree, t.Check, time.Duration(e.cfg.CheckTimeoutSec)*time.Second)
-	path := e.checkOutputPath(t)
-	_ = os.MkdirAll(filepath.Dir(path), 0o755)
-	_ = os.WriteFile(path, []byte("$ "+t.Check+"\n"+output), 0o644)
-	if err != nil && !ok {
-		output += "\n" + err.Error()
-	}
-	if ok {
-		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StTesting}, To: StTested, Set: map[string]any{"note": ""}, Data: map[string]any{"check": "pass", "output": path}})
-		return
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if t.Attempt+1 >= e.cfg.MaxAttempts {
-		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StTesting}, To: StFailed, Set: map[string]any{"note": fmt.Sprintf("검사 실패, 시도 한도(%d) 도달: %s", e.cfg.MaxAttempts, path)}, Data: map[string]any{"check": "fail", "output": path}})
-		return
-	}
-	nt, err := e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StTesting}, To: StWorking, Type: "task.test_failed",
-		Set: map[string]any{"attempt": t.Attempt + 1, "note": "검사 실패, 작업자에게 되돌림"}, Data: map[string]any{"check": "fail", "output": path}})
-	if err != nil {
-		return
-	}
-	msg := fmt.Sprintf("[cera] 완료 조건 검사가 실패했습니다. 출력: %s . 고친 뒤 커밋하고 다시 보고하세요(시도 %d): \"%s\" report %d --status done --summary \"...\"",
-		path, nt.Attempt, e.ceraExe(), t.ID)
-	e.sendEngine(ctx, nt, fmt.Sprintf("run:%d/task:%d/attempt:%d/test_failed", t.RunID, t.ID, nt.Attempt), msg)
 }
 
 func (e *Engine) ceraExe() string {
@@ -473,6 +590,8 @@ func runCheck(ctx context.Context, dir, line string, timeout time.Duration) (str
 		cmd = exec.CommandContext(ctx, "sh", "-c", line)
 	}
 	cmd.Dir = dir
+	cmd.WaitDelay = 2 * time.Second
+	cancelCheckTree(cmd)
 	hideConsole(cmd)
 	b, err := cmd.CombinedOutput()
 	if len(b) > 64<<10 {
@@ -481,28 +600,31 @@ func runCheck(ctx context.Context, dir, line string, timeout time.Duration) (str
 	if ctx.Err() == context.DeadlineExceeded {
 		return string(b), false, fmt.Errorf("검사 시간 초과(%s)", timeout)
 	}
+	if ctx.Err() != nil {
+		return string(b), false, ctx.Err()
+	}
 	return string(b), err == nil, err
 }
 
 // ---- 리뷰 ----
 
 func (e *Engine) review(ctx context.Context, run store.Run, tasks []store.TaskRow) {
-	items := make([]ReviewItem, 0, len(tasks))
+	reviewCtx, cancel := context.WithTimeout(ctx, reviewTimeout)
+	defer cancel()
+	var current []store.TaskRow
 	for _, t := range tasks {
-		item := ReviewItem{TaskID: t.ID, Title: t.Title, Spec: readFileLimit(t.SpecPath, 8000)}
-		if reps, err := e.st.Reports(ctx, t.ID); err == nil && len(reps) > 0 {
-			r := reps[len(reps)-1]
-			item.Report = r.Summary
-			if r.File != "" {
-				item.Report += "\n\n" + readFileLimit(r.File, 4000)
-			}
+		if e.current(ctx, t) && t.State == StTested {
+			current = append(current, t)
 		}
-		item.DiffStat, _ = e.git.DiffStat(ctx, run.Branch, t.Branch)
-		item.Diff, _, _ = e.git.Diff(ctx, run.Branch, t.Branch, 60<<10)
-		item.CheckOutput = tail(readFileLimit(e.checkOutputPath(t), 1<<20), 4000)
-		items = append(items, item)
 	}
-	res, err := e.judge.Review(ctx, run.ID, items)
+	if len(current) == 0 {
+		return
+	}
+	tasks = current
+	res, err := e.reviewTasks(reviewCtx, run, tasks)
+	if reviewCtx.Err() != nil {
+		err = reviewCtx.Err()
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, t := range tasks {
@@ -520,9 +642,62 @@ func (e *Engine) review(ctx context.Context, run store.Run, tasks []store.TaskRo
 				note = fmt.Sprintf("리뷰 지적 %d건", len(mine))
 			}
 		}
-		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StTested}, To: StWaitingUser, Set: map[string]any{"note": note},
+		if r, rerr := e.completedReport(ctx, t); rerr == nil {
+			note += e.branchWarning(reviewCtx, t, r.Commit)
+		}
+		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StTested}, Attempt: &t.Attempt, To: StWaitingUser, Set: map[string]any{"note": note},
 			Data: map[string]any{"verdict": res.Verdict, "summary": res.Summary, "findings": mine}})
 	}
+}
+
+func (e *Engine) reviewTasks(ctx context.Context, run store.Run, tasks []store.TaskRow) (ReviewResult, error) {
+	var items []ReviewItem
+	ids := map[int64]bool{}
+	for _, t := range tasks {
+		ids[t.ID] = true
+		r, err := e.completedReport(ctx, t)
+		if err != nil {
+			return ReviewResult{}, err
+		}
+		item := ReviewItem{TaskID: t.ID, Title: t.Title, Spec: readFileLimit(t.SpecPath, 8000), Report: r.Summary + "\ncommit: " + r.Commit}
+		if r.File != "" {
+			item.Report += "\n\n" + readFileLimit(r.File, 4000)
+		}
+		item.DiffStat, err = e.git.DiffStat(ctx, run.Branch, r.Commit)
+		if err != nil {
+			return ReviewResult{}, err
+		}
+		item.Diff, _, err = e.git.Diff(ctx, run.Branch, r.Commit, 60<<10)
+		if err != nil {
+			return ReviewResult{}, err
+		}
+		item.CheckOutput = tail(readFileLimit(e.checkOutputPath(t), 1<<20), 4000)
+		items = append(items, item)
+	}
+	res, err := e.judge.Review(ctx, run.ID, items)
+	if err != nil {
+		return res, err
+	}
+	if !in(res.Verdict, "pass", "concerns") || (res.Verdict == "pass") != (len(res.Findings) == 0) {
+		return res, errors.New("리뷰 결론과 지적 목록 불일치")
+	}
+	for _, f := range res.Findings {
+		if !ids[f.TaskID] {
+			return res, fmt.Errorf("리뷰 대상이 아닌 작업 %d", f.TaskID)
+		}
+	}
+	return res, nil
+}
+
+func (e *Engine) branchWarning(ctx context.Context, t store.TaskRow, sha string) string {
+	head, err := e.git.Head(ctx, t.Branch)
+	if err != nil {
+		return " (작업 브랜치 확인 실패)"
+	}
+	if head != sha {
+		return " (작업 브랜치 변경됨, 보고 커밋 " + sha + "만 병합)"
+	}
+	return ""
 }
 
 func tail(s string, n int) string {
@@ -562,18 +737,18 @@ func (e *Engine) Decide(ctx context.Context, taskID int64, approve bool, comment
 		e.notify()
 		return nt, staleMsg(err, t.State, "반려")
 	}
-	nt, err := e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StWaitingUser, StConflict}, To: StWorking, Key: keyOr(key, "decide:", ""),
-		Set: map[string]any{"attempt": t.Attempt + 1, "note": "반려, 작업자에게 되돌림"}, Data: map[string]any{"decision": "reject", "comment": comment}})
-	if err != nil {
-		return t, staleMsg(err, t.State, "반려")
+	if !in(t.State, StWaitingUser, StConflict) {
+		return t, staleMsg(store.ErrStale, t.State, "반려")
 	}
-	path := e.ceraDir("feedback", fmt.Sprintf("t%d-a%d.md", t.ID, nt.Attempt))
-	_ = os.MkdirAll(filepath.Dir(path), 0o755)
-	_ = os.WriteFile(path, []byte("# 작업 "+fmt.Sprint(t.ID)+" 반려 의견\n\n"+strings.TrimSpace(comment)+"\n"), 0o644)
-	msg := fmt.Sprintf("[cera] 사용자가 반려했습니다. 의견: %s . 고친 뒤 커밋하고 다시 보고하세요(시도 %d): \"%s\" report %d --status done --summary \"...\"", path, nt.Attempt, e.ceraExe(), t.ID)
-	e.sendEngine(ctx, nt, fmt.Sprintf("run:%d/task:%d/attempt:%d/rejected", t.RunID, t.ID, nt.Attempt), msg)
-	e.notify()
-	return nt, nil
+	path := e.ceraDir("feedback", fmt.Sprintf("t%d-a%d.md", t.ID, t.Attempt+1))
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return t, err
+	}
+	if err := os.WriteFile(path, []byte("# 작업 "+fmt.Sprint(t.ID)+" 반려 의견\n\n"+strings.TrimSpace(comment)+"\n"), 0644); err != nil {
+		return t, err
+	}
+	c := store.Change{From: []string{StWaitingUser, StConflict}, Key: keyOr(key, "decide:", ""), Data: map[string]any{"decision": "reject", "comment": comment}}
+	return e.requestChanges(ctx, t, c, "rejected", "사용자가 반려했습니다. 의견: "+path)
 }
 
 func keyOr(key, prefix, def string) string {
@@ -592,28 +767,36 @@ func staleMsg(err error, state, what string) error {
 
 // merge는 승인된 작업 브랜치를 실행 브랜치 worktree에 병합한다(사용자 작업 폴더는 건드리지 않음).
 func (e *Engine) merge(ctx context.Context, run store.Run, t store.TaskRow) {
-	res, err := e.git.Merge(ctx, e.runWorktree(run.ID), t.Branch, fmt.Sprintf("cera: 작업 %d %s", t.ID, t.Title))
+	if !e.current(ctx, t) || t.State != StMerging {
+		return
+	}
+	mergeCtx, cancel := context.WithTimeout(ctx, mergeTimeout)
+	defer cancel()
+	var res MergeOutcome
+	var note string
+	r, err := e.completedReport(mergeCtx, t)
+	if err == nil {
+		note = e.branchWarning(mergeCtx, t, r.Commit)
+		if run.Branch == "" {
+			err = errors.New("실행 브랜치 없음")
+		} else {
+			res, err = e.git.Merge(mergeCtx, e.runWorktree(run.ID), run.Branch, r.Commit, fmt.Sprintf("cera: 작업 %d %s", t.ID, t.Title))
+		}
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	switch {
 	case err != nil:
-		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StMerging}, To: StConflict, Set: map[string]any{"note": "병합 실패: " + err.Error()}})
+		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StMerging}, Attempt: &t.Attempt, To: StConflict, Set: map[string]any{"note": "병합 실패: " + err.Error()}})
 	case res.Conflict:
-		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StMerging}, To: StConflict,
+		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StMerging}, Attempt: &t.Attempt, To: StConflict,
 			Set: map[string]any{"note": "병합 충돌: " + strings.Join(head(res.Files, 5), ", ")}, Data: map[string]any{"files": res.Files}})
 	default:
-		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StMerging}, To: StMerged, Set: map[string]any{"note": ""}, Data: map[string]any{"commit": res.Commit, "already": res.AlreadyMerged}})
+		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StMerging}, Attempt: &t.Attempt, To: StMerged, Set: map[string]any{"note": strings.TrimSpace(note)}, Data: map[string]any{"commit": res.Commit, "already": res.AlreadyMerged}})
 	}
 }
 
 // ---- 전송 ----
-
-// sendEngine은 엔진 신호를 작업자에게 보낸다. 같은 키는 한 번만(messages 표가 intent·done 기록).
-func (e *Engine) sendEngine(ctx context.Context, t store.TaskRow, key, text string) {
-	if _, err := e.send(ctx, t, key, "engine", text); err != nil {
-		e.log.Printf("task %d send: %v", t.ID, err)
-	}
-}
 
 // SendResult는 사람이 보낸 프롬프트의 결과다.
 type SendResult struct {
@@ -706,6 +889,11 @@ func (e *Engine) Diff(ctx context.Context, taskID int64) (TaskDiff, error) {
 	if t.Branch == "" || run.Branch == "" {
 		return TaskDiff{Files: []string{}}, nil
 	}
+	if r, err := e.completedReport(ctx, t); err == nil {
+		t.Branch = r.Commit
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return TaskDiff{}, err
+	}
 	var d TaskDiff
 	if d.Files, err = e.git.ChangedFiles(ctx, run.Branch, t.Branch); err != nil {
 		return d, err
@@ -728,7 +916,10 @@ func (e *Engine) Reconcile(ctx context.Context, live []Worker) {
 	for _, run := range runs {
 		tasks, _ := e.st.RunTasks(ctx, run.ID)
 		for _, t := range tasks {
-			if !in(t.State, StWorking, StBlocked, StDispatched) || t.Terminal == "" {
+			e.mu.Lock()
+			recovered := e.recoverReport(ctx, t)
+			e.mu.Unlock()
+			if recovered || t.Terminal == "" || !in(t.State, StWorking, StBlocked, StDispatched) {
 				continue
 			}
 			if w, ok := alive[t.Terminal]; ok {

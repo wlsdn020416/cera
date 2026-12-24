@@ -113,3 +113,42 @@ func TestDBURI(t *testing.T) {
 		t.Fatalf("pragma=%d: %v", enabled, err)
 	}
 }
+
+func TestUpgradePendingEngineRecords(t *testing.T) {
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "cera.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, migration := range migrations[:3] {
+		if _, err := db.Exec(migration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err = db.Exec(`PRAGMA user_version=3;
+ INSERT INTO runs(id,goal,repo,state,created_ms) VALUES(1,'g','','running',10);
+ INSERT INTO tasks(id,run_id,title,spec_path,agent,state,updated_ms) VALUES(1,1,'t','','codex','working',12);
+ INSERT INTO reports(task_id,attempt,ms,status,summary,commit_sha) VALUES(1,0,13,'done','ready','abc');
+ INSERT INTO messages(id,task_id,ms,sender,text,delivered) VALUES('msg',1,10,'engine','text','pending');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	row, err := s.Task(t.Context(), 1)
+	if err != nil || row.WorkStarted != 12 || row.SpecBody != nil {
+		t.Fatal(row, err)
+	}
+	r, err := s.TaskReport(t.Context(), row, true)
+	if err != nil || r.Commit != "abc" {
+		t.Fatal(r, err)
+	}
+	if m, err := s.Messages(t.Context(), 1); err != nil || len(m) != 1 || m[0].Delivered != "unknown" {
+		t.Fatal(m, err)
+	}
+}
