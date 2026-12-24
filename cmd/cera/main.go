@@ -39,6 +39,24 @@ func main() {
 		err = cmdInit(args)
 	case "status":
 		err = cmdStatus(args)
+	case "plan":
+		err = cmdPlan(args)
+	case "run":
+		err = cmdRun(args, "run.start")
+	case "stop":
+		err = cmdRun(args, "run.stop")
+	case "runs":
+		err = cmdRuns(args)
+	case "task":
+		err = cmdTask(args)
+	case "report":
+		err = cmdReport(args)
+	case "send":
+		err = cmdSend(args)
+	case "approve":
+		err = cmdDecide(args, true)
+	case "reject":
+		err = cmdDecide(args, false)
 	default:
 		err = fmt.Errorf("아직 없는 명령입니다: %s (cera help)", cmd)
 	}
@@ -56,9 +74,19 @@ func usage() {
   daemon status|stop      데몬 상태, 멈추기
   init [<폴더>]           프로젝트 등록(.cera/ 만들기, .gitignore에 추가)
   status [--all] [--json] 작업과 작업자 상태(--all: Cera가 띄우지 않은 hc 터미널도)
+  plan "<목표>" [--yes]    계획 세우기(판단 호출) → 확인 후 실행
+  run [<실행>]            실행 시작·재개
+  stop [<실행>]           새 작업 배정 멈춤(작업자는 그대로)
+  runs [--json]           실행과 작업 목록
+  task <작업> [diff]      작업 상세, 변경 내용
+  send <작업> "<글>"      작업자에게 프롬프트 보내기
+  approve <작업>          승인(실행 브랜치에 병합)
+  reject <작업> --comment "<의견>"  반려(작업자에게 의견 전달)
+  report <작업> --status done|blocked|failed --summary "<한 줄>" [--file 보고.md]
+                          작업자가 부르는 보고 명령
   version                 버전
 
-구현 예정: plan, run, stop, report, send, approve, reject, cost`)
+구현 예정: cost, app`)
 }
 
 // ---- daemon ----
@@ -255,3 +283,5 @@ func dash(s string) string {
 	}
 	return s
 }
+
+func absFile(p string) (string, error) { return filepath.Abs(p) }

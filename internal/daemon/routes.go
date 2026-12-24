@@ -149,6 +149,8 @@ func (d *Daemon) routes(s *api.Server) {
 		return st, nil
 	})
 
+	d.engineRoutes(s)
+
 	s.Handle("worker.send", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
 		return d.workerSend(ctx, p)
 	})

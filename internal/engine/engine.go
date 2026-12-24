@@ -93,7 +93,7 @@ type PlanDraft struct {
 
 // ReviewItem은 리뷰 묶음의 작업 하나다.
 type ReviewItem struct {
-	TaskID                                          int64
+	TaskID                                           int64
 	Title, Spec, Report, DiffStat, Diff, CheckOutput string
 }
 
@@ -271,9 +271,11 @@ func (e *Engine) ceraDir(parts ...string) string {
 }
 func (e *Engine) specPath(id int64) string     { return e.ceraDir("tasks", fmt.Sprintf("%d.md", id)) }
 func (e *Engine) taskWorktree(id int64) string { return e.ceraDir("worktrees", fmt.Sprintf("t%d", id)) }
-func (e *Engine) runWorktree(id int64) string  { return e.ceraDir("worktrees", fmt.Sprintf("run-%d", id)) }
-func taskBranch(id int64) string               { return fmt.Sprintf("cera/t%d", id) }
-func runBranch(id int64) string                { return fmt.Sprintf("cera/run-%d", id) }
+func (e *Engine) runWorktree(id int64) string {
+	return e.ceraDir("worktrees", fmt.Sprintf("run-%d", id))
+}
+func taskBranch(id int64) string { return fmt.Sprintf("cera/t%d", id) }
+func runBranch(id int64) string  { return fmt.Sprintf("cera/run-%d", id) }
 
 // ---- 계획 ----
 

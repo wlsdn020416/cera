@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/wlsdn020416/cera/internal/api"
+	"github.com/wlsdn020416/cera/internal/engine"
 	"github.com/wlsdn020416/cera/internal/hc"
 	"github.com/wlsdn020416/cera/internal/store"
 )
@@ -43,6 +44,10 @@ type Daemon struct {
 	subs     map[*api.Conn]*subscription
 	sent     *recent // worker.send 멱등성 키(최근 것만)
 	liveSeq  uint64
+
+	engines map[string]*engine.Engine // 프로젝트 경로 → 엔진
+	runCtx  context.Context
+	loops   sync.WaitGroup
 }
 
 type liveEvent struct {
@@ -51,6 +56,7 @@ type liveEvent struct {
 	Terminal *hc.Terminal `json:"terminal,omitempty"`
 	Address  string       `json:"address,omitempty"`
 	HC       *HCStatus    `json:"hc,omitempty"`
+	Project  string       `json:"project,omitempty"` // tasks: 작업 상태가 바뀐 프로젝트
 }
 
 // HCStatus는 hc 연결 상태다.
@@ -70,7 +76,7 @@ func New(cfg Config) *Daemon {
 	if cfg.Logger == nil {
 		cfg.Logger = log.New(os.Stderr, "cera daemon: ", log.LstdFlags)
 	}
-	return &Daemon{cfg: cfg, log: cfg.Logger, terms: map[string]hc.Terminal{}, projects: map[string]*store.Store{}, subs: map[*api.Conn]*subscription{}, sent: newRecent(512)}
+	return &Daemon{cfg: cfg, log: cfg.Logger, terms: map[string]hc.Terminal{}, projects: map[string]*store.Store{}, subs: map[*api.Conn]*subscription{}, sent: newRecent(512), engines: map[string]*engine.Engine{}}
 }
 
 // DefaultHome은 데몬 설정 폴더다. CERA_HOME으로 바꿀 수 있다.
@@ -103,6 +109,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	defer l.Close()
 	ctx, d.stop = context.WithCancel(ctx)
 	defer d.stop()
+	d.mu.Lock()
+	d.runCtx = ctx
+	d.mu.Unlock()
 	d.started = time.Now()
 	if err := os.MkdirAll(d.cfg.Home, 0o755); err != nil {
 		return err
@@ -119,6 +128,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	err = srv.Serve(ctx, l)
 	d.stop()
 	watcher.Wait()
+	d.loops.Wait()
 	d.mu.Lock()
 	for _, s := range d.projects {
 		if s != nil {
@@ -228,7 +238,11 @@ func (d *Daemon) setHC(c *hc.Client, err error) {
 	}
 	st := d.hcStatusLocked()
 	d.broadcastLocked(liveEvent{Type: "hc", HC: &st}, "")
+	ctx := d.runCtx
 	d.mu.Unlock()
+	if c != nil && ctx != nil {
+		go d.startEngines(ctx) // hc에 붙으면 이어 갈 실행이 있는 프로젝트의 엔진을 띄운다
+	}
 }
 
 func (d *Daemon) hcStatusLocked() HCStatus {
@@ -254,6 +268,23 @@ func (d *Daemon) resetTerms(list []hc.Terminal) {
 	for _, t := range list {
 		d.broadcastLocked(liveEvent{Type: "terminal", Terminal: &t}, t.Labels["cera.project"])
 	}
+	go func() {
+		for addr, t := range old {
+			if _, ok := d.liveTerm(addr); !ok {
+				d.workerChanged(t, false)
+			}
+		}
+		for _, t := range list {
+			d.workerChanged(t, true)
+		}
+	}()
+}
+
+func (d *Daemon) liveTerm(addr string) (hc.Terminal, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	t, ok := d.terms[addr]
+	return t, ok
 }
 
 func (d *Daemon) removeTerm(addr string) {
@@ -262,6 +293,9 @@ func (d *Daemon) removeTerm(addr string) {
 	old := d.terms[addr]
 	delete(d.terms, addr)
 	d.broadcastLocked(liveEvent{Type: "terminal_removed", Address: addr}, old.Labels["cera.project"])
+	if old.Address != "" {
+		go d.workerChanged(old, false)
+	}
 }
 
 // refreshTerm은 이벤트를 받은 터미널의 최신 정보를 다시 읽는다. 이벤트별 data 형식에 기대지 않는다.
@@ -283,6 +317,7 @@ func (d *Daemon) refreshTerm(ctx context.Context, c *hc.Client, e *hc.Event) {
 	d.terms[t.Address] = t
 	d.broadcastLocked(liveEvent{Type: "terminal", Terminal: &t}, t.Labels["cera.project"])
 	d.mu.Unlock()
+	d.workerChanged(t, true)
 }
 
 type subscription struct {

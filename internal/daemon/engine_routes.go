@@ -1,0 +1,188 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/wlsdn020416/cera/internal/api"
+	"github.com/wlsdn020416/cera/internal/engine"
+	"github.com/wlsdn020416/cera/internal/store"
+)
+
+// RunView는 실행 하나와 그 작업들이다.
+type RunView struct {
+	store.Run
+	Tasks []store.TaskRow `json:"tasks"`
+}
+
+type projectParams struct {
+	Project string `json:"project"`
+	Run     int64  `json:"run"`
+	Task    int64  `json:"task"`
+	Key     string `json:"key"`
+}
+
+func storeErr(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return api.Errorf("not_found", "%v", err)
+	}
+	return err
+}
+
+func (d *Daemon) runView(ctx context.Context, e *engine.Engine, st *store.Store, id int64) (RunView, error) {
+	r, err := st.Run(ctx, id)
+	if err != nil {
+		return RunView{}, storeErr(err)
+	}
+	tasks, err := st.RunTasks(ctx, id)
+	if tasks == nil {
+		tasks = []store.TaskRow{}
+	}
+	return RunView{Run: r, Tasks: tasks}, err
+}
+
+// withEngine은 params에서 프로젝트를 찾아 엔진과 저장소를 넘긴다.
+func (d *Daemon) withEngine(fn func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error)) api.Handler {
+	return func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
+		var pp projectParams
+		if err := decode(p, &pp); err != nil {
+			return nil, err
+		}
+		abs, e, err := d.engineFor(ctx, pp.Project)
+		if err != nil {
+			return nil, err
+		}
+		_, st, err := d.project(abs)
+		if err != nil {
+			return nil, err
+		}
+		return fn(ctx, e, st, p)
+	}
+}
+
+func (d *Daemon) engineRoutes(s *api.Server) {
+	// plan.create {project, goal, key}: 계획 판단(수십 초 걸릴 수 있다) → draft 실행
+	s.Handle("plan.create", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		var in struct {
+			Goal string `json:"goal"`
+			Key  string `json:"key"`
+		}
+		if err := decode(p, &in); err != nil {
+			return nil, err
+		}
+		if in.Key != "" {
+			if prev, ok, _ := st.Request(ctx, "plan:"+in.Key); ok {
+				var v RunView
+				if json.Unmarshal(prev, &v) == nil {
+					return d.runView(ctx, e, st, v.ID)
+				}
+			}
+		}
+		run, _, err := e.CreatePlan(ctx, in.Goal)
+		if err != nil {
+			return nil, api.Errorf("plan_failed", "%v", err)
+		}
+		v, err := d.runView(ctx, e, st, run.ID)
+		if err == nil && in.Key != "" {
+			_ = st.SaveRequest(ctx, "plan:"+in.Key, "plan.create", v)
+		}
+		return v, err
+	}))
+
+	runOp := func(op func(context.Context, *engine.Engine, int64) (store.Run, error)) api.Handler {
+		return d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+			var in projectParams
+			_ = decode(p, &in)
+			if in.Run == 0 {
+				return nil, api.Errorf("bad_params", "run is required")
+			}
+			if _, err := op(ctx, e, in.Run); err != nil {
+				return nil, api.Errorf("run_failed", "%v", storeErr(err))
+			}
+			return d.runView(ctx, e, st, in.Run)
+		})
+	}
+	s.Handle("plan.accept", runOp(func(ctx context.Context, e *engine.Engine, id int64) (store.Run, error) { return e.AcceptPlan(ctx, id) }))
+	s.Handle("run.start", runOp(func(ctx context.Context, e *engine.Engine, id int64) (store.Run, error) {
+		if _, err := e.AcceptPlan(ctx, id); err != nil { // 확정 안 된 계획이면 함께 확정
+			return store.Run{}, err
+		}
+		return e.StartRun(ctx, id)
+	}))
+	s.Handle("run.stop", runOp(func(ctx context.Context, e *engine.Engine, id int64) (store.Run, error) { return e.StopRun(ctx, id) }))
+
+	// run.list {project}: 최근 실행과 작업
+	s.Handle("run.list", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		runs, err := st.Runs(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := []RunView{}
+		for i, r := range runs {
+			if i >= 20 {
+				break
+			}
+			v, err := d.runView(ctx, e, st, r.ID)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, v)
+		}
+		return out, nil
+	}))
+
+	// report.submit: cera report가 부른다
+	s.Handle("report.submit", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		var in engine.ReportInput
+		if err := decode(p, &in); err != nil {
+			return nil, err
+		}
+		return e.Report(ctx, in)
+	}))
+
+	s.Handle("task.get", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		var in projectParams
+		_ = decode(p, &in)
+		v, err := e.Detail(ctx, in.Task)
+		return v, storeErr(err)
+	}))
+	s.Handle("task.diff", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		var in projectParams
+		_ = decode(p, &in)
+		v, err := e.Diff(ctx, in.Task)
+		return v, storeErr(err)
+	}))
+	s.Handle("task.send", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		var in struct {
+			projectParams
+			Text string `json:"text"`
+		}
+		if err := decode(p, &in); err != nil {
+			return nil, err
+		}
+		r, err := e.Send(ctx, in.Task, in.Text, in.Key)
+		if errors.Is(err, engine.ErrBlocked) {
+			return nil, api.Errorf("blocked", "%v: answer it in the terminal first", err)
+		}
+		return r, storeErr(err)
+	}))
+	s.Handle("task.decide", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		var in struct {
+			projectParams
+			Decision string `json:"decision"` // approve | reject
+			Comment  string `json:"comment"`
+		}
+		if err := decode(p, &in); err != nil {
+			return nil, err
+		}
+		if in.Decision != "approve" && in.Decision != "reject" {
+			return nil, api.Errorf("bad_params", "decision must be approve or reject")
+		}
+		t, err := e.Decide(ctx, in.Task, in.Decision == "approve", in.Comment, in.Key)
+		if err != nil {
+			return nil, api.Errorf("decide_failed", "%v", storeErr(err))
+		}
+		return t, nil
+	}))
+}
