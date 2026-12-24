@@ -243,3 +243,13 @@ func TestCloseFailsPending(t *testing.T) {
 		t.Fatal("Done not closed")
 	}
 }
+
+func TestTerminalAgentFallback(t *testing.T) {
+	var a, b, c Terminal
+	json.Unmarshal([]byte(`{"address":"t1","foreground":{"name":"powershell.EXE"}}`), &a)
+	json.Unmarshal([]byte(`{"address":"t2","status":{"state":"idle","app":"codex"},"foreground":{"name":"node.exe"}}`), &b)
+	json.Unmarshal([]byte(`{"address":"t3","agent":"claude-code","foreground":{"name":"node"}}`), &c)
+	if a.Agent != "powershell" || b.Agent != "codex" || c.Agent != "claude-code" || a.Address != "t1" {
+		t.Fatalf("agents = %q %q %q", a.Agent, b.Agent, c.Agent)
+	}
+}

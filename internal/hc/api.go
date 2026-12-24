@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 )
 
 // HelloResult는 hello 응답이다.
@@ -45,6 +46,36 @@ type Terminal struct {
 }
 
 // StatusWord는 상태 단어를 돌려준다(보고가 없으면 "").
+// UnmarshalJSON은 agent가 비었으면 상태 보고의 app, 없으면 전면 프로그램 이름으로 채운다.
+// (hc ls --table이 보여 주는 에이전트 칸과 같은 규칙. terminal.get 결과에는 agent 필드가 없다.)
+func (t *Terminal) UnmarshalJSON(b []byte) error {
+	type plain Terminal
+	var raw struct {
+		plain
+		Foreground *struct {
+			Name string `json:"name"`
+		} `json:"foreground"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	*t = Terminal(raw.plain)
+	if t.Agent == "" && t.Status != nil {
+		t.Agent = t.Status.App
+	}
+	if t.Agent == "" && raw.Foreground != nil {
+		name := raw.Foreground.Name
+		if i := strings.LastIndexAny(name, "\\/"); i >= 0 {
+			name = name[i+1:]
+		}
+		if len(name) > 4 && strings.EqualFold(name[len(name)-4:], ".exe") {
+			name = name[:len(name)-4]
+		}
+		t.Agent = strings.ToLower(name)
+	}
+	return nil
+}
+
 func (t Terminal) StatusWord() string {
 	if t.Status == nil {
 		return ""
