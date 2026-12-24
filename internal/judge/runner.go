@@ -146,8 +146,9 @@ type tokenUsage struct {
 }
 
 type tokenEvent struct {
-	Type string `json:"type"`
-	Info struct {
+	Usage *tokenUsage `json:"usage"`
+	Type  string      `json:"type"`
+	Info  struct {
 		Total *tokenUsage `json:"total_token_usage"`
 	} `json:"info"`
 	Total   *tokenUsage `json:"total_token_usage"`
@@ -158,6 +159,7 @@ type tokenEvent struct {
 // token_count는 누적값이다. event_msg로 감싼 이벤트도 같은 방식으로 읽는다.
 func codexUsage(raw []byte, model string) Usage {
 	u := Usage{Model: model}
+	var fallback *tokenUsage
 	for line := range bytes.Lines(raw) {
 		var event tokenEvent
 		if json.Unmarshal(line, &event) != nil {
@@ -167,6 +169,9 @@ func codexUsage(raw []byte, model string) Usage {
 			event = *event.Payload
 		} else if event.Msg != nil {
 			event = *event.Msg
+		}
+		if event.Type == "turn.completed" && event.Usage != nil {
+			fallback = event.Usage
 		}
 		if event.Type != "token_count" {
 			continue
@@ -181,6 +186,12 @@ func codexUsage(raw []byte, model string) Usage {
 			u.Output = total.Output
 			u.Measured = true
 		}
+	}
+	if !u.Measured && fallback != nil {
+		u.Input = fallback.Input - fallback.Cached
+		u.CacheRead = fallback.Cached
+		u.Output = fallback.Output
+		u.Measured = true
 	}
 	return u
 }

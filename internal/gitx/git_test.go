@@ -217,3 +217,39 @@ func TestOutOfScope(t *testing.T) {
 		}
 	}
 }
+
+func TestPinnedWorktreeAndMergeTarget(t *testing.T) {
+	r := newRepo(t)
+	ctx := t.Context()
+	run, task := addTree(t, r, "run"), addTree(t, r, "task")
+	mustGit(t, task, "mv", "src/기본.txt", "allowed.txt")
+	mustGit(t, task, "commit", "-m", "move")
+	sha := mustGit(t, task, "rev-parse", "HEAD")
+	files, err := r.ChangedFiles(ctx, "run", sha)
+	if err != nil || !slices.Equal(OutOfScope(files, []string{"allowed.txt"}), []string{"src/기본.txt"}) {
+		t.Fatal(files, err)
+	}
+	commitFile(t, task, "extra.txt", "unreviewed", "extra")
+	check := t.TempDir()
+	if err := r.CheckWorktree(ctx, check, sha); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustGit(t, check, "rev-parse", "HEAD"); got != sha {
+		t.Fatal(got)
+	}
+	if err := r.RemoveWorktree(ctx, check, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.MergeInto(ctx, run, "wrong", sha, "unsafe"); !errors.Is(err, ErrWorktreeMismatch) {
+		t.Fatal(err)
+	}
+	if got := mustGit(t, run, "rev-parse", "HEAD"); got != mustGit(t, r.Root, "rev-parse", "HEAD") {
+		t.Fatal("wrong branch changed")
+	}
+	if _, err := r.MergeInto(ctx, run, "run", sha, "safe"); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustGit(t, run, "rev-parse", "HEAD^2"); got != sha {
+		t.Fatal(got)
+	}
+}

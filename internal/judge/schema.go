@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+
+	"github.com/wlsdn020416/cera/internal/store"
 )
 
 const planPrompt = `너는 소프트웨어 작업 계획자다. 입력의 Goal, RepoSummary, Rules를 읽고 목표를 이루는 최소 작업 목록을 작성한다.
@@ -91,7 +93,7 @@ func (s schema) valid(v any) bool {
 	return false
 }
 
-func (s schema) decode(data []byte, dst any) error {
+func (s schema) decode(data []byte, dst, input any) error {
 	var v any
 	if err := json.Unmarshal(data, &v); err != nil {
 		return fmt.Errorf("%w: %v", ErrBadOutput, err)
@@ -101,6 +103,29 @@ func (s schema) decode(data []byte, dst any) error {
 	}
 	if err := json.Unmarshal(data, dst); err != nil {
 		return fmt.Errorf("%w: %v", ErrBadOutput, err)
+	}
+	switch v := dst.(type) {
+	case *Plan:
+		deps := make([][]int, len(v.Tasks))
+		for i, t := range v.Tasks {
+			deps[i] = t.DependsOn
+		}
+		if err := store.ValidateDependencies(deps); err != nil {
+			return fmt.Errorf("%w: %v", ErrBadOutput, err)
+		}
+	case *Review:
+		if (v.Verdict == "pass") != (len(v.Findings) == 0) {
+			return ErrBadOutput
+		}
+		ids := map[int64]bool{}
+		for _, item := range input.([]ReviewItem) {
+			ids[item.TaskID] = true
+		}
+		for _, f := range v.Findings {
+			if !ids[f.TaskID] {
+				return ErrBadOutput
+			}
+		}
 	}
 	return nil
 }

@@ -32,24 +32,27 @@ type Run struct {
 
 // TaskRow는 tasks 표의 한 줄 전체다.
 type TaskRow struct {
-	ID        int64    `json:"id"`
-	RunID     int64    `json:"run_id"`
-	Seq       int      `json:"seq"`
-	Title     string   `json:"title"`
-	SpecPath  string   `json:"spec_path"`
-	Scope     []string `json:"scope"`
-	DependsOn []int64  `json:"depends_on"` // 작업 ID
-	Agent     string   `json:"agent"`
-	Check     string   `json:"check,omitempty"`
-	State     string   `json:"state"`
-	Attempt   int      `json:"attempt"`
-	Worktree  string   `json:"worktree,omitempty"`
-	Branch    string   `json:"branch,omitempty"`
-	Terminal  string   `json:"terminal,omitempty"`
-	SessionID string   `json:"session_id,omitempty"`
-	StartTurn uint64   `json:"start_turn"`
-	Note      string   `json:"note,omitempty"`
-	Updated   int64    `json:"updated_ms"`
+	ID               int64    `json:"id"`
+	RunID            int64    `json:"run_id"`
+	Seq              int      `json:"seq"`
+	Title            string   `json:"title"`
+	SpecBody         *string  `json:"-"`
+	DispatchFailures int      `json:"-"`
+	WorkStarted      int64    `json:"-"`
+	SpecPath         string   `json:"spec_path"`
+	Scope            []string `json:"scope"`
+	DependsOn        []int64  `json:"depends_on"` // 작업 ID
+	Agent            string   `json:"agent"`
+	Check            string   `json:"check,omitempty"`
+	State            string   `json:"state"`
+	Attempt          int      `json:"attempt"`
+	Worktree         string   `json:"worktree,omitempty"`
+	Branch           string   `json:"branch,omitempty"`
+	Terminal         string   `json:"terminal,omitempty"`
+	SessionID        string   `json:"session_id,omitempty"`
+	StartTurn        uint64   `json:"start_turn"`
+	Note             string   `json:"note,omitempty"`
+	Updated          int64    `json:"updated_ms"`
 }
 
 // NewTask는 CreateRun에 넘기는 작업 초안이다. DependsOn은 같은 계획 안의 순번(1부터).
@@ -64,6 +67,13 @@ type NewTask struct {
 
 // CreateRun은 계획 초안(draft 실행과 planned 작업들)을 한 번에 만든다. specPath(id)는 작업 ID로 지시 파일 경로를 만든다.
 func (s *Store) CreateRun(ctx context.Context, goal, summary, repo string, tasks []NewTask, specPath func(int64) string) (Run, []TaskRow, error) {
+	deps := make([][]int, len(tasks))
+	for i, t := range tasks {
+		deps[i] = t.DependsOn
+	}
+	if err := ValidateDependencies(deps); err != nil {
+		return Run{}, nil, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return Run{}, nil, err
@@ -78,8 +88,8 @@ func (s *Store) CreateRun(ctx context.Context, goal, summary, repo string, tasks
 	ids := make([]int64, len(tasks))
 	for i, t := range tasks {
 		scope, _ := json.Marshal(nonNil(t.Scope))
-		res, err := tx.ExecContext(ctx, `INSERT INTO tasks(run_id, seq, title, spec_path, scope, agent, check_cmd, state, updated_ms) VALUES(?,?,?,?,?,?,?,?,?)`,
-			runID, i+1, t.Title, "", string(scope), t.Agent, t.Check, "planned", ms)
+		res, err := tx.ExecContext(ctx, `INSERT INTO tasks(run_id, seq, title, spec_path, spec_body, scope, agent, check_cmd, state, updated_ms) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+			runID, i+1, t.Title, "", t.Spec, string(scope), t.Agent, t.Check, "planned", ms)
 		if err != nil {
 			return Run{}, nil, err
 		}
@@ -88,9 +98,6 @@ func (s *Store) CreateRun(ctx context.Context, goal, summary, repo string, tasks
 	for i, t := range tasks {
 		deps := []int64{}
 		for _, d := range t.DependsOn {
-			if d < 1 || d > len(tasks) || d == i+1 {
-				return Run{}, nil, fmt.Errorf("store: task %d depends on invalid task %d", i+1, d)
-			}
 			deps = append(deps, ids[d-1])
 		}
 		b, _ := json.Marshal(deps)
@@ -191,13 +198,13 @@ func (s *Store) SetRun(ctx context.Context, id int64, from []string, to string, 
 }
 
 const taskCols = `id, run_id, seq, title, spec_path, scope, depends_on, agent, check_cmd, state, attempt,
- COALESCE(worktree,''), COALESCE(branch,''), COALESCE(terminal,''), COALESCE(session_id,''), start_turn, note, updated_ms`
+ COALESCE(worktree,''), COALESCE(branch,''), COALESCE(terminal,''), COALESCE(session_id,''), start_turn, note, updated_ms, spec_body, dispatch_failures, work_started_ms`
 
 func scanTask(sc interface{ Scan(...any) error }) (TaskRow, error) {
 	var t TaskRow
 	var scope, deps string
 	err := sc.Scan(&t.ID, &t.RunID, &t.Seq, &t.Title, &t.SpecPath, &scope, &deps, &t.Agent, &t.Check, &t.State, &t.Attempt,
-		&t.Worktree, &t.Branch, &t.Terminal, &t.SessionID, &t.StartTurn, &t.Note, &t.Updated)
+		&t.Worktree, &t.Branch, &t.Terminal, &t.SessionID, &t.StartTurn, &t.Note, &t.Updated, &t.SpecBody, &t.DispatchFailures, &t.WorkStarted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -245,65 +252,79 @@ func (s *Store) TaskByTerminal(ctx context.Context, terminal string) (TaskRow, e
 
 // Change는 작업 전이 하나다. From이 비면 상태를 보지 않는다(필드만 바꿀 때는 To도 비운다).
 type Change struct {
-	From []string
-	To   string
-	Set  map[string]any // attempt, worktree, branch, terminal, session_id, start_turn, note
-	Type string         // 이벤트 종류(비면 "task."+To)
-	Key  string         // 멱등성 키(intent/done 짝)
-	Data any
+	Attempt *int     // 지정하면 같은 시도에서만 전이한다.
+	Message *Message // 상태 전이와 함께 저장할 엔진 메시지
+	From    []string
+	To      string
+	Set     map[string]any // attempt, worktree, branch, terminal, session_id, start_turn, note
+	Type    string         // 이벤트 종류(비면 "task."+To)
+	Key     string         // 멱등성 키(intent/done 짝)
+	Data    any
 }
 
-var taskSettable = []string{"attempt", "worktree", "branch", "terminal", "session_id", "start_turn", "note", "agent"}
+var taskSettable = []string{"dispatch_failures", "work_started_ms", "attempt", "worktree", "branch", "terminal", "session_id", "start_turn", "note", "agent"}
 
 // UpdateTask는 조건부 전이를 한 트랜잭션으로 한다. 상태가 기대와 다르면 ErrStale.
 func (s *Store) UpdateTask(ctx context.Context, id int64, c Change) (TaskRow, error) {
-	var runID int64
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		set, args := "updated_ms = ?", []any{nowMs()}
-		if c.To != "" {
-			set += ", state = ?"
-			args = append(args, c.To)
-		}
-		for _, col := range taskSettable {
-			if v, ok := c.Set[col]; ok {
-				set += ", " + col + " = ?"
-				args = append(args, v)
-			}
-		}
-		q := `UPDATE tasks SET ` + set + ` WHERE id = ?`
-		args = append(args, id)
-		if len(c.From) > 0 {
-			q += ` AND state IN (` + strings.TrimSuffix(strings.Repeat("?,", len(c.From)), ",") + `)`
-			for _, f := range c.From {
-				args = append(args, f)
-			}
-		}
-		res, err := tx.ExecContext(ctx, q, args...)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			if err := tx.QueryRowContext(ctx, `SELECT run_id FROM tasks WHERE id = ?`, id).Scan(&runID); errors.Is(err, sql.ErrNoRows) {
-				return ErrNotFound
-			}
-			return ErrStale
-		}
-		if err := tx.QueryRowContext(ctx, `SELECT run_id FROM tasks WHERE id = ?`, id).Scan(&runID); err != nil {
-			return err
-		}
-		typ := c.Type
-		if typ == "" {
-			typ = "task." + c.To
-			if c.To == "" {
-				typ = "task.update"
-			}
-		}
-		return insertEvent(tx, ctx, &runID, &id, "engine", typ, c.Key, c.Data)
-	})
+	err := s.tx(ctx, func(tx *sql.Tx) error { return changeTask(ctx, tx, id, c) })
 	if err != nil {
 		return TaskRow{}, err
 	}
 	return s.Task(ctx, id)
+}
+
+func changeTask(ctx context.Context, tx *sql.Tx, id int64, c Change) error {
+	var runID int64
+	set, args := "updated_ms = ?", []any{nowMs()}
+	if c.To != "" {
+		set += ", state = ?"
+		args = append(args, c.To)
+	}
+	for _, col := range taskSettable {
+		if v, ok := c.Set[col]; ok {
+			set += ", " + col + " = ?"
+			args = append(args, v)
+		}
+	}
+	q := `UPDATE tasks SET ` + set + ` WHERE id = ?`
+	args = append(args, id)
+	if c.Attempt != nil {
+		q += " AND attempt = ?"
+		args = append(args, *c.Attempt)
+	}
+	if len(c.From) > 0 {
+		q += ` AND state IN (` + strings.TrimSuffix(strings.Repeat("?,", len(c.From)), ",") + `)`
+		for _, f := range c.From {
+			args = append(args, f)
+		}
+	}
+	res, err := tx.ExecContext(ctx, q, args...)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		if err := tx.QueryRowContext(ctx, `SELECT run_id FROM tasks WHERE id = ?`, id).Scan(&runID); errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return ErrStale
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT run_id FROM tasks WHERE id = ?`, id).Scan(&runID); err != nil {
+		return err
+	}
+	typ := c.Type
+	if typ == "" {
+		typ = "task." + c.To
+		if c.To == "" {
+			typ = "task.update"
+		}
+	}
+	if c.Message != nil {
+		m := c.Message
+		if _, err := tx.ExecContext(ctx, `INSERT INTO messages(id,task_id,ms,sender,text,delivered) VALUES(?,?,?,'engine',?,'pending')`, m.ID, id, nowMs(), m.Text); err != nil {
+			return err
+		}
+	}
+	return insertEvent(tx, ctx, &runID, &id, "engine", typ, c.Key, c.Data)
 }
 
 // HasEvent는 멱등성 키를 가진 이벤트가 있는지 본다(intent/done 확인).
@@ -347,7 +368,12 @@ type Report struct {
 
 // AddReport는 보고를 남긴다. 같은 (작업, 시도, 상태, 커밋)이 이미 있으면 inserted=false(중복 보고).
 func (s *Store) AddReport(ctx context.Context, r Report) (inserted bool, err error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO reports(task_id, attempt, ms, status, summary, file, commit_sha) VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+	return insertReport(ctx, s.db, r)
+}
+func insertReport(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, r Report) (bool, error) {
+	res, err := db.ExecContext(ctx, `INSERT INTO reports(task_id, attempt, ms, status, summary, file, commit_sha) VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
 		r.TaskID, r.Attempt, nowMs(), r.Status, r.Summary, nullStr(r.File), nullStr(r.Commit))
 	if err != nil {
 		return false, err

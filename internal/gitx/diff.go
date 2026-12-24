@@ -30,7 +30,7 @@ func (r *Repo) Commits(ctx context.Context, base, branch string) ([]Commit, erro
 }
 
 func (r *Repo) ChangedFiles(ctx context.Context, base, branch string) ([]string, error) {
-	out, err := git(ctx, r.Root, "diff", "--name-only", "-z", "--end-of-options", base+"..."+branch, "--")
+	out, err := git(ctx, r.Root, "diff", "--name-only", "--no-renames", "-z", "--end-of-options", base+"..."+branch, "--")
 	if err != nil {
 		return nil, err
 	}

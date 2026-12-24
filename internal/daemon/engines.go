@@ -243,8 +243,14 @@ func (g gitAdapter) Diff(ctx context.Context, base, branch string, max int) (str
 	return g.r.Diff(ctx, base, branch, max)
 }
 func (g gitAdapter) OutOfScope(files, globs []string) []string { return gitx.OutOfScope(files, globs) }
-func (g gitAdapter) Merge(ctx context.Context, wt, branch, msg string) (engine.MergeOutcome, error) {
-	m, err := g.r.Merge(ctx, wt, branch, msg)
+func (g gitAdapter) CheckWorktree(ctx context.Context, path, sha string) error {
+	return g.r.CheckWorktree(ctx, path, sha)
+}
+func (g gitAdapter) RemoveWorktree(ctx context.Context, path string, force bool) error {
+	return g.r.RemoveWorktree(ctx, path, force)
+}
+func (g gitAdapter) Merge(ctx context.Context, wt, target, sha, msg string) (engine.MergeOutcome, error) {
+	m, err := g.r.MergeInto(ctx, wt, target, sha, msg)
 	return engine.MergeOutcome{Commit: m.Commit, Conflict: m.Conflict, AlreadyMerged: m.AlreadyMerged, Files: m.Files}, err
 }
 

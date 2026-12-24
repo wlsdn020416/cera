@@ -155,7 +155,7 @@ func (j *Judge) evaluate(ctx context.Context, runID int64, kind, prompt string, 
 		if err != nil {
 			return Usage{}, err
 		}
-		return Usage{Model: model}, format.decode(data, out)
+		return Usage{Model: model}, format.decode(data, out, in)
 	}
 
 	if err := os.MkdirAll(j.cfg.Dir, 0o700); err != nil {
@@ -181,7 +181,7 @@ func (j *Judge) evaluate(ctx context.Context, runID int64, kind, prompt string, 
 		if err != nil {
 			return usage, err
 		}
-		if err := format.decode(resp.output, out); err != nil {
+		if err := format.decode(resp.output, out, in); err != nil {
 			continue
 		}
 		record := store.Judgment{

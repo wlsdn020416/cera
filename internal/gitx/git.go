@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 var (
@@ -25,6 +26,7 @@ func run(ctx context.Context, dir string, stdout io.Writer, args ...string) erro
 		options = append(options, "--git-dir=.git", "--work-tree=.")
 	}
 	cmd := exec.CommandContext(ctx, "git", append(options, args...)...)
+	cmd.WaitDelay = 2 * time.Second
 	hideWindow(cmd)
 	cmd.Dir = dir
 	// 상위 프로세스의 저장소 설정이 작업 폴더 선택을 덮어쓰지 않게 한다.

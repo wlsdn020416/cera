@@ -64,7 +64,16 @@ type fakeGit struct {
 func newFakeGit() *fakeGit {
 	return &fakeGit{commits: map[string][]string{}, dirty: map[string][]string{}, changed: map[string][]string{}, conflict: map[string]bool{}, branches: map[string]string{}}
 }
-func (g *fakeGit) Head(ctx context.Context, ref string) (string, error) { return "base0", nil }
+func (g *fakeGit) Head(ctx context.Context, ref string) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if cs := g.commits[ref]; len(cs) > 0 {
+		return cs[len(cs)-1], nil
+	}
+	return "base0", nil
+}
+func (g *fakeGit) CheckWorktree(ctx context.Context, path, sha string) error         { return nil }
+func (g *fakeGit) RemoveWorktree(ctx context.Context, path string, force bool) error { return nil }
 func (g *fakeGit) EnsureBranch(ctx context.Context, name, from string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -82,6 +91,13 @@ func (g *fakeGit) Dirty(ctx context.Context, path string) ([]string, error) {
 func (g *fakeGit) Commits(ctx context.Context, base, branch string) ([]string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	for _, cs := range g.commits {
+		for i, c := range cs {
+			if c == branch {
+				return cs[:i+1], nil
+			}
+		}
+	}
 	return g.commits[branch], nil
 }
 func (g *fakeGit) ChangedFiles(ctx context.Context, base, branch string) ([]string, error) {
@@ -113,7 +129,7 @@ func (g *fakeGit) OutOfScope(files, globs []string) []string {
 	}
 	return out
 }
-func (g *fakeGit) Merge(ctx context.Context, wt, branch, msg string) (MergeOutcome, error) {
+func (g *fakeGit) Merge(ctx context.Context, wt, target, branch, msg string) (MergeOutcome, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.conflict[branch] {
@@ -194,7 +210,7 @@ func (h *harness) want(id int64, state string) store.TaskRow {
 
 func (h *harness) report(id int64, status string) ReportResult {
 	h.t.Helper()
-	r, err := h.e.Report(h.ctx, ReportInput{Task: id, Status: status, Summary: "끝"})
+	r, err := h.e.Report(h.ctx, ReportInput{Task: id, Attempt: new(h.state(id).Attempt), Status: status, Summary: "끝"})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -241,7 +257,7 @@ func TestFullRunTwoTasksWithDependency(t *testing.T) {
 		t.Fatalf("report without commit = %+v", r)
 	}
 	h.git.commits["cera/t"+fmt.Sprint(a)] = []string{"c1"}
-	h.git.changed["cera/t"+fmt.Sprint(a)] = []string{"api/x.go", "README.md"}
+	h.git.changed["c1"] = []string{"api/x.go", "README.md"}
 	r := h.report(a, "done")
 	if !r.Accepted || len(r.OutScope) != 1 || r.OutScope[0] != "README.md" {
 		t.Fatalf("report = %+v", r)
@@ -342,7 +358,7 @@ func TestBlockedAndRejectAndDirty(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := h.want(id, StWorking)
-	if got.Attempt != 1 || len(h.rt.sent) != 1 || !strings.Contains(h.rt.sent[0], "반려") {
+	if got.Attempt != 1 || len(h.rt.sent) != 1 || !strings.Contains(h.rt.sent[0], "반려") || !strings.Contains(h.rt.sent[0], `& "cera" report 1 --attempt 1`) || !strings.Contains(h.rt.sent[0], `cmd/sh: "cera" report 1 --attempt 1`) {
 		t.Fatalf("attempt %d sent %v", got.Attempt, h.rt.sent)
 	}
 	// 사람 프롬프트: 같은 키는 한 번만.
@@ -364,7 +380,7 @@ func TestMergeConflict(t *testing.T) {
 	h.e.StartRun(h.ctx, run.ID)
 	h.step()
 	h.git.commits["cera/t"+fmt.Sprint(id)] = []string{"c1"}
-	h.git.conflict["cera/t"+fmt.Sprint(id)] = true
+	h.git.conflict["c1"] = true
 	h.report(id, "done")
 	h.step()
 	h.step()

@@ -116,3 +116,9 @@ func (r *Repo) Dirty(ctx context.Context, path string) ([]string, error) {
 	}
 	return files, nil
 }
+
+// CheckWorktree는 작업자가 브랜치를 계속 수정하더라도 보고된 커밋만 검사하게 한다.
+func (r *Repo) CheckWorktree(ctx context.Context, path, sha string) error {
+	_, err := git(ctx, r.Root, "worktree", "add", "--detach", "--", path, sha)
+	return err
+}

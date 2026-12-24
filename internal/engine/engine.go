@@ -68,7 +68,9 @@ type Git interface {
 	DiffStat(ctx context.Context, base, branch string) (string, error)
 	Diff(ctx context.Context, base, branch string, maxBytes int) (string, bool, error)
 	OutOfScope(files, globs []string) []string
-	Merge(ctx context.Context, worktree, branch, message string) (MergeOutcome, error)
+	CheckWorktree(ctx context.Context, path, sha string) error
+	RemoveWorktree(ctx context.Context, path string, force bool) error
+	Merge(ctx context.Context, worktree, target, sha, message string) (MergeOutcome, error)
 }
 
 // MergeOutcome은 병합 결과다.
@@ -123,6 +125,7 @@ type Config struct {
 	MaxAttempts     int                 `json:"max_attempts"`
 	Agents          map[string][]string `json:"agents"` // 에이전트 이름 → 실행 명령(첫 지시는 끝에 붙는다)
 	DefaultAgent    string              `json:"default_agent"`
+	WorkTimeoutMin  int                 `json:"work_timeout_min"`
 	CheckTimeoutSec int                 `json:"check_timeout_sec"`
 	StartTimeoutSec int                 `json:"start_timeout_sec"` // dispatched에서 working이 될 때까지
 }
@@ -135,7 +138,7 @@ func DefaultConfig(root, ceraExe string) Config {
 			"claude": {"claude", "--permission-mode", "acceptEdits"},
 			"codex":  {"codex", "--no-daemon"},
 		},
-		CheckTimeoutSec: 600, StartTimeoutSec: 120,
+		WorkTimeoutMin: 60, CheckTimeoutSec: 600, StartTimeoutSec: 120,
 	}
 }
 
@@ -161,6 +164,9 @@ func LoadConfig(root, ceraExe string) (Config, error) {
 	}
 	if over.DefaultAgent != "" {
 		cfg.DefaultAgent = over.DefaultAgent
+	}
+	if over.WorkTimeoutMin > 0 {
+		cfg.WorkTimeoutMin = over.WorkTimeoutMin
 	}
 	if over.CheckTimeoutSec > 0 {
 		cfg.CheckTimeoutSec = over.CheckTimeoutSec
@@ -199,6 +205,9 @@ type Engine struct {
 
 // New는 엔진을 만든다. Loop를 돌려야 실행이 진행된다.
 func New(cfg Config, st *store.Store, git Git, judge Judge, rt Runtime, logger *log.Logger, notify func()) *Engine {
+	if cfg.WorkTimeoutMin <= 0 {
+		cfg.WorkTimeoutMin = 60
+	}
 	if logger == nil {
 		logger = log.New(os.Stderr, "cera engine: ", log.LstdFlags)
 	}
@@ -303,9 +312,8 @@ func (e *Engine) CreatePlan(ctx context.Context, goal string) (store.Run, []stor
 	if err != nil {
 		return run, nil, err
 	}
-	for i, t := range rows {
-		t.Branch = taskBranch(t.ID) // 배정 때 만들 브랜치(결정적)
-		if err := e.writeSpec(t, draft.Tasks[i].Spec); err != nil {
+	for _, t := range rows {
+		if err := e.writeSpec(t); err != nil {
 			return run, rows, err
 		}
 	}
@@ -317,7 +325,20 @@ func (e *Engine) CreatePlan(ctx context.Context, goal string) (store.Run, []stor
 func (e *Engine) AcceptPlan(ctx context.Context, runID int64) (store.Run, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	err := e.st.SetRun(ctx, runID, []string{"draft"}, "queued", nil, nil)
+	run, err := e.st.Run(ctx, runID)
+	if err != nil || run.State != "draft" {
+		return run, err
+	}
+	tasks, err := e.st.RunTasks(ctx, runID)
+	if err != nil {
+		return run, err
+	}
+	for _, t := range tasks {
+		if err := e.writeSpec(t); err != nil {
+			return run, err
+		}
+	}
+	err = e.st.SetRun(ctx, runID, []string{"draft"}, "queued", nil, nil)
 	if err != nil && !errors.Is(err, store.ErrStale) {
 		return store.Run{}, err
 	}
@@ -377,7 +398,29 @@ func (e *Engine) StopRun(ctx context.Context, runID int64) (store.Run, error) {
 
 // ---- 지시 파일 ----
 
-func (e *Engine) writeSpec(t store.TaskRow, body string) error {
+func (e *Engine) reportCommands(id int64, attempt int, status, summary string) string {
+	cmd := fmt.Sprintf(`"%s" report %d --attempt %d --status %s --summary "%s"`, e.ceraExe(), id, attempt, status, summary)
+	return "PowerShell: & " + cmd + "\ncmd/sh: " + cmd
+}
+
+func (e *Engine) writeSpec(t store.TaskRow) error {
+	var body string
+	if t.SpecBody != nil {
+		body = *t.SpecBody
+	} else {
+		// 이전 DB에는 본문이 없으므로 완전한 기존 파일에서만 복원한다.
+		b, err := os.ReadFile(t.SpecPath)
+		if err != nil {
+			return err
+		}
+		_, rest, ok := strings.Cut(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n## 내용\n")
+		end := strings.LastIndex(rest, "\n## 보고\n")
+		if !ok || end < 0 {
+			return fmt.Errorf("작업 %d 지시 파일이 불완전합니다", t.ID)
+		}
+		body = rest[:end]
+	}
+
 	if err := os.MkdirAll(filepath.Dir(t.SpecPath), 0o755); err != nil {
 		return err
 	}
@@ -388,10 +431,6 @@ func (e *Engine) writeSpec(t store.TaskRow, body string) error {
 	check := "(없음)"
 	if t.Check != "" {
 		check = "`" + t.Check + "`"
-	}
-	cera := e.cfg.CeraExe
-	if cera == "" {
-		cera = "cera"
 	}
 	md := fmt.Sprintf(`# 작업 %d: %s
 
@@ -410,10 +449,20 @@ func (e *Engine) writeSpec(t store.TaskRow, body string) error {
 %s
 
 ## 보고
-끝나면(커밋 후): "%s" report %d --status done --summary "<한 줄 요약>"
-막히면: "%s" report %d --status blocked --summary "<무엇이 필요한지>"
-포기하면: "%s" report %d --status failed --summary "<이유>"
-`, t.ID, t.Title, t.Branch, scope, check, strings.TrimSpace(body), cera, t.ID, cera, t.ID, cera, t.ID)
+사용하는 셸의 명령 하나만 실행하세요.
+
+끝나면(커밋 후)
+%s
+
+막히면
+%s
+
+포기하면
+%s
+`, t.ID, t.Title, taskBranch(t.ID), scope, check, strings.TrimSpace(body),
+		e.reportCommands(t.ID, t.Attempt, "done", "한 줄 요약"),
+		e.reportCommands(t.ID, t.Attempt, "blocked", "무엇이 필요한지"),
+		e.reportCommands(t.ID, t.Attempt, "failed", "이유"))
 	return os.WriteFile(t.SpecPath, []byte(md), 0o644)
 }
 

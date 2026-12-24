@@ -93,6 +93,22 @@ ALTER TABLE tasks ADD COLUMN start_turn INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tasks ADD COLUMN note TEXT NOT NULL DEFAULT '';
 CREATE INDEX tasks_run ON tasks(run_id, seq);
 `,
+	`
+ALTER TABLE tasks ADD COLUMN spec_body TEXT;
+ALTER TABLE tasks ADD COLUMN dispatch_failures INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN work_started_ms INTEGER NOT NULL DEFAULT 0;
+UPDATE tasks SET work_started_ms = updated_ms WHERE state = 'working';
+ALTER TABLE reports ADD COLUMN applied INTEGER NOT NULL DEFAULT 0;
+UPDATE reports SET applied = 1 WHERE status IN ('done','failed') AND EXISTS (
+ SELECT 1 FROM tasks WHERE tasks.id = reports.task_id AND (tasks.attempt != reports.attempt OR
+ tasks.state NOT IN ('dispatched','working','blocked','send_failed','timed_out'))
+);
+UPDATE reports SET applied = 1 WHERE status = 'blocked' AND EXISTS (
+ SELECT 1 FROM events WHERE events.task_id = reports.task_id AND events.type = 'task.blocked' AND events.ms >= reports.ms
+);
+-- 이전 버전은 pending 저장 직후 바로 보냈으므로 전송 여부를 알 수 없다.
+UPDATE messages SET delivered='unknown' WHERE sender='engine' AND delivered='pending';
+`,
 }
 
 // Open은 dir(.cera 폴더)을 만들고 DB를 열어 최신 스키마로 올린다.
