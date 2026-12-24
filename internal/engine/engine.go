@@ -404,7 +404,10 @@ func (e *Engine) StopRun(ctx context.Context, runID int64) (store.Run, error) {
 
 // ---- 지시 파일 ----
 
-func (e *Engine) reportCommands(id int64, attempt int, status, summary string) string {
+func (e *Engine) reportCommands(agent string, id int64, attempt int, status, summary string) string {
+	if agent == "claude" { // Claude 작업자는 PATH에 cera가 있다(claudeSettings). 이 형태만 미리 허용된다.
+		return fmt.Sprintf(`cera report %d --attempt %d --status %s --summary "%s"`, id, attempt, status, summary)
+	}
 	cmd := fmt.Sprintf(`"%s" report %d --attempt %d --status %s --summary "%s"`, e.ceraExe(), id, attempt, status, summary)
 	return "PowerShell: & " + cmd + "\ncmd/sh: " + cmd
 }
@@ -467,9 +470,9 @@ func (e *Engine) writeSpec(t store.TaskRow) error {
 포기하면
 %s
 `, t.ID, t.Title, taskBranch(t.ID), scope, check, strings.TrimSpace(body),
-		e.reportCommands(t.ID, t.Attempt, "done", "한 줄 요약"),
-		e.reportCommands(t.ID, t.Attempt, "blocked", "무엇이 필요한지"),
-		e.reportCommands(t.ID, t.Attempt, "failed", "이유"))
+		e.reportCommands(t.Agent, t.ID, t.Attempt, "done", "한 줄 요약"),
+		e.reportCommands(t.Agent, t.ID, t.Attempt, "blocked", "무엇이 필요한지"),
+		e.reportCommands(t.Agent, t.ID, t.Attempt, "failed", "이유"))
 	return os.WriteFile(t.SpecPath, []byte(md), 0o644)
 }
 

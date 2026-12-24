@@ -368,7 +368,7 @@ func TestBlockedAndRejectAndDirty(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := h.want(id, StWorking)
-	if got.Attempt != 1 || len(h.rt.sent) != 1 || !strings.Contains(h.rt.sent[0], "반려") || !strings.Contains(h.rt.sent[0], `& "cera" report 1 --attempt 1`) || !strings.Contains(h.rt.sent[0], `cmd/sh: "cera" report 1 --attempt 1`) {
+	if got.Attempt != 1 || len(h.rt.sent) != 1 || !strings.Contains(h.rt.sent[0], "반려") || !strings.Contains(h.rt.sent[0], "\ncera report 1 --attempt 1 --status done") {
 		t.Fatalf("attempt %d sent %v", got.Attempt, h.rt.sent)
 	}
 	// 사람 프롬프트: 같은 키는 한 번만.
@@ -422,7 +422,7 @@ func TestClaudeArgvKeepsFirstMessageLast(t *testing.T) {
 		t.Fatalf("an option without variadic values must come right before the first message: %q", argv)
 	}
 	joined := strings.Join(argv, "\n")
-	for _, want := range []string{"Bash(git commit *)", "PowerShell(git add *)", `Bash("cera" report *)`, `PowerShell(& "cera" report *)`} {
+	for _, want := range []string{"Bash(git commit *)", "PowerShell(git add *)", "Bash(cera report *)", "PowerShell(cera report *)", "--settings"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing allow rule %s in %q", want, argv)
 		}

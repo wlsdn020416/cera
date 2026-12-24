@@ -113,7 +113,7 @@ func TestRecoverReportBeforeMissingWorker(t *testing.T) {
 }
 
 func TestSpecRecoveryAndAttempt(t *testing.T) {
-	h := newHarness(t, []store.NewTask{{Spec: "원본 지시", Check: "fail"}})
+	h := newHarness(t, []store.NewTask{{Spec: "원본 지시", Check: "fail", Agent: "codex"}})
 	h.e.cfg.CeraExe = `C:\Program Files\cera.exe`
 	block := h.e.ceraDir("tasks")
 	if err := os.WriteFile(block, nil, 0600); err != nil {

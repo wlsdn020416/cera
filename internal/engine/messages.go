@@ -19,7 +19,7 @@ func (e *Engine) requestChanges(ctx context.Context, t store.TaskRow, c store.Ch
 	next.Attempt++
 	c.To = StWorking
 	c.Set = map[string]any{"attempt": next.Attempt, "work_started_ms": e.now().UnixMilli(), "note": "수정 요청 전송 대기"}
-	c.Message = &store.Message{ID: attemptPrefix(next) + kind, Text: "[cera] " + reason + " . 고친 뒤 커밋하고 다음 중 하나로 다시 보고하세요.\n" + e.reportCommands(t.ID, next.Attempt, "done", "한 줄 요약")}
+	c.Message = &store.Message{ID: attemptPrefix(next) + kind, Text: "[cera] " + reason + " . 고친 뒤 커밋하고 다음 중 하나로 다시 보고하세요.\n" + e.reportCommands(t.Agent, t.ID, next.Attempt, "done", "한 줄 요약")}
 	nt, err := e.st.UpdateTask(ctx, t.ID, c)
 	if err != nil {
 		return t, err

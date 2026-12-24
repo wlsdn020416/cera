@@ -330,6 +330,10 @@ func (e *Engine) agentArgv(t store.TaskRow) ([]string, string, error) {
 		sid = uuid4()
 		// 지시·반려 의견·검사 출력 파일은 worktree 밖(.cera/...)에 있어 읽을 때마다 허락을 묻는다: 그 폴더들만 허용.
 		// --add-dir은 값을 여러 개 받으므로 반드시 다른 옵션 앞에 둔다(뒤에 두면 첫 지시를 폴더로 먹는다).
+		// cera를 이름만으로 부를 수 있게 작업자 세션의 PATH 앞에 cera 폴더를 넣는다(허용 규칙이 이 형태에서만 와일드카드로 맞는다).
+		if s := claudeSettings(e.cfg.CeraExe); s != "" {
+			argv = append(argv, "--settings", s)
+		}
 		argv = append(argv, "--add-dir", filepath.Dir(t.SpecPath), e.ceraDir("feedback"), e.ceraDir("checks"))
 		// 사용자가 허락한 세 가지(검사 명령, 커밋, cera report)만 묻지 않고 실행한다. --allowedTools도 값을 여러 개 받는다.
 		argv = append(argv, "--allowedTools")
@@ -349,11 +353,7 @@ func claudeAllowed(check, ceraExe string) []string {
 	}
 	cmds = append(cmds, "git add *", "git commit *")
 	if ceraExe != "" {
-		q := `"` + ceraExe + `"`
-		cmds = append(cmds, q+" report *", "& "+q+" report *")
-		if slash := filepath.ToSlash(ceraExe); slash != ceraExe {
-			cmds = append(cmds, `"`+slash+`" report *`)
-		}
+		cmds = append(cmds, "cera report *") // 따옴표 경로 + & 형태는 와일드카드 규칙이 맞지 않아(실측) 이름으로 부르게 한다
 	}
 	var rules []string
 	for _, tool := range []string{"Bash", "PowerShell"} {
@@ -362,6 +362,20 @@ func claudeAllowed(check, ceraExe string) []string {
 		}
 	}
 	return rules
+}
+
+// claudeSettings는 작업자 세션 환경(PATH 앞에 cera 폴더)을 정하는 --settings JSON이다.
+func claudeSettings(ceraExe string) string {
+	if ceraExe == "" {
+		return ""
+	}
+	b, err := json.Marshal(map[string]any{"env": map[string]string{
+		"PATH": filepath.Dir(ceraExe) + string(os.PathListSeparator) + os.Getenv("PATH"),
+	}})
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 func uuid4() string {
