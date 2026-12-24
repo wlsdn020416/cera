@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/wlsdn020416/cera/internal/api"
+	"github.com/wlsdn020416/cera/internal/hc"
 )
 
 // 에이전트가 처음 여는 폴더에서 띄우는 "이 폴더를 신뢰할까요?" 창. 기본 선택이 "아니오(종료)"라서
@@ -118,4 +119,82 @@ func screenText(raw json.RawMessage) string {
 		return strings.Join(obj.Lines, "\n")
 	}
 	return string(raw)
+}
+
+// trustKind는 화면에서 신뢰 창을 보고 데몬이 붙인 막힘 종류다(에이전트가 보고한 상태가 아니다).
+const trustKind = "trust"
+
+// watchTrust는 cera가 띄운 터미널 중 에이전트 상태 보고가 없는 것의 화면을 살펴, 폴더 신뢰 창이 떠 있으면
+// 막힘(blocked, kind=trust)으로 표시한다. Codex 등은 신뢰 창에서 아직 상태를 보고하지 않아서
+// 엔진과 화면이 막힘을 모르고 배너도 뜨지 않았다. 창이 사라지면 hc의 실제 상태로 되돌린다.
+func (d *Daemon) watchTrust(ctx context.Context) {
+	t := time.NewTicker(2 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		d.mu.Lock()
+		c := d.hcc
+		var cand []hc.Terminal
+		for _, term := range d.terms {
+			if term.State != "live" || term.Labels["cera.project"] == "" {
+				continue
+			}
+			if term.Status == nil || term.Status.Kind == trustKind || term.Status.State == "idle" {
+				cand = append(cand, term)
+			}
+		}
+		d.mu.Unlock()
+		if c == nil {
+			continue
+		}
+		for _, term := range cand {
+			rctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			raw, err := c.Read(rctx, term.Address, 0)
+			cancel()
+			if err != nil {
+				continue
+			}
+			showing := trustPrompt.MatchString(screenText(raw))
+			marked := term.Status != nil && term.Status.Kind == trustKind
+			switch {
+			case showing && !marked:
+				term.Status = &hc.Status{State: "blocked", Kind: trustKind, Msg: "폴더 신뢰 확인", App: term.Agent}
+			case !showing && marked:
+				gctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+				fresh, err := c.Get(gctx, term.Address)
+				cancel()
+				if err != nil {
+					continue
+				}
+				if fresh.Status != nil && fresh.Status.Kind == "" && fresh.Status.State == "blocked" {
+					fresh.Status.Kind = "permission"
+				}
+				term = fresh
+			default:
+				continue
+			}
+			d.mu.Lock()
+			if cur, ok := d.terms[term.Address]; !ok || cur.State != "live" {
+				d.mu.Unlock()
+				continue
+			}
+			d.terms[term.Address] = term
+			d.broadcastLocked(liveEvent{Type: "terminal", Terminal: &term}, term.Labels["cera.project"])
+			d.mu.Unlock()
+			d.workerChanged(term, true)
+		}
+	}
+}
+
+// keepTrustMark는 hc에서 새로 읽은 터미널에 상태가 없을 때, 데몬이 붙인 신뢰 막힘 표시를 유지한다
+// (화면이 바뀌면 watchTrust가 지운다). 깜빡임을 막는다.
+func keepTrustMark(old, fresh hc.Terminal) hc.Terminal {
+	if fresh.Status == nil && old.Status != nil && old.Status.Kind == trustKind && fresh.State == "live" {
+		fresh.Status = old.Status
+	}
+	return fresh
 }

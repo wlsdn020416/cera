@@ -17,7 +17,9 @@ const states = new Map(Object.entries({
   test_failed: '× 검사 실패', review: '✦ 리뷰 중', changes_requested: '↺ 수정 요청',
 }))
 
-export function statusText(state: string) {
+// 계획 상태인데 먼저 끝나야 할 작업이 있으면 무엇을 기다리는지 보여 준다(실행 중인데 왜 안 도는지 알 수 있게).
+export function statusText(state: string, depends?: number[]) {
+  if (state === 'planned' && depends?.length) return '⏳ ' + depends.map(d => '#' + d).join('·') + ' 끝나면 시작'
   return states.get(state) || '· ' + state
 }
 

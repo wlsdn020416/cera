@@ -7,7 +7,7 @@ function cell(task?: store.TaskRow) {
   hex.append(element('span', undefined, 'tile'))
   if (!task) return hex
   hex.dataset.state = task.state
-  hex.title = task.title + ' · ' + statusText(task.state)
+  hex.title = task.title + ' · ' + statusText(task.state, task.depends_on)
   hex.append(bee(task.agent), element('span', undefined, 'ring'))
   if (['blocked', 'conflict', 'waiting_user'].includes(task.state)) {
     const review = task.state === 'waiting_user'
@@ -71,7 +71,7 @@ export function hive(choose: (index: number) => void) {
         row.title = hex.title
         const title = element('span', t.title)
         title.append(element('small', t.agent))
-        row.replaceChildren(element('kbd', String(i + 1)), title, element('span', statusText(t.state), 'badge'))
+        row.replaceChildren(element('kbd', String(i + 1)), title, element('span', statusText(t.state, t.depends_on), 'badge'))
       })
       while (list.children.length > tasks.length) {
         list.lastElementChild!.remove()

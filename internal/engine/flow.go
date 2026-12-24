@@ -502,6 +502,8 @@ func kindWord(k string) string {
 		return "질문"
 	case "auth":
 		return "인증"
+	case "trust":
+		return "폴더 신뢰"
 	}
 	return "확인"
 }

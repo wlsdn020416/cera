@@ -3,6 +3,8 @@ package daemon
 import (
 	"reflect"
 	"testing"
+
+	"github.com/wlsdn020416/cera/internal/hc"
 )
 
 func TestAnswerKeys(t *testing.T) {
@@ -41,5 +43,19 @@ func TestAnswerKeysFromHCJSON(t *testing.T) {
 	}
 	if !trustPrompt.MatchString(screenText(raw)) || claudeTrusted(t.TempDir()) {
 		t.Fatal("trust helpers")
+	}
+}
+
+func TestKeepTrustMark(t *testing.T) {
+	mark := hc.Terminal{Address: "t1", State: "live", Status: &hc.Status{State: "blocked", Kind: trustKind}}
+	if got := keepTrustMark(mark, hc.Terminal{Address: "t1", State: "live"}); got.Status == nil || got.Status.Kind != trustKind {
+		t.Fatal("trust mark dropped on a status-less refresh")
+	}
+	real := hc.Terminal{Address: "t1", State: "live", Status: &hc.Status{State: "working"}}
+	if got := keepTrustMark(mark, real); got.Status.State != "working" {
+		t.Fatal("real status must win")
+	}
+	if got := keepTrustMark(mark, hc.Terminal{Address: "t1", State: "finished"}); got.Status != nil {
+		t.Fatal("finished terminal keeps trust mark")
 	}
 }
