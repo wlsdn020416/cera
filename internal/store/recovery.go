@@ -10,13 +10,13 @@ import (
 // ValidateDependencies는 계획의 1부터 시작하는 의존 번호와 순환을 검사한다.
 func ValidateDependencies(deps [][]int) error {
 	if len(deps) == 0 {
-		return errors.New("empty plan")
+		return errors.New("계획에는 작업이 하나 이상 필요합니다")
 	}
 	visiting, done := make([]bool, len(deps)), make([]bool, len(deps))
 	var visit func(int) error
 	visit = func(i int) error {
 		if visiting[i] {
-			return fmt.Errorf("cyclic dependency at task %d", i+1)
+			return fmt.Errorf("작업 %d의 선행 관계가 순환합니다", i+1)
 		}
 		if done[i] {
 			return nil
@@ -24,7 +24,7 @@ func ValidateDependencies(deps [][]int) error {
 		visiting[i] = true
 		for _, d := range deps[i] {
 			if d < 1 || d > len(deps) {
-				return fmt.Errorf("task %d depends on invalid task %d", i+1, d)
+				return fmt.Errorf("작업 %d의 선행 작업 번호 %d가 올바르지 않습니다", i+1, d)
 			}
 			if err := visit(d - 1); err != nil {
 				return err

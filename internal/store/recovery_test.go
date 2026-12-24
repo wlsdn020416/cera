@@ -72,3 +72,38 @@ func TestRejectCyclicPlan(t *testing.T) {
 		t.Fatal(runs, err)
 	}
 }
+
+func TestSaveDraftRollsBackStaleEdit(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	run, rows, err := s.CreateRun(ctx, "g", "", "", []NewTask{{Title: "A"}, {Title: "B"}, {Title: "C"}}, func(int64) string { return "spec" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows[1].Title = "수정"
+	reject := func() {
+		t.Helper()
+		if err := s.SaveDraft(ctx, run.ID, rows[1:], rows[0].ID); !errors.Is(err, ErrStale) {
+			t.Fatalf("stale edit: %v", err)
+		}
+		if got, err := s.RunTasks(ctx, run.ID); err != nil || len(got) != 3 || got[0].Title != "A" || got[1].Title != "B" || got[1].Seq != 2 {
+			t.Fatalf("partial edit: %+v %v", got, err)
+		}
+	}
+	// 마지막 작업이 바뀌면 앞선 삭제와 수정도 함께 되돌려야 한다.
+	if _, err := s.UpdateTask(ctx, rows[2].ID, Change{To: "ready"}); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+	if _, err := s.UpdateTask(ctx, rows[2].ID, Change{To: "planned"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetRun(ctx, run.ID, []string{"draft"}, "queued", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	reject()
+}
