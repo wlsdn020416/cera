@@ -1,4 +1,4 @@
-import { Answer, Send, TaskSend } from '../wailsjs/go/main/App'
+import { Answer, Send, TaskSend, TerminalAnswer } from '../wailsjs/go/main/App'
 import { errorText } from './bridge'
 import { byId } from './ui'
 
@@ -8,6 +8,7 @@ export interface Recipient {
   address?: string
   blocked: boolean
   ended?: boolean
+  session?: boolean // 앱에서 직접 띄운 터미널
   label: string
 }
 
@@ -48,7 +49,7 @@ export function promptBox() {
     input.disabled = !current
     input.readOnly = !!current?.sending
     button.disabled = !ready || !target?.address || !current || current.sending || !input.value.trim()
-    byId('blocked').hidden = !target?.blocked || !target.task
+    byId('blocked').hidden = !target?.blocked || (!target.task && !target.address)
     yes.disabled = no.disabled = !ready || !current || current.sending
     feedback.textContent = current?.message || ''
     feedback.classList.toggle('failed', !!current?.failed)
@@ -70,19 +71,21 @@ export function promptBox() {
       input.value = current?.text || ''
       fit()
     }
-    input.placeholder = next?.ended ? '병합이 끝난 작업입니다.' : next && !next.address ? '터미널이 배정되면 보낼 수 있습니다.' : '작업자에게 보낼 내용을 입력하세요'
+    input.placeholder = next?.ended ? '병합이 끝난 작업입니다.' : next && !next.address ? '터미널이 배정되면 보낼 수 있습니다.' :
+      next?.session ? '이 터미널에 보낼 내용을 입력하세요' : '작업자에게 보낼 내용을 입력하세요'
     render()
   }
 
   async function answer(key: 'yes' | 'no') {
     const draft = current
-    if (!draft || !target?.blocked || !target.task || yes.disabled) return
+    if (!draft || !target?.blocked || (!target.task && !target.address) || yes.disabled) return
     draft.sending = true
     draft.failed = false
     draft.message = '응답 중…'
     render()
     try {
-      await Answer(target.project, target.task, key, crypto.randomUUID())
+      if (target.task) await Answer(target.project, target.task, key, crypto.randomUUID())
+      else await TerminalAnswer(target.address!, key)
       draft.message = key === 'yes' ? '예를 보냈습니다.' : '아니오를 보냈습니다.'
     } catch (e) {
       draft.failed = true

@@ -11,6 +11,7 @@
     <label class="project"><span data-pixel="folder"></span>
       <select id="project" aria-label="프로젝트" disabled><option value="">프로젝트 없음</option></select>
     </label>
+    <button id="open-folder" title="폴더를 열어 프로젝트로 등록">📂 폴더 열기</button>
     <span id="hc" role="status">hc 확인 중</span>
     <div class="gauges" aria-disabled="true">
       <div title="작업 토큰"><b>꿀통 · 작업</b> 측정 준비 중</div>
@@ -49,6 +50,7 @@
         <span data-pixel="scene"></span>
         <h2>벌집 작업실</h2>
         <p>작업을 선택하거나 정찰벌과 새 계획을 세워 보세요.</p>
+        <div class="start-actions"><button id="welcome-open">📂 폴더 열기</button><button id="welcome-session" disabled>⌨ 새 터미널</button></div>
         <div><kbd>Tab</kbd> 다음 확인 작업 <kbd>I</kbd> 프롬프트</div>
       </div>
       <div id="content" role="tabpanel" tabindex="0" hidden></div>
@@ -77,7 +79,10 @@
       <button id="expand" aria-controls="screen" aria-expanded="false"><span data-pixel="terminal"></span>터미널 <span id="chevron">⌃</span></button>
       <span class="readonly"><span data-pixel="lock"></span>보기 전용</span>
       <strong id="watching"></strong><span id="size"></span>
-      <label class="filter"><input id="all" type="checkbox" />다른 터미널도 보기</label>
+      <button id="close-session" hidden title="앱에서 띄운 이 터미널을 끝냅니다">터미널 닫기</button>
+      <label class="filter"><input id="direct" type="checkbox" />⌨ 직접 입력</label>
+      <label class="filter-plain"><input id="all" type="checkbox" />다른 터미널도 보기</label>
+      <button id="new-session" disabled>＋ 새 터미널</button>
     </header>
     <div id="screen">
       <div id="placeholder">연결된 작업자 터미널이 없습니다.</div>
@@ -117,6 +122,24 @@
     <header><span data-pixel="card"></span><h2 id="settings-title">작업자 설정</h2></header>
     <div id="settings-body"></div>
     <footer><p id="settings-status" role="status"></p><button id="refresh-settings">MCP 다시 확인</button><button id="close-settings">닫기</button><button class="cyan" id="save-settings">저장</button></footer>
+  </dialog>
+  <dialog id="session-dialog" aria-labelledby="session-title">
+    <header><span data-pixel="terminal"></span><h2 id="session-title">새 터미널</h2></header>
+    <div class="form-body">
+      <label>무엇을 띄울까요<select id="session-agent"><option value="claude">Claude Code</option><option value="codex">Codex</option><option value="shell">PowerShell</option></select></label>
+      <label>모델<select id="session-model"></select><input id="session-model-free" placeholder="모델 이름(선택, 예: gpt-5.5)" hidden /></label>
+      <label>추론 강도<select id="session-effort"></select></label>
+      <label>권한<select id="session-permission"></select></label>
+      <label>이름(선택)<input id="session-name" maxlength="40" placeholder="예: 리팩터링" /></label>
+      <label>첫 지시(선택)<textarea id="session-prompt" rows="3" placeholder="띄우자마자 보낼 내용"></textarea></label>
+      <p id="session-error" role="alert"></p>
+    </div>
+    <footer><button id="close-session-dialog">닫기</button><button class="cyan" id="start-session">띄우기</button></footer>
+  </dialog>
+  <dialog id="folder-dialog" aria-labelledby="folder-title">
+    <header><span data-pixel="folder"></span><h2 id="folder-title">폴더 열기</h2></header>
+    <div class="form-body"><p id="folder-text"></p><p class="hint">git 저장소가 없어도 터미널은 쓸 수 있지만, 계획·실행(작업 나누기)은 git 저장소에서만 됩니다.</p><p id="folder-error" role="alert"></p></div>
+    <footer><button id="folder-cancel">취소</button><button id="folder-skip">그냥 열기</button><button class="cyan" id="folder-git-init">git 저장소 만들고 열기</button></footer>
   </dialog>
   <script type="module" src="./src/main.ts"></script>
 </body>

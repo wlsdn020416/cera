@@ -1,10 +1,12 @@
-import { Runs, StartRun, StopRun } from '../wailsjs/go/main/App'
+import { Runs, StartRun, StopRun, StopSession } from '../wailsjs/go/main/App'
 import { useCost } from './cost'
 import type { daemon, store } from '../wailsjs/go/models'
 import { errorText, sameProject } from './bridge'
 import { hive } from './hive'
 import { planner } from './plan'
 import { settingsDialog } from './settings'
+import { sessionDialog } from './session'
+import { folderOpener } from './folder'
 import { promptBox, type Recipient } from './prompt'
 import { shortcuts } from './shortcuts'
 import { taskPanel } from './taskpanel'
@@ -28,6 +30,24 @@ export function workspace() {
   const canvas = hive(choose)
   const plan = planner(canvas.planning, useRun)
   const settings = settingsDialog()
+  const session = sessionDialog(address => {
+    pendingFocus = address
+    terminal.expand()
+  })
+  folderOpener()
+  const closeSession = byId<HTMLButtonElement>('close-session')
+  closeSession.onclick = async () => {
+    const t = last
+    if (!t?.session || !t.address) return
+    closeSession.disabled = true
+    try {
+      await StopSession(t.address)
+    } catch (e) {
+      window.dispatchEvent(new CustomEvent('cera:notice', { detail: '터미널 닫기 실패 · ' + errorText(e) }))
+    } finally {
+      closeSession.disabled = false
+    }
+  }
   const panel = taskPanel((path, updated) => {
     if (path !== project) return
     if (updated && run?.id === updated.run_id) {
@@ -48,6 +68,7 @@ export function workspace() {
   let busy = false
   let generation = 0
   let failure = ''
+  let pendingFocus: string | undefined // 새로 띄운 터미널: 목록에 나타나면 고른다
 
   function controls() {
     const state = run?.state || ''
@@ -56,6 +77,7 @@ export function workspace() {
     dropdown.disabled = !runs.length || busy
     plan(online ? project : '')
     if (online) settings(project)
+    session(online ? project : '')
     byId('run-state').textContent = runStates.get(state) || state
     note.textContent = failure || (busy ? '처리 중…' : state === 'draft' ? '계획 확인 후 실행' :
       online && !project ? '등록된 프로젝트가 없습니다.' : '')
@@ -74,6 +96,11 @@ export function workspace() {
       }
     })
     targets.push(...workers.others(project, known))
+    if (pendingFocus && targets.some(t => t.address === pendingFocus)) {
+      other = pendingFocus
+      task = undefined
+      pendingFocus = undefined
+    }
     if (other && !targets.some(t => t.address === other)) other = undefined
     const index = other ? targets.findIndex(t => t.address === other) : tasks.findIndex(t => t.id === task?.id)
     const target: Recipient | undefined = targets[index]
@@ -88,6 +115,7 @@ export function workspace() {
     if (target?.blocked && (forceExpand || !last?.blocked || switched)) terminal.autoExpand(true)
     else if (!target?.blocked && last?.blocked) terminal.autoExpand(false)
     prompt.select(target)
+    closeSession.hidden = !target?.session
     last = target
   }
 

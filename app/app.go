@@ -39,6 +39,7 @@ type App struct {
 type watch struct {
 	stream *hc.Stream
 	cancel context.CancelFunc
+	input  bool // 직접 입력으로 붙었는지
 }
 
 func NewApp() *App { return &App{watches: map[string]*watch{}} }
@@ -174,24 +175,47 @@ type TermInfo struct {
 }
 
 // Watch는 터미널에 보기 전용으로 붙어 출력을 "term:data"로 보낸다. 이미 보고 있으면 다시 붙는다.
-func (a *App) Watch(address string) (TermInfo, error) {
+// input이면 직접 입력할 수 있게 붙는다(사람이 켰을 때만). 터미널의 지금 크기를 그대로 써서 화면을 바꾸지 않는다.
+func (a *App) Watch(address string, input bool) (TermInfo, error) {
 	a.Unwatch(address)
 	c, err := a.hc()
 	if err != nil {
 		return TermInfo{}, err
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
-	st, err := c.Attach(ctx, address, 2000)
+	var st *hc.Stream
+	if input {
+		t, gerr := c.Get(ctx, address)
+		if gerr != nil {
+			cancel()
+			return TermInfo{}, gerr
+		}
+		st, err = c.AttachInput(ctx, address, 2000, t.Cols, t.Rows)
+	} else {
+		st, err = c.Attach(ctx, address, 2000)
+	}
 	cancel()
 	if err != nil {
 		return TermInfo{}, err
 	}
 	wctx, wcancel := context.WithCancel(a.ctx)
 	a.mu.Lock()
-	a.watches[address] = &watch{stream: st, cancel: wcancel}
+	a.watches[address] = &watch{stream: st, cancel: wcancel, input: input}
 	a.mu.Unlock()
 	go a.pump(wctx, address, st)
 	return TermInfo{Address: address, Cols: st.Terminal.Cols, Rows: st.Terminal.Rows}, nil
+}
+
+// TermInput은 직접 입력 중인 터미널에 글자·키 바이트를 보낸다(Watch(address, true)로 붙은 경우만).
+func (a *App) TermInput(address, data string) error {
+	a.mu.Lock()
+	w := a.watches[address]
+	a.mu.Unlock()
+	if w == nil || !w.input {
+		return errors.New("직접 입력이 켜져 있지 않습니다")
+	}
+	w.stream.Write([]byte(data))
+	return nil
 }
 
 // Unwatch는 보기를 끝낸다.
@@ -314,7 +338,7 @@ func fileExists(p string) bool {
 
 // ---- 실행·작업(엔진) ----
 
-func (a *App) call(timeout time.Duration, method string, params map[string]any, out any) error {
+func (a *App) call(timeout time.Duration, method string, params any, out any) error {
 	cli, err := a.client()
 	if err != nil {
 		return err
@@ -415,4 +439,60 @@ func (a *App) SaveWorkerSettings(settings engine.WorkerSettings) (engine.WorkerS
 	var out engine.WorkerSettings
 	err := a.call(60*time.Second, "worker.set", map[string]any{"settings": settings}, &out)
 	return out, err
+}
+
+// FolderInfo는 열려는 폴더의 상태다.
+type FolderInfo struct {
+	Path   string `json:"path"`
+	Git    bool   `json:"git"`
+	Commit bool   `json:"commit"`
+	Cera   bool   `json:"cera"`
+}
+
+// PickFolder는 폴더 고르기 창을 띄운다(취소하면 빈 문자열).
+func (a *App) PickFolder() (string, error) {
+	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "프로젝트 폴더 열기"})
+}
+
+// CheckFolder는 폴더가 git 저장소인지, 첫 커밋이 있는지, 이미 cera 프로젝트인지 본다.
+func (a *App) CheckFolder(path string) (FolderInfo, error) {
+	var out FolderInfo
+	err := a.call(20*time.Second, "folder.check", map[string]any{"path": path}, &out)
+	return out, err
+}
+
+// GitInit은 git 저장소와 빈 첫 커밋을 만든다(사용자 파일은 커밋하지 않는다).
+func (a *App) GitInit(path string) error {
+	return a.call(40*time.Second, "folder.git_init", map[string]any{"path": path}, nil)
+}
+
+// OpenProject는 폴더를 cera 프로젝트로 등록한다(.cera 생성, .gitignore에 추가).
+func (a *App) OpenProject(path string) (string, error) {
+	var out struct {
+		Project string `json:"project"`
+	}
+	err := a.call(20*time.Second, "project.open", map[string]any{"path": path, "init": true}, &out)
+	return out.Project, err
+}
+
+// StartSession은 프로젝트 폴더에서 에이전트·셸 터미널을 띄운다.
+func (a *App) StartSession(spec daemon.SessionSpec) (daemon.Worker, error) {
+	var out daemon.Worker
+	err := a.call(30*time.Second, "session.start", spec, &out)
+	return out, err
+}
+
+// StopSession은 앱에서 띄운 세션 터미널을 닫는다.
+func (a *App) StopSession(address string) error {
+	return a.call(15*time.Second, "session.stop", map[string]any{"address": address}, nil)
+}
+
+// TerminalKeys는 cera 터미널에 키를 보낸다(직접 입력).
+func (a *App) TerminalKeys(address string, keys []string) error {
+	return a.call(10*time.Second, "terminal.keys", map[string]any{"address": address, "keys": keys}, nil)
+}
+
+// TerminalAnswer는 cera 터미널의 선택 창에 예/아니오로 답한다.
+func (a *App) TerminalAnswer(address, answer string) error {
+	return a.call(10*time.Second, "terminal.keys", map[string]any{"address": address, "answer": answer}, nil)
 }

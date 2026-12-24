@@ -34,9 +34,10 @@ export function workerList(changed: () => void) {
       if (known.has(w.address)) continue
       const owner = w.labels?.['cera.project'] || project
       const task = Number(w.task || w.labels?.['cera.task']) || undefined
+      const session = w.labels?.['cera.session'] === '1'
       recipients.push({
-        label: [w.name || w.address, w.agent, task && '#' + task, w.name && w.address].filter(Boolean).join(' · '),
-        address: w.address, task, project: owner, blocked: w.status === 'blocked',
+        label: [session ? '⌨ ' + (w.labels?.['cera.title'] || w.name || w.address) : w.name || w.address, !session && w.agent, task && '#' + task, w.address].filter(Boolean).join(' · '),
+        address: w.address, task, project: owner, blocked: w.status === 'blocked', session,
       })
     }
     return recipients

@@ -150,6 +150,13 @@ func (s *Stream) Next(ctx context.Context) ([]byte, error) {
 }
 
 // Close는 스트림을 끝낸다.
+// Write는 입력 바이트(키, 붙여 넣은 글)를 보낸다. AttachInput으로 붙은 스트림에서만 쓴다.
+func (s *Stream) Write(b []byte) {
+	if len(b) > 0 {
+		s.c.writeFrame(Frame{Channel: s.Channel, Kind: KindData, Payload: append([]byte(nil), b...)})
+	}
+}
+
 func (s *Stream) Close() { s.c.closeChannel(s.Channel) }
 
 // ---- 메서드 ----
@@ -250,11 +257,23 @@ func (c *Client) Subscribe(ctx context.Context, filter map[string]any) (*Events,
 
 // Attach는 터미널에 보기 전용으로 붙는다. 입력도 크기 변경도 하지 않는다.
 func (c *Client) Attach(ctx context.Context, terminal string, history int) (*Stream, error) {
+	return c.attach(ctx, map[string]any{"terminal": terminal, "observe": true, "cols": 120, "rows": 40, "history": history})
+}
+
+// AttachInput은 입력할 수 있게 붙는다(사람이 직접 입력을 켰을 때만). cols·rows는 지금 크기를 그대로 줘서 화면을 바꾸지 않는다.
+// 입력은 Stream.Write로 보낸다.
+func (c *Client) AttachInput(ctx context.Context, terminal string, history, cols, rows int) (*Stream, error) {
+	if cols <= 0 || rows <= 0 {
+		cols, rows = 120, 40
+	}
+	return c.attach(ctx, map[string]any{"terminal": terminal, "observe": false, "cols": cols, "rows": rows, "history": history})
+}
+
+func (c *Client) attach(ctx context.Context, params map[string]any) (*Stream, error) {
 	var r struct {
 		Channel  uint32   `json:"channel"`
 		Terminal Terminal `json:"terminal"`
 	}
-	params := map[string]any{"terminal": terminal, "observe": true, "cols": 120, "rows": 40, "history": history}
 	if err := c.Call(ctx, "terminal.attach", params, &r); err != nil {
 		return nil, err
 	}

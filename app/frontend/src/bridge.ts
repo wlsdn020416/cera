@@ -174,6 +174,20 @@ export function startBridge(view: View) {
     void refresh()
   })
   all.addEventListener('change', refresh)
+  // 폴더 열기로 등록한 프로젝트를 목록에 넣고 고른다.
+  window.addEventListener('cera:open-project', async event => {
+    const path = (event as CustomEvent<string>).detail
+    await connect()
+    if (Array.from(project.options).some(o => o.value === path)) {
+      project.value = path
+      project.dispatchEvent(new Event('change'))
+    }
+  })
+  window.addEventListener('cera:notice', event => {
+    notice.hidden = false
+    notice.textContent = (event as CustomEvent<string>).detail
+    window.setTimeout(() => { if (connected) notice.hidden = true }, 6000)
+  })
   onEvent('cera:event', receive)
   onEvent('cera:connection', (event: { connected: boolean; error?: string }) => {
     if (!event.connected) disconnected(event.error)

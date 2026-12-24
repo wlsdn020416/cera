@@ -1,6 +1,6 @@
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { Watch, Unwatch } from '../wailsjs/go/main/App'
+import { TermInput, Watch, Unwatch } from '../wailsjs/go/main/App'
 import { onEvent, errorText, type HcTerminal } from './bridge'
 import { byId } from './ui'
 
@@ -15,6 +15,8 @@ interface Session {
   size?: Size
   buffer: Uint8Array[]
   state: 'waiting' | 'watching' | 'closed'
+  input: boolean
+  retried?: boolean
 }
 
 export function terminalView() {
@@ -29,6 +31,14 @@ export function terminalView() {
   let transition = Promise.resolve()
   const expandButton = byId('expand')
   let automatic = false
+  // 직접 입력: 사람이 켰을 때만 터미널에 입력할 수 있게 붙는다(설계: 직접 조작은 명시적 선택).
+  const direct = byId<HTMLInputElement>('direct')
+  const readonly = document.querySelector<HTMLElement>('.monitor .readonly')
+  direct.onchange = () => {
+    if (readonly) readonly.hidden = direct.checked
+    if (direct.checked) expand()
+    if (current) switchTo(current.address)
+  }
 
   function expand(open = true) {
     automatic = false
@@ -65,19 +75,34 @@ export function terminalView() {
 
   async function attach(session: Session) {
     session.state = 'watching'
-    const info = await Watch(session.address)
+    const info = await Watch(session.address, session.input)
     if (current !== session) return
     const style = getComputedStyle(host)
     const term = new Terminal({
-      disableStdin: true, cursorBlink: false, cursorInactiveStyle: 'none',
+      disableStdin: !session.input, cursorBlink: session.input, cursorInactiveStyle: session.input ? 'outline' : 'none',
       cursorStyle: 'bar', scrollback: 2000, minimumContrastRatio: 4.5,
       fontFamily: style.getPropertyValue('--font-mono').trim(), fontSize: 14,
       theme: { background: style.getPropertyValue('--base').trim(),
-        foreground: style.getPropertyValue('--text').trim(), cursor: 'transparent' },
+        foreground: style.getPropertyValue('--text').trim(), cursor: session.input ? style.getPropertyValue('--honey').trim() : 'transparent' },
     })
     session.term = term
     term.open(host)
     term.onWriteParsed(follow)
+    if (session.input) {
+      // 입력 순서를 지키려고 한 줄로 보낸다. 한글은 조합이 끝난 글자만 온다.
+      let chain = Promise.resolve()
+      term.onData(data => {
+        chain = chain.then(() => TermInput(session.address, data)).catch(error => {
+          if (current !== session) return
+          // 입력 연결이 풀렸으면 한 번 다시 붙는다.
+          if (!session.retried) {
+            session.retried = true
+            switchTo(session.address)
+          } else showStatus(`입력 실패 · ${errorText(error)}`, true)
+        })
+      })
+      term.focus()
+    }
     const latest = session.size
     resize(session, info)
     if (latest) resize(session, latest)
@@ -89,7 +114,7 @@ export function terminalView() {
 
   function switchTo(address?: string) {
     const previous = current
-    const session: Session | undefined = address ? { address, buffer: [], state: 'waiting' } : undefined
+    const session: Session | undefined = address ? { address, buffer: [], state: 'waiting', input: direct.checked } : undefined
     current = session
     previous?.term?.dispose()
     host.replaceChildren()
