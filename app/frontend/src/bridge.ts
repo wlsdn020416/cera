@@ -44,7 +44,6 @@ interface View {
   tasks(): void
   update(terminal: HcTerminal, project: string, all: boolean): boolean
   remove(address: string): void
-  resize(terminal: HcTerminal): void
   ready(ready: boolean): void
 }
 
@@ -125,9 +124,7 @@ export function startBridge(view: View) {
       notice.hidden = true
       pending = undefined
       for (const event of queue) {
-        // State에는 터미널 크기가 없으므로 이미 반영된 알림에서도 크기는 읽는다.
-        if (event.type === 'terminal' && event.seq <= state.seq) view.resize(event.terminal)
-        else receive(event)
+        receive(event)
       }
     } catch (error) {
       if (request === generation) disconnected(error)
@@ -142,7 +139,6 @@ export function startBridge(view: View) {
     }
     if (event.type === 'missed') return void refresh()
     if (event.seq <= seq) return
-    if (event.type === 'terminal') view.resize(event.terminal)
     if (event.seq > seq + 1) return void refresh()
     seq = event.seq
     switch (event.type) {

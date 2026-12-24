@@ -97,9 +97,8 @@ svg { width: 100%; shape-rendering: crispEdges; }
   content: ''; grid-column: span 2; height: 4px; border: 1px solid var(--line); border-radius: 2px;
   background: repeating-linear-gradient(115deg, var(--base) 0 4px, var(--raised) 4px 7px);
 }
-.cyan, #plan { color: var(--scout); background: #193031; border-color: #34585a; }
-.cyan:enabled:hover, #plan:enabled:hover { background: #203d3f; border-color: var(--scout); }
-#plan:disabled { color: var(--muted); background: var(--raised); border-color: var(--line); }
+.cyan { color: var(--scout); background: #193031; border-color: #34585a; }
+.cyan:enabled:hover { background: #203d3f; border-color: var(--scout); }
 [data-pixel=spark] { color: inherit; width: 13px; }
 #connection { text-align: center; font-size: 13px; background: var(--raised); padding: 5px; color: var(--wax); }
 main {

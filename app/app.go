@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,47 +13,29 @@ import (
 	"github.com/wlsdn020416/cera/internal/api"
 	"github.com/wlsdn020416/cera/internal/daemon"
 	"github.com/wlsdn020416/cera/internal/engine"
-	"github.com/wlsdn020416/cera/internal/hc"
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
 // App은 화면(프론트엔드)과 데몬, hc 사이의 다리다.
-// 상태와 프롬프트 전송은 데몬을 거치고, 터미널 화면은 hc에 보기 전용으로 직접 붙는다(설계 §10).
+// 상태와 요청은 데몬을 거친다. 터미널 화면은 앱 안에 그리지 않고 진짜 터미널 창(Windows Terminal)을 열어 hc에 붙인다.
 //
 // 화면으로 보내는 이벤트:
 //   - "cera:event"        데몬 실시간 알림(daemon liveEvent JSON 그대로)
 //   - "cera:connection"   {connected bool, error string}
-//   - "term:data"         {address, data(base64)} 16ms마다 모아서
-//   - "term:closed"       {address, error}
 type App struct {
 	ctx context.Context
 
-	mu      sync.Mutex
-	cli     *api.Client
-	hcc     *hc.Client
-	watches map[string]*watch
+	mu  sync.Mutex
+	cli *api.Client
 }
 
-type watch struct {
-	stream *hc.Stream
-	cancel context.CancelFunc
-	input  bool // 직접 입력으로 붙었는지
-}
-
-func NewApp() *App { return &App{watches: map[string]*watch{}} }
+func NewApp() *App { return &App{} }
 
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }
 
 func (a *App) shutdown(ctx context.Context) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	for _, w := range a.watches {
-		w.cancel()
-		w.stream.Close()
-	}
-	if a.hcc != nil {
-		a.hcc.Close()
-	}
 	if a.cli != nil {
 		a.cli.Close() // 창을 닫아도 데몬은 계속 돈다
 	}
@@ -167,140 +147,6 @@ func (a *App) Send(address, text, key string) (daemon.SendResult, error) {
 	return r, err
 }
 
-// TermInfo는 Watch 결과다. 보기 전용이라 화면은 이 크기를 따라야 한다.
-type TermInfo struct {
-	Address string `json:"address"`
-	Cols    int    `json:"cols"`
-	Rows    int    `json:"rows"`
-}
-
-// Watch는 터미널에 보기 전용으로 붙어 출력을 "term:data"로 보낸다. 이미 보고 있으면 다시 붙는다.
-// input이면 직접 입력할 수 있게 붙는다(사람이 켰을 때만). 터미널의 지금 크기를 그대로 써서 화면을 바꾸지 않는다.
-func (a *App) Watch(address string, input bool) (TermInfo, error) {
-	a.Unwatch(address)
-	c, err := a.hc()
-	if err != nil {
-		return TermInfo{}, err
-	}
-	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
-	var st *hc.Stream
-	if input {
-		t, gerr := c.Get(ctx, address)
-		if gerr != nil {
-			cancel()
-			return TermInfo{}, gerr
-		}
-		st, err = c.AttachInput(ctx, address, 2000, t.Cols, t.Rows)
-	} else {
-		st, err = c.Attach(ctx, address, 2000)
-	}
-	cancel()
-	if err != nil {
-		return TermInfo{}, err
-	}
-	wctx, wcancel := context.WithCancel(a.ctx)
-	a.mu.Lock()
-	a.watches[address] = &watch{stream: st, cancel: wcancel, input: input}
-	a.mu.Unlock()
-	go a.pump(wctx, address, st)
-	return TermInfo{Address: address, Cols: st.Terminal.Cols, Rows: st.Terminal.Rows}, nil
-}
-
-// TermInput은 직접 입력 중인 터미널에 글자·키 바이트를 보낸다(Watch(address, true)로 붙은 경우만).
-func (a *App) TermInput(address, data string) error {
-	a.mu.Lock()
-	w := a.watches[address]
-	a.mu.Unlock()
-	if w == nil || !w.input {
-		return errors.New("직접 입력이 켜져 있지 않습니다")
-	}
-	w.stream.Write([]byte(data))
-	return nil
-}
-
-// Unwatch는 보기를 끝낸다.
-func (a *App) Unwatch(address string) {
-	a.mu.Lock()
-	w := a.watches[address]
-	delete(a.watches, address)
-	a.mu.Unlock()
-	if w != nil {
-		w.cancel()
-		w.stream.Close()
-	}
-}
-
-// pump는 출력을 16ms 단위로 모아 보낸다. 받는 만큼만 꺼내므로 hc 흐름 제어가 그대로 걸린다.
-func (a *App) pump(ctx context.Context, address string, st *hc.Stream) {
-	chunks := make(chan []byte)
-	errc := make(chan error, 1)
-	go func() {
-		for {
-			b, err := st.Next(ctx)
-			if err != nil {
-				errc <- err
-				return
-			}
-			select {
-			case chunks <- b:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	var buf []byte
-	tick := time.NewTicker(16 * time.Millisecond)
-	defer tick.Stop()
-	flush := func() {
-		if len(buf) > 0 {
-			runtime.EventsEmit(a.ctx, "term:data", map[string]string{"address": address, "data": base64.StdEncoding.EncodeToString(buf)})
-			buf = buf[:0]
-		}
-	}
-	for {
-		select {
-		case b := <-chunks:
-			buf = append(buf, b...)
-			if len(buf) > 256<<10 {
-				flush()
-			}
-		case <-tick.C:
-			flush()
-		case err := <-errc:
-			flush()
-			msg := ""
-			if !errors.Is(err, context.Canceled) {
-				msg = err.Error()
-			}
-			runtime.EventsEmit(a.ctx, "term:closed", map[string]string{"address": address, "error": msg})
-			return
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
-// hc는 보기 전용 스트림에 쓸 hc 연결을 연다(데몬과 별개, 앱 하나에 하나).
-func (a *App) hc() (*hc.Client, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.hcc != nil {
-		select {
-		case <-a.hcc.Done():
-			a.hcc = nil
-		default:
-			return a.hcc, nil
-		}
-	}
-	ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
-	defer cancel()
-	c, err := hc.Dial(ctx, hc.Options{})
-	if err != nil {
-		return nil, err
-	}
-	a.hcc = c
-	return c, nil
-}
 
 // findCera는 데몬을 띄울 cera 실행 파일을 찾는다: CERA_BIN, 앱 옆, 개발 중이면 저장소 bin/, PATH.
 func findCera() string {

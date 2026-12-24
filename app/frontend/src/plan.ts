@@ -5,7 +5,6 @@ import { byId, element } from './ui'
 
 export function planner(planning: (value: boolean) => void, useRun: (path: string, run: daemon.RunView) => void) {
   const dialog = byId<HTMLDialogElement>('planner')
-  const launch = byId<HTMLButtonElement>('plan')
   const goal = byId<HTMLTextAreaElement>('goal')
   const close = byId<HTMLButtonElement>('close')
   const submit = byId<HTMLButtonElement>('submit-plan')
@@ -19,7 +18,6 @@ export function planner(planning: (value: boolean) => void, useRun: (path: strin
   let busy = false
 
   function render() {
-    launch.disabled = !project || busy
     close.disabled = busy
     goal.readOnly = busy || !!draft
     submit.textContent = draft ? '이대로 실행' : '계획 세우기'
@@ -27,10 +25,10 @@ export function planner(planning: (value: boolean) => void, useRun: (path: strin
     planning(busy && !draft)
     flight.hidden = !busy || !!draft
   }
-  launch.onclick = () => {
+  function open(text = '') {
     draft = undefined
     path = project
-    goal.value = ''
+    goal.value = text
     progress.textContent = error.textContent = ''
     proposal.replaceChildren()
     render()
@@ -70,8 +68,17 @@ export function planner(planning: (value: boolean) => void, useRun: (path: strin
     }
   }
 
-  return (value: string) => {
-    project = value
-    render()
+  return {
+    project(value: string) {
+      project = value
+      render()
+    },
+    // 아래 입력창에서 맡긴 일: 정찰벌 창을 열고 바로 계획을 세운다.
+    start(text: string) {
+      if (!project || busy || dialog.open) return false
+      open(text)
+      submit.click()
+      return true
+    },
   }
 }

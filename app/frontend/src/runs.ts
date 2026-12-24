@@ -6,13 +6,13 @@ import { hive } from './hive'
 import { landDialog } from './land'
 import { planner } from './plan'
 import { settingsDialog } from './settings'
-import { sessionDialog } from './session'
+import { sessionNotices } from './session'
 import { folderOpener, projectRemover } from './folder'
-import { promptBox, type Recipient } from './prompt'
+import { answerBar, goalBox, type Recipient } from './prompt'
 import { saveChoice, savedChoice, type Choice } from './remember'
 import { shortcuts } from './shortcuts'
 import { taskPanel } from './taskpanel'
-import { terminalView } from './terminal'
+import { terminalBar } from './terminal'
 import { byId, canDecide } from './ui'
 import { workerList } from './workers'
 
@@ -29,16 +29,14 @@ export function workspace() {
   land.onclick = () => { if (run) void openLand(project, run.id) }
   const stop = byId<HTMLButtonElement>('stop')
   const note = byId('run-note')
-  const prompt = promptBox()
-  const terminal = terminalView()
+  const prompt = answerBar()
+  const terminal = terminalBar()
   const workers = workerList(() => recipients())
   const canvas = hive(choose)
   const plan = planner(canvas.planning, useRun)
   const settings = settingsDialog()
-  const session = sessionDialog(address => {
-    pendingFocus = address
-    terminal.expand()
-  })
+  const goal = goalBox(text => plan.start(text))
+  sessionNotices()
   folderOpener()
   projectRemover()
   const closeSession = byId<HTMLButtonElement>('close-session')
@@ -87,9 +85,9 @@ export function workspace() {
     land.textContent = '⤴ ' + target + '에 합치기'
     stop.disabled = !online || busy || state !== 'running'
     dropdown.disabled = !runs.length || busy
-    plan(online ? project : '')
+    plan.project(online ? project : '')
+    goal.project(online ? project : '')
     if (online) settings(project)
-    session(online ? project : '')
     byId('run-state').textContent = runStates.get(state) || state
     note.textContent = failure || (busy ? '처리 중…' :
       run?.landed_commit ? '✓ ' + (run.landed_into || target) + '에 합침 · ' + run.landed_commit.slice(0, 8) :
@@ -97,7 +95,7 @@ export function workspace() {
       online && !project ? '등록된 프로젝트가 없습니다.' : '')
   }
 
-  function recipients(forceExpand = false) {
+  function recipients() {
     const tasks = run?.tasks ?? []
     const known = new Set<string>()
     targets = tasks.map((t, i) => {
@@ -128,19 +126,15 @@ export function workspace() {
     recipient.value = target ? String(index) : ''
     recipient.title = target?.label || ''
     recipient.disabled = !targets.length
-    const switched = last?.project !== target?.project || last?.task !== target?.task ||
-      last?.address !== target?.address
     terminal.select(target?.address, target?.label, target?.ended ? '병합이 끝나 작업자 터미널을 정리했습니다. 작업 기록은 기록 탭에 있습니다.' : undefined)
-    if (target?.blocked && (forceExpand || !last?.blocked || switched)) terminal.autoExpand(true)
-    else if (!target?.blocked && last?.blocked) terminal.autoExpand(false)
     prompt.select(target)
     closeSession.hidden = !target?.session
     last = target
   }
 
-  function render(forceExpand = false) {
+  function render() {
     const tasks = run?.tasks ?? []
-    recipients(forceExpand) // 기다리던 터미널이 나타나면 task가 바뀌므로 먼저 한다
+    recipients() // 기다리던 터미널이 나타나면 task가 바뀌므로 먼저 한다
     canvas.render(tasks, tasks.findIndex(t => t.id === task?.id))
     void panel.select(project, task)
     controls()
@@ -159,7 +153,7 @@ export function workspace() {
     other = undefined
     task = next
     remember()
-    render(true)
+    render()
     return true
   }
 
@@ -238,7 +232,6 @@ export function workspace() {
     show(runs.find(r => r.id === Number(dropdown.value)), true)
     remember()
   }
-  byId('show-terminal').onclick = () => terminal.expand()
   recipient.onchange = () => {
     const index = Number(recipient.value)
     if (!recipient.value || choose(index)) return
@@ -257,7 +250,7 @@ export function workspace() {
     other = target.address
     task = undefined
     remember()
-    render(true)
+    render()
   }
 
   shortcuts(choose, () => {
@@ -272,7 +265,7 @@ export function workspace() {
   })
   show()
   return {
-    update: workers.update, remove: workers.remove, resize: terminal.resize, tasks: refresh,
+    update: workers.update, remove: workers.remove, tasks: refresh,
     replace(next: daemon.Worker[], path: string) {
       workers.replace(next)
       if (path !== project) {
@@ -288,6 +281,7 @@ export function workspace() {
     ready(value: boolean) {
       online = value
       prompt.ready(value)
+      goal.ready(value)
       panel.ready(value)
       controls()
       if (value) void refresh()
