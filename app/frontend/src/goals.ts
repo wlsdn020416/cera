@@ -1,0 +1,342 @@
+import { ArchiveGoal, DesignGoal, Goals, PickDocs, SaveGoal, StageDone } from '../wailsjs/go/main/App'
+import { store, type daemon } from '../wailsjs/go/models'
+import { errorText } from './bridge'
+import { byId, element } from './ui'
+
+const runStates = new Map([['draft', '계획 확인 전'], ['queued', '시작 전'], ['running', '진행 중'], ['paused', '멈춤'], ['done', '작업 완료'], ['cancelled', '취소']])
+
+interface Card { id: number, title: HTMLInputElement, goal: HTMLTextAreaElement, when: HTMLTextAreaElement, deps: Set<Card>, locked: boolean }
+
+// 큰 목표 창: 정찰벌이 단계로 나누고, 사람이 고쳐 확정하고, 단계마다 따로 계획한다.
+// 진행률은 데몬이 DB에서 센 값이라 토큰을 쓰지 않는다. 다음 단계를 저절로 시작하지 않는다.
+export function goalsDialog(planStage: (stage: number, title: string) => boolean, showRun: (id: number) => void) {
+  const dialog = byId<HTMLDialogElement>('goals-dialog')
+  const button = byId<HTMLButtonElement>('goals')
+  const pick = byId<HTMLSelectElement>('goals-pick')
+  const body = byId('goals-body')
+  const status = byId('goals-status')
+  const error = byId('goals-error')
+  const add = byId<HTMLButtonElement>('goals-new')
+  const edit = byId<HTMLButtonElement>('goals-edit')
+  const archive = byId<HTMLButtonElement>('goals-archive')
+  const submit = byId<HTMLButtonElement>('goals-submit')
+  const close = byId<HTMLButtonElement>('goals-close')
+  let project = ''
+  let goals: daemon.GoalView[] = []
+  let current = 0
+  let mode: 'view' | 'new' | 'edit' = 'view'
+  let busy = false
+  let generation = 0
+  let confirming = '' // 한 번 더 눌러야 하는 버튼
+  let docs: string[] = []
+  let cards: Card[] = []
+  let name: HTMLInputElement | undefined
+  const text = element('textarea')
+  text.rows = 6
+  text.id = 'goals-text'
+  text.placeholder = '예: 반품 사진을 올리면 손상 여부를 판별하고 관리자가 확인하는 서비스를 만들고 싶어'
+
+  const goal = () => goals.find(g => g.id === current)
+  const base = (path: string) => path.split(/[\\/]/).pop() || path
+
+  function controls() {
+    const g = goal()
+    pick.hidden = mode !== 'view' || goals.length < 2
+    add.hidden = mode !== 'view'
+    edit.hidden = mode !== 'view' || !g
+    archive.hidden = mode !== 'view' || !g
+    archive.textContent = confirming === 'archive' ? '한 번 더 누르면 뺍니다' : '목록에서 빼기'
+    submit.hidden = mode === 'view'
+    submit.textContent = mode === 'new' ? '단계 나누기' : '이대로 확정'
+    submit.disabled = busy || (mode === 'new' && !text.value.trim())
+    close.textContent = mode === 'view' || !goals.length ? '닫기' : '뒤로'
+    for (const b of [add, edit, archive, close]) b.disabled = busy
+    pick.disabled = busy
+    button.disabled = !project
+    const active = goals.find(x => x.state === 'active')
+    button.textContent = active ? '큰 목표 ' + active.done + '/' + active.stages.length : '큰 목표'
+  }
+
+  function small(label: string, run: () => void, style = '') {
+    const b = element('button', label, style)
+    b.disabled = busy
+    b.onclick = run
+    return b
+  }
+
+  function view() {
+    const g = goal()
+    if (!g) return body.replaceChildren(element('p', '큰 목표를 단계로 나누고, 단계마다 계획해서 진행합니다.', 'hint'))
+    const head = element('div', undefined, 'goal-head')
+    const bar = element('progress')
+    bar.max = g.stages.length || 1
+    bar.value = g.done
+    bar.setAttribute('aria-label', '단계 진행률')
+    head.append(element('h3', g.title), element('small', g.done + '/' + g.stages.length + ' 단계 완료 · 누적 ' + g.token_sum.toLocaleString('ko-KR') + ' 토큰'), bar)
+    const list = element('ol')
+    for (const s of g.stages) {
+      const row = element('li')
+      const landed = s.runs.some(r => r.landed)
+      const going = s.runs.some(r => r.state !== 'done' && r.state !== 'cancelled')
+      const state = s.done_ms ? 'done' : landed && !going ? 'landed' : going ? 'going' : s.ready ? 'ready' : 'waiting'
+      row.dataset.state = state
+      const top = element('div', undefined, 'stage-top')
+      top.append(element('strong', s.seq + '. ' + s.title),
+        element('span', { done: '✓ 완료', landed: '합쳐짐 · 완료 확인 필요', going: '◆ 진행 중', ready: '○ 시작 가능', waiting: '⏳ 앞 단계 대기' }[state]))
+      row.append(top, element('p', s.goal))
+      if (s.done_when) row.append(element('p', '완료 기준: ' + s.done_when, 'stage-when'))
+      for (const r of s.runs) {
+        const line = r.landed ? '합쳐짐' : runStates.get(r.state) || r.state
+        row.append(small('실행 #' + r.id + ' · ' + line + ' · 작업 ' + r.merged + '/' + r.tasks + (r.waiting ? ' · 확인 필요 ' + r.waiting : ''), () => { dialog.close(); showRun(r.id) }, 'stage-run'))
+      }
+      const actions = element('div', undefined, 'stage-actions')
+      if (g.state === 'active' && s.done_ms) actions.append(small('완료 취소', () => void done(s.id, false)))
+      if (g.state === 'active' && !s.done_ms) {
+        if (s.ready) actions.append(small(s.runs.length ? '작업 더 계획하기' : '이 단계 계획하기', () => { if (planStage(s.id, g.title + ' · ' + s.seq + '단계 ' + s.title)) dialog.close() }, s.runs.length ? '' : 'cyan'))
+        const sure = landed || confirming === 'done' + s.id
+        actions.append(small(confirming === 'done' + s.id ? '합친 실행이 없습니다. 그래도 완료' : '완료로 표시', () => {
+          if (sure) return void done(s.id, true)
+          confirming = 'done' + s.id
+          render()
+        }, landed ? 'cyan' : ''))
+      }
+      if (actions.childElementCount) row.append(actions)
+      list.append(row)
+    }
+    body.replaceChildren(head)
+    if (g.summary) body.append(element('p', g.summary, 'goal-summary'))
+    if (g.state === 'draft') body.append(element('p', '아직 확정하지 않은 초안입니다. [단계 고치기]에서 확인하고 확정하세요.', 'goal-draft'))
+    body.append(list)
+  }
+
+  function form() {
+    const label = element('label', '이루고 싶은 큰 목표')
+    label.htmlFor = text.id
+    const files = element('div', undefined, 'goal-docs')
+    files.append(small('📄 참고 문서 넣기', () => void choose()))
+    for (const path of docs) files.append(small(base(path) + ' ✕', () => { docs = docs.filter(d => d !== path); render() }))
+    body.replaceChildren(label, text, files,
+      element('p', '정찰벌은 코드를 직접 읽지 않습니다. 기획서나 설계 문서를 넣으면 단계가 정확해집니다. 문서 내용만큼 토큰을 더 씁니다.', 'hint'))
+  }
+
+  function card(s?: daemon.StageView): Card {
+    const c: Card = { id: s?.id ?? 0, title: element('input'), goal: element('textarea'), when: element('textarea'), deps: new Set(), locked: !!s && (!!s.done_ms || s.runs.length > 0) }
+    c.title.value = s?.title ?? ''
+    c.goal.value = s?.goal ?? ''
+    c.when.value = s?.done_when ?? ''
+    c.goal.rows = 3
+    c.when.rows = 2
+    return c
+  }
+
+  function editor() {
+    if (!name) return
+    const list = element('ol')
+    cards.forEach((c, i) => {
+      const row = element('li')
+      const top = element('div', undefined, 'stage-top')
+      c.title.placeholder = '단계 이름'
+      c.goal.placeholder = '이 단계에서 만들 것'
+      c.when.placeholder = '완료 기준'
+      c.title.setAttribute('aria-label', (i + 1) + '단계 이름')
+      c.goal.setAttribute('aria-label', (i + 1) + '단계 목표')
+      c.when.setAttribute('aria-label', (i + 1) + '단계 완료 기준')
+      const move = (to: number) => { cards.splice(i, 1); cards.splice(to, 0, c); render() }
+      const up = small('↑', () => move(i - 1)), down = small('↓', () => move(i + 1))
+      up.title = '앞으로'
+      down.title = '뒤로'
+      // 먼저 끝낼 단계보다 앞으로, 이 단계에 기대는 단계보다 뒤로는 옮기지 못한다.
+      up.disabled = busy || i === 0 || c.deps.has(cards[i - 1])
+      down.disabled = busy || i === cards.length - 1 || cards[i + 1].deps.has(c)
+      const remove = small('빼기', () => { cards = cards.filter(x => x !== c); cards.forEach(x => x.deps.delete(c)); render() })
+      remove.disabled = busy || c.locked || cards.length === 1
+      if (c.locked) remove.title = '이미 시작했거나 끝난 단계입니다'
+      top.append(element('strong', String(i + 1)), c.title, up, down, remove)
+      row.append(top, c.goal, c.when)
+      if (i) {
+        const deps = element('div', undefined, 'stage-deps')
+        deps.append(element('small', '먼저 끝낼 단계'))
+        cards.slice(0, i).forEach((other, j) => {
+          const label = element('label')
+          const box = element('input')
+          box.type = 'checkbox'
+          box.checked = c.deps.has(other)
+          box.disabled = busy
+          box.onchange = () => { if (box.checked) c.deps.add(other); else c.deps.delete(other); render() }
+          label.append(box, String(j + 1))
+          deps.append(label)
+        })
+        row.append(deps)
+      }
+      for (const field of [c.title, c.goal, c.when]) field.readOnly = busy
+      list.append(row)
+    })
+    const summary = goal()?.summary
+    body.replaceChildren(name, ...(summary ? [element('p', summary, 'goal-summary')] : []), list, small('+ 단계 추가', () => { cards.push(card()); render(); cards[cards.length - 1].title.focus() }))
+  }
+
+  function render() {
+    const top = body.scrollTop
+    if (mode === 'view') view()
+    else if (mode === 'new') form()
+    else editor()
+    body.scrollTop = top
+    text.readOnly = busy
+    pick.replaceChildren(...goals.map(g => new Option(g.title + ' (' + g.done + '/' + g.stages.length + ')', String(g.id))))
+    pick.value = String(current)
+    controls()
+  }
+
+  function startEdit() {
+    const g = goal()
+    if (!g) return
+    mode = 'edit'
+    name = element('input')
+    name.value = g.title
+    name.setAttribute('aria-label', '큰 목표 이름')
+    cards = g.stages.map(card)
+    g.stages.forEach((s, i) => s.depends_on.forEach(d => {
+      const j = g.stages.findIndex(x => x.id === d)
+      if (j >= 0) cards[i].deps.add(cards[j])
+    }))
+    body.scrollTop = 0
+  }
+
+  async function work<T>(message: string, action: () => Promise<T>) {
+    if (busy) return undefined
+    busy = true
+    confirming = error.textContent = ''
+    status.textContent = message
+    render()
+    try {
+      return await action()
+    } catch (e) {
+      error.textContent = errorText(e)
+      return undefined
+    } finally {
+      busy = false
+      status.textContent = ''
+      render()
+    }
+  }
+
+  function adopt(path: string, g: daemon.GoalView) {
+    if (path !== project) return
+    generation++
+    goals = goals.some(x => x.id === g.id) ? goals.map(x => x.id === g.id ? g : x) : [g, ...goals]
+    current = g.id
+  }
+
+  async function done(stage: number, value: boolean) {
+    const path = project
+    await work('저장하는 중…', async () => adopt(path, await StageDone(path, stage, value)))
+  }
+
+  async function choose() {
+    const path = project
+    await work('', async () => {
+      const picked = await PickDocs(path)
+      if (path === project) docs = [...new Set([...docs, ...(picked ?? [])])]
+    })
+  }
+
+  submit.onclick = () => {
+    const path = project
+    if (mode === 'new') {
+      void work('정찰벌이 단계를 나누고 있습니다. 1분 정도 걸릴 수 있습니다.', async () => {
+        const g = await DesignGoal(path, text.value.trim(), docs, crypto.randomUUID())
+        if (path !== project) return
+        adopt(path, g)
+        text.value = ''
+        docs = []
+        startEdit()
+      })
+      return
+    }
+    void work('저장하는 중…', async () => {
+      const stages = cards.map(c => store.StageInput.createFrom({
+        id: c.id, title: c.title.value, goal: c.goal.value, done_when: c.when.value,
+        depends_on: [...c.deps].map(d => cards.indexOf(d) + 1).sort((a, b) => a - b),
+      }))
+      adopt(path, await SaveGoal(path, current, name!.value, stages))
+      mode = 'view'
+    })
+  }
+  add.onclick = () => { mode = 'new'; error.textContent = ''; render(); text.focus() }
+  edit.onclick = () => { startEdit(); error.textContent = ''; render() }
+  archive.onclick = () => {
+    if (confirming !== 'archive') {
+      confirming = 'archive'
+      return controls()
+    }
+    const path = project
+    const id = current
+    void work('', async () => {
+      await ArchiveGoal(path, id)
+      goals = goals.filter(g => g.id !== id)
+      current = goals[0]?.id ?? 0
+    })
+  }
+  pick.onchange = () => { current = Number(pick.value); confirming = ''; render() }
+  text.oninput = controls
+  function leave() {
+    if (busy) return
+    if (mode === 'view' || !goals.length) return dialog.close()
+    mode = 'view'
+    error.textContent = ''
+    render()
+  }
+  close.onclick = leave
+  dialog.oncancel = e => { e.preventDefault(); leave() }
+
+  function open(next: typeof mode) {
+    if (!project || dialog.open) return false
+    mode = next
+    confirming = error.textContent = status.textContent = ''
+    render()
+    dialog.showModal()
+    return true
+  }
+  button.onclick = () => { open(goals.length ? 'view' : 'new'); void refresh() }
+
+  async function refresh() {
+    const path = project
+    if (!path) return
+    const request = ++generation
+    try {
+      const latest = await Goals(path) ?? []
+      if (request !== generation || path !== project || busy) return
+      const same = JSON.stringify(latest) === JSON.stringify(goals)
+      goals = latest
+      if (!goals.some(g => g.id === current)) current = (goals.find(g => g.state === 'active') ?? goals[0])?.id ?? 0
+      // 적는 중인 칸은 다시 그리지 않는다.
+      if (mode === 'view' && !same) render()
+      else controls()
+    } catch (e) {
+      if (request === generation && dialog.open) error.textContent = errorText(e)
+    }
+  }
+
+  return {
+    project(value: string) {
+      if (value && value !== project) {
+        goals = []
+        docs = []
+        current = 0
+        mode = 'view'
+        generation++
+        if (dialog.open) dialog.close()
+      }
+      project = value
+      controls()
+    },
+    refresh: () => void refresh(),
+    // 대화로 다듬은 목표를 단계 설계로 넘긴다.
+    design(value: string) {
+      if (!open('new')) return false
+      text.value = value
+      controls()
+      return true
+    },
+  }
+}

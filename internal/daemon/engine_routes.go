@@ -70,6 +70,7 @@ func (d *Daemon) withEngine(fn func(ctx context.Context, e *engine.Engine, st *s
 
 func (d *Daemon) engineRoutes(s *api.Server) {
 	d.chatRoutes(s)
+	d.goalRoutes(s)
 
 	// plan.create {project, goal, key, chat}: 계획 판단(수십 초 걸릴 수 있다) → draft 실행
 	s.Handle("plan.create", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {

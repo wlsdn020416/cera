@@ -349,12 +349,17 @@ func runBranch(id int64) string  { return fmt.Sprintf("cera/run-%d", id) }
 
 // CreatePlan은 계획 판단을 부르고 draft 실행으로 남긴다. 지시 파일도 쓴다.
 func (e *Engine) CreatePlan(ctx context.Context, goal string) (store.Run, []store.TaskRow, error) {
+	return e.CreatePlanFor(ctx, goal, goal)
+}
+
+// CreatePlanFor는 brief로 계획하고 실행 목록에는 goal로 남긴다(단계처럼 정찰벌에게 줄 글이 길 때).
+func (e *Engine) CreatePlanFor(ctx context.Context, goal, brief string) (store.Run, []store.TaskRow, error) {
 	goal = strings.TrimSpace(goal)
 	if goal == "" {
 		return store.Run{}, nil, errors.New("goal is empty")
 	}
 	planStart := time.Now().UnixMilli()
-	draft, err := e.judge.Plan(ctx, goal, repoSummary(e.cfg.Root), repoRules(e.cfg.Root))
+	draft, err := e.judge.Plan(ctx, strings.TrimSpace(brief), repoSummary(e.cfg.Root), repoRules(e.cfg.Root))
 	if err != nil {
 		return store.Run{}, nil, fmt.Errorf("plan: %w", err)
 	}

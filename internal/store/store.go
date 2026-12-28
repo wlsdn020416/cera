@@ -133,6 +133,19 @@ ALTER TABLE judgments ADD COLUMN chat TEXT NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN resumes INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE tasks ADD COLUMN resume INTEGER NOT NULL DEFAULT 0;
 `,
+	`
+-- 큰 목표와 단계. 실행은 단계 하나에 연결될 수 있다(0이면 따로 맡긴 실행).
+CREATE TABLE goals (
+  id INTEGER PRIMARY KEY, title TEXT NOT NULL, goal TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL, tokens INTEGER NOT NULL DEFAULT 0, created_ms INTEGER NOT NULL);
+CREATE TABLE stages (
+  id INTEGER PRIMARY KEY, goal_id INTEGER NOT NULL REFERENCES goals(id), seq INTEGER NOT NULL,
+  title TEXT NOT NULL, goal TEXT NOT NULL, done_when TEXT NOT NULL DEFAULT '', depends_on TEXT NOT NULL DEFAULT '[]',
+  result TEXT NOT NULL DEFAULT '', done_ms INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX stages_goal ON stages(goal_id, seq);
+ALTER TABLE runs ADD COLUMN stage_id INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX runs_stage ON runs(stage_id);
+`,
 }
 
 // Open은 dir(.cera 폴더)을 만들고 DB를 열어 최신 스키마로 올린다.

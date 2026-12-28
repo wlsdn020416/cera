@@ -1,4 +1,4 @@
-import { EditPlan, Plan, Runs, StartPlannedRun } from '../wailsjs/go/main/App'
+import { EditPlan, Plan, PlanStage, Runs, StartPlannedRun } from '../wailsjs/go/main/App'
 import { engine, type daemon } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import { planCard, type PlanCard } from './plancard'
@@ -27,6 +27,7 @@ export function planner(
   const list = element('ol')
   let project = ''
   let path = ''
+  let stage = 0 // 큰 목표의 단계를 계획하는 중이면 그 ID
   let chat = '' // 목표를 다듬은 대화 ID(사용량을 실행에 붙인다)
   let draft: daemon.RunView | undefined
   let cards: PlanCard[] = []
@@ -39,7 +40,7 @@ export function planner(
 
   function render() {
     close.disabled = busy
-    goal.readOnly = busy || !!draft
+    goal.readOnly = busy || !!draft || !!stage
     submit.textContent = draft ? '이대로 실행' : '계획 세우기'
     submit.disabled = busy || !goal.value.trim() || !project || project !== path ||
       (!!draft && !['draft', 'queued', 'paused'].includes(draft.state))
@@ -56,8 +57,9 @@ export function planner(
     for (const card of cards) card.lock(locked)
   }
 
-  function open(text = '', run?: daemon.RunView, from = '') {
+  function open(text = '', run?: daemon.RunView, from = '', of = 0) {
     chat = from
+    stage = of
     auto.checked = false
     draft = undefined
     cards = []
@@ -157,7 +159,7 @@ export function planner(
     progress.textContent = '정찰벌이 계획을 세우고 있습니다. 수십 초 정도 걸릴 수 있습니다.'
     render()
     try {
-      const run = await Plan(path, goal.value.trim(), crypto.randomUUID(), chat)
+      const run = stage ? await PlanStage(path, stage, crypto.randomUUID()) : await Plan(path, goal.value.trim(), crypto.randomUUID(), chat)
       adopt(run, true)
       useRun(path, run)
     } catch (e) {
@@ -230,9 +232,9 @@ export function planner(
       render()
     },
     // 아래 입력창에서 맡긴 일: 정찰벌 창을 열고 바로 계획을 세운다.
-    start(text: string, from = '') {
+    start(text: string, from = '', of = 0) {
       if (!project || busy || saving || dialog.open) return false
-      open(text, undefined, from)
+      open(text, undefined, from, of)
       submit.click()
       return true
     },

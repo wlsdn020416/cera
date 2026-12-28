@@ -19,6 +19,7 @@
       <div title="작업 토큰"><b>꿀통 · 작업</b> 측정 준비 중</div>
       <div title="조율 토큰"><b>밀랍통 · 조율</b> 측정 준비 중</div>
     </div>
+    <button id="goals" title="큰 목표를 단계로 나눠 추적합니다" disabled>큰 목표</button>
     <button id="setup" title="필요한 프로그램의 설치·로그인 상태 확인">환경 점검</button>
     <button id="settings" title="작업자 설정: 동시 작업 수, 권한, 스킬, MCP" aria-label="작업자 설정" disabled>⚙ 설정</button>
   </header>
@@ -117,7 +118,7 @@
       </div>
       <p id="chat-error" role="alert"></p>
     </div>
-    <footer><p id="chat-status" role="status"></p><button id="chat-reset">새 대화</button><button id="chat-close">닫기</button><button class="cyan" id="chat-send">정찰벌에게 보내기</button></footer>
+    <footer><p id="chat-status" role="status"></p><button id="chat-reset">새 대화</button><button id="chat-close">닫기</button><button id="chat-stages" title="여러 번에 나눠 할 큰 일이면 단계로 나눕니다">단계로 나누기</button><button class="cyan" id="chat-send">정찰벌에게 보내기</button></footer>
   </dialog>
   <dialog id="planner" class="wide" aria-labelledby="plan-title">
     <header><span data-bee="scout"></span><h2 id="plan-title">정찰벌 계획</h2></header>
@@ -148,6 +149,13 @@
       <p id="blocked-error" role="alert"></p>
     </div>
     <footer><button id="blocked-later">나중에</button><button id="blocked-open">↗ 터미널 열기</button><button id="blocked-no">아니오</button><button id="blocked-always" hidden>항상 허용</button><button class="cyan" id="blocked-yes">예 <kbd>Enter</kbd></button></footer>
+  </dialog>
+  <dialog id="goals-dialog" class="wide" aria-labelledby="goals-title">
+    <header><span data-bee="scout"></span><h2 id="goals-title">큰 목표</h2><select id="goals-pick" aria-label="큰 목표 고르기" hidden></select></header>
+    <div id="goals-body"></div>
+    <p id="goals-status" role="status"></p>
+    <p id="goals-error" role="alert"></p>
+    <footer><button id="goals-archive" hidden>목록에서 빼기</button><button id="goals-edit" hidden>단계 고치기</button><button id="goals-new">새 큰 목표</button><button id="goals-close">닫기</button><button class="cyan" id="goals-submit" hidden>단계 나누기</button></footer>
   </dialog>
   <dialog id="resume-dialog" aria-labelledby="resume-title">
     <header><span data-bee></span><h2 id="resume-title">중단된 작업을 이어서 할까요?</h2></header>

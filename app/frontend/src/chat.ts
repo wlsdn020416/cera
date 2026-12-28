@@ -5,7 +5,7 @@ import { byId, element } from './ui'
 
 // 목표 대화: 말로 주고받으며 정찰벌에게 줄 목표를 쓴다. 목표를 보내면 대화는 끝나고 이후는 엔진이 진행한다.
 // 대화는 이 창이 들고 있고, 말할 때마다 짧은 호출 한 번만 한다(띄워 두는 세션이 없다).
-export function goalChat(plan: (goal: string, chat: string) => boolean) {
+export function goalChat(plan: (goal: string, chat: string) => boolean, design: (goal: string) => boolean) {
   const dialog = byId<HTMLDialogElement>('chat-dialog')
   const log = byId('chat-log')
   const input = byId<HTMLTextAreaElement>('chat-input')
@@ -17,6 +17,7 @@ export function goalChat(plan: (goal: string, chat: string) => boolean) {
   const reset = byId<HTMLButtonElement>('chat-reset')
   const close = byId<HTMLButtonElement>('chat-close')
   const send = byId<HTMLButtonElement>('chat-send')
+  const stages = byId<HTMLButtonElement>('chat-stages')
   let project = ''
   let owner = '' // 이 대화가 속한 프로젝트
   let id = ''
@@ -28,7 +29,7 @@ export function goalChat(plan: (goal: string, chat: string) => boolean) {
 
   function render() {
     say.disabled = busy || !input.value.trim()
-    send.disabled = busy || !goal.value.trim() || owner !== project
+    stages.disabled = send.disabled = busy || !goal.value.trim() || owner !== project
     reset.disabled = !messages.length
     draft.hidden = !goal.value && !written
     status.textContent = busy ? '답을 쓰는 중…' : tokens ? '이 대화에 ' + tokens.toLocaleString('ko-KR') + ' 토큰을 썼습니다' : ''
@@ -100,6 +101,14 @@ export function goalChat(plan: (goal: string, chat: string) => boolean) {
     if (send.disabled) return
     dialog.close()
     if (plan(goal.value.trim(), id)) clear()
+    else dialog.showModal()
+  }
+
+  // 여러 번에 나눠 할 만큼 크면 단계 설계로 넘긴다.
+  stages.onclick = () => {
+    if (stages.disabled) return
+    dialog.close()
+    if (design(goal.value.trim())) clear()
     else dialog.showModal()
   }
 

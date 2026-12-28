@@ -387,6 +387,51 @@ type FolderInfo struct {
 	ClaudeTrusted bool `json:"claude_trusted"`
 }
 
+// Goals는 프로젝트의 큰 목표와 진행 상황이다.
+func (a *App) Goals(project string) ([]daemon.GoalView, error) {
+	var out []daemon.GoalView
+	err := a.call(20*time.Second, "goal.list", map[string]any{"project": project}, &out)
+	return out, err
+}
+
+// DesignGoal은 큰 목표를 단계로 나눈 초안을 만든다(판단 호출, 수십 초). docs는 함께 읽을 문서 경로.
+func (a *App) DesignGoal(project, goal string, docs []string, key string) (daemon.GoalView, error) {
+	var out daemon.GoalView
+	err := a.call(10*time.Minute, "goal.design", map[string]any{"project": project, "goal": goal, "docs": docs, "key": key}, &out)
+	return out, err
+}
+
+// SaveGoal은 고친 단계를 저장하고 확정한다.
+func (a *App) SaveGoal(project string, goal int64, title string, stages []store.StageInput) (daemon.GoalView, error) {
+	var out daemon.GoalView
+	err := a.call(20*time.Second, "goal.save", map[string]any{"project": project, "goal": goal, "title": title, "stages": stages}, &out)
+	return out, err
+}
+
+// ArchiveGoal은 큰 목표를 목록에서 뺀다(실행 기록은 남는다).
+func (a *App) ArchiveGoal(project string, goal int64) error {
+	return a.call(20*time.Second, "goal.archive", map[string]any{"project": project, "goal": goal}, nil)
+}
+
+// StageDone은 단계를 완료로 표시하거나 되돌린다.
+func (a *App) StageDone(project string, stage int64, done bool) (daemon.GoalView, error) {
+	var out daemon.GoalView
+	err := a.call(20*time.Second, "stage.done", map[string]any{"project": project, "stage": stage, "done": done}, &out)
+	return out, err
+}
+
+// PlanStage는 단계 하나를 작업으로 나눈다(판단 호출, 수십 초).
+func (a *App) PlanStage(project string, stage int64, key string) (daemon.RunView, error) {
+	var out daemon.RunView
+	err := a.call(10*time.Minute, "stage.plan", map[string]any{"project": project, "stage": stage, "key": key}, &out)
+	return out, err
+}
+
+// PickDocs는 프로젝트 폴더에서 문서를 고르는 창을 띄운다(취소하면 빈 목록).
+func (a *App) PickDocs(project string) ([]string, error) {
+	return runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "단계 설계에 참고할 문서 고르기", DefaultDirectory: project})
+}
+
 // PickFolder는 폴더 고르기 창을 띄운다(취소하면 빈 문자열).
 func (a *App) PickFolder() (string, error) {
 	return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "프로젝트 폴더 열기"})

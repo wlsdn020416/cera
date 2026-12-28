@@ -269,3 +269,47 @@ dialog.wide { width: min(720px, 92vw); }
 #chat-error:empty { display:none }
 #chat-dialog footer { gap:8px; align-items:center }
 #chat-status { margin:0 auto 0 0; font-size:12px; color:var(--scout) }
+
+#goals-dialog header select { margin-left:auto; max-width:50% }
+#goals-body { padding:14px 20px; max-height:60vh; overflow:auto; display:flex; flex-direction:column; gap:10px }
+#goals-body > * { flex:none }
+#goals-body ol { margin:0; padding:0; list-style:none; display:grid; gap:10px }
+#goals-body li { padding:11px 13px; border:1px solid var(--line); border-radius:8px; display:grid; gap:7px; min-width:0 }
+#goals-body li[data-state=done] { opacity:.75 }
+#goals-body li[data-state=landed] { border-color:var(--honey) }
+#goals-body p { font-size:13px; line-height:1.6; overflow-wrap:anywhere }
+#goals-body .hint { padding:4px 0; text-align:left }
+#goals-body textarea, #goals-body > input { width:100% }
+#goals-body textarea { resize:vertical }
+.goal-head { display:grid; gap:6px }
+.goal-head h3 { margin:0; font-size:16px }
+.goal-head progress { appearance:none; -webkit-appearance:none; width:100%; height:8px; border:0; border-radius:4px; background:var(--line); overflow:hidden }
+.goal-head progress::-webkit-progress-bar { background:var(--line) }
+.goal-head progress::-webkit-progress-value { background:var(--honey) }
+.goal-summary, .stage-when { color:var(--muted) }
+.goal-draft { color:var(--honey) }
+.goal-docs, .stage-actions, .stage-deps, .stage-top { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+.stage-top { flex-wrap:nowrap }
+.stage-top strong { overflow-wrap:anywhere }
+.stage-top input { flex:1 }
+.stage-top span { margin-left:auto; flex:none; font-size:12px; color:var(--wax) }
+#goals-body li[data-state=done] .stage-top span { color:var(--green) }
+.stage-run { justify-content:flex-start; font-size:12px; font-weight:400; justify-self:start }
+.stage-actions { justify-content:flex-end }
+.stage-deps label { gap:4px; font-size:13px }
+#goals-status, #goals-error { margin:0 20px 8px; font-size:13px; white-space:pre-wrap }
+#goals-status { color:var(--scout) }
+#goals-status:empty, #goals-error:empty { display:none }
+.goal-summary { white-space:pre-wrap }
+/* 좁은 창에서는 연결 상태를 점으로만 보여 위쪽 막대가 겹치지 않게 한다. */
+@media (max-width: 960px) {
+  .hud { gap:7px }
+  .hud > button { padding-inline:8px; flex:none }
+  #hc { font-size:0; gap:0; flex:none }
+  .gauges { gap:7px }
+}
+@media (max-width: 900px) {
+  .gauges div { grid-template-columns:auto; gap:0 }
+  .gauges div::after { display:none }
+  .hud .project { width:104px }
+}
