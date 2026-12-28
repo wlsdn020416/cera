@@ -50,8 +50,17 @@ button {
 }
 button:active:enabled { transform: translateY(1px); }
 button:enabled:hover, select:enabled:hover { background-color: #302b23; border-color: var(--muted); }
-button:disabled, select:disabled { cursor: default; opacity: 1; color: var(--muted); background: var(--surface); }
-select { text-overflow: ellipsis; }
+button:disabled, select:disabled { cursor: default; opacity: 1; color: var(--muted); background-color: var(--surface); }
+/* macOS WebKit은 기본 모양의 select에서 padding과 높이를 무시한다. 모양을 끄고 화살표를 직접 그린다. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  text-overflow: ellipsis;
+  padding-right: 26px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23A89C8A' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+}
 textarea { resize: none; width: 100%; caret-color: var(--honey); }
 :focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; }
 input[type=checkbox] { cursor: pointer; outline-offset: 2px; }
@@ -84,7 +93,7 @@ svg { width: 100%; shape-rendering: crispEdges; }
 .hud h1 { color: var(--honey); font-size: 21px; letter-spacing: -.6px; gap: 6px; }
 .project { min-width: 100px; position: relative; width: clamp(145px, 18vw, 320px); }
 .project [data-pixel] { position: absolute; left: 10px; width: 14px; pointer-events: none; color: var(--wax); }
-.project select { padding: 4px 8px 4px 32px; height: 28px; width: 100%; }
+.project select { padding: 0 26px 0 32px; height: 28px; width: 100%; }
 #hc { display: flex; gap: 7px; align-items: center; color: var(--muted); font-size: 12px; }
 #hc::before { content: ''; height: 7px; width: 7px; border-radius: 50%; background: currentColor; }
 #hc[data-connected=true]::before { background: var(--green); box-shadow: 0 0 7px #6bcf6355; }

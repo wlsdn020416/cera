@@ -86,7 +86,7 @@ dd { font-family: var(--font-mono); }
 .monitor { border-top: 1px solid var(--line); }
 .monitor header { height: 34px; font-size: 12px; gap: 16px; white-space: nowrap; color: var(--muted); }
 .monitor-title { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
-.monitor #recipient { width: clamp(150px, 18vw, 300px); height: 26px; font-size: 12px; }
+.monitor #recipient { width: clamp(150px, 18vw, 300px); height: 26px; padding-block: 0; font-size: 12px; }
 #watching { color: var(--wax); min-width: 0; }
 .filter { margin-left: auto; cursor: pointer; }
 .monitor header #open-terminal { padding: 2px 10px; }
@@ -201,7 +201,7 @@ dialog.wide { width: min(720px, 92vw); }
 #start-session:enabled, #folder-git-init:enabled { background: var(--scout); border-color: var(--scout); color: #0e1414; font-weight: 600; }
 .start-actions { display: flex; gap: 8px; justify-content: center; margin: 10px 0; }
 .start-actions button { padding: 8px 16px; }
-#open-folder { padding: 4px 10px; }
+#open-folder { padding: 4px 10px; height: 28px; }
 .monitor header #close-session { padding: 2px 10px; }
 .filter-plain { cursor: pointer; font-size: 12px; }
 /* 프로젝트 선택 상자 오른쪽에 붙인 ✕ */
