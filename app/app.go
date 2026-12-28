@@ -13,6 +13,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/api"
 	"github.com/wlsdn020416/cera/internal/daemon"
 	"github.com/wlsdn020416/cera/internal/engine"
+	"github.com/wlsdn020416/cera/internal/skillshare"
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
@@ -336,6 +337,20 @@ func (a *App) WorkerSettings(project string, refresh bool) (daemon.WorkerView, e
 func (a *App) SaveWorkerSettings(settings engine.WorkerSettings) (engine.WorkerSettings, error) {
 	var out engine.WorkerSettings
 	err := a.call(60*time.Second, "worker.set", map[string]any{"settings": settings}, &out)
+	return out, err
+}
+
+// Skills는 AI 도구별 스킬 표와 skillshare로 동기화하면 바뀔 내용이다.
+func (a *App) Skills() (skillshare.View, error) {
+	var out skillshare.View
+	err := a.call(30*time.Second, "skills.get", map[string]any{}, &out)
+	return out, err
+}
+
+// SyncSkills는 화면에서 확인한 내용(key)이 그대로일 때만 동기화한다.
+func (a *App) SyncSkills(key string) (skillshare.View, error) {
+	var out skillshare.View
+	err := a.call(90*time.Second, "skills.sync", map[string]any{"key": key}, &out)
 	return out, err
 }
 

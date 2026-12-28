@@ -221,3 +221,15 @@ dialog.wide { width: min(720px, 92vw); }
 #run-bar {display:block;width:100%;height:6px;appearance:none;margin:7px 0 0;border:none}
 #run-bar::-webkit-progress-bar {background:var(--raised);border-radius:5px;overflow:hidden}
 #run-bar::-webkit-progress-value {background:var(--green);transition:width .25s}
+
+.skill-share table { width:100%; border-collapse:collapse; font-size:12px }
+.skill-share th, .skill-share td { padding:5px 6px; border-bottom:1px solid var(--line); text-align:left; font-weight:400 }
+.skill-share tr:first-child th { color:var(--muted) }
+.skill-share td { width:76px }
+.skill-share td[data-state=none] { color:var(--muted); opacity:.6 }
+.skill-share td[data-state=shared] { color:var(--green) }
+.skill-share ul { margin:8px 0 0; padding:0; list-style:none; font-size:12px; line-height:1.7; max-height:180px; overflow:auto }
+.skill-share li[data-action=remove] { color:var(--red) }
+.skill-share li[data-action=keep] { color:var(--muted) }
+#settings-body .skill-share > [role=status] { margin:8px 0; color:var(--scout) }
+.skill-buttons { display:flex; gap:6px }
