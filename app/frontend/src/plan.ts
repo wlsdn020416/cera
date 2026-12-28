@@ -1,4 +1,4 @@
-import { EditPlan, Plan, Runs, StartRun } from '../wailsjs/go/main/App'
+import { EditPlan, Plan, Runs, StartPlannedRun } from '../wailsjs/go/main/App'
 import { engine, type daemon } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import { planCard, type PlanCard } from './plancard'
@@ -20,6 +20,9 @@ export function planner(
   const flight = dialog.querySelector<HTMLElement>('.flight')!
   const progress = byId('progress')
   const error = byId('plan-error')
+  const auto = byId<HTMLInputElement>('auto-merge')
+  const policy = byId('plan-policy')
+  const info = byId('policy-info')
   const proposal = byId('proposal')
   const list = element('ol')
   let project = ''
@@ -42,10 +45,18 @@ export function planner(
     planning(busy && !draft)
     flight.hidden = !busy || !!draft
     const locked = busy || !draft || !editable(draft) || project !== path
+    policy.hidden = !draft
+    auto.disabled = locked
+    if (draft && !editable(draft)) auto.checked = draft.auto_merge
+    const candidates = draft?.tasks.filter(t => t.check?.trim() && t.scope?.length).length ?? 0
+    info.textContent = auto.checked
+      ? '후보 ' + candidates + '/' + cards.length + '개 · 범위 밖 변경과 리뷰 지적은 직접 확인합니다. 최종 병합은 별도입니다.'
+      : '작업별 변경 내역을 직접 확인하고 승인합니다.'
     for (const card of cards) card.lock(locked)
   }
 
   function open(text = '', run?: daemon.RunView) {
+    auto.checked = false
     draft = undefined
     cards = []
     path = project
@@ -163,7 +174,7 @@ export function planner(
     try {
       if (!await flush()) return
       progress.textContent = '실행을 시작하는 중…'
-      useRun(path, await StartRun(path, draft!.id))
+      useRun(path, await StartPlannedRun(path, draft!.id, auto.checked))
       dialog.close()
     } catch (e) {
       const latest = await reload(draft!)
@@ -197,6 +208,7 @@ export function planner(
     button.addEventListener('focus', () => { seen = failures })
   }
 
+  auto.onchange = render
   goal.oninput = render
   dialog.oncancel = e => {
     e.preventDefault()

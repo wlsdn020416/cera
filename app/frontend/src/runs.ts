@@ -32,6 +32,18 @@ export function workspace() {
   land.onclick = () => { if (run) void openLand(project, run.id) }
   const stop = byId<HTMLButtonElement>('stop')
   const note = byId('run-note')
+  const meter = byId('run-meter')
+  const bar = byId<HTMLProgressElement>('run-bar')
+  const attention = byId<HTMLButtonElement>('focus-waiting')
+  const needsInput = (t: store.TaskRow) => ['waiting_user', 'blocked', 'conflict', 'failed', 'timed_out', 'send_failed'].includes(t.state)
+  attention.onclick = () => {
+    if (!run) return
+    const index = run.tasks.findIndex(t => t.id === task?.id)
+    for (let step = 1; step <= run.tasks.length; step++) {
+      const next = (index + step) % run.tasks.length
+      if (needsInput(run.tasks[next])) { choose(next); return }
+    }
+  }
   const prompt = answerBar()
   const terminal = terminalBar()
   const blockedAsk = blockedPopup()
@@ -41,8 +53,6 @@ export function workspace() {
   })
   const canvas = hive(choose)
   const plan = planner(canvas.planning, useRun, updateRun)
-  const editPlan = byId<HTMLButtonElement>('edit-plan')
-  editPlan.onclick = () => { if (run) plan.edit(run) }
   const settings = settingsDialog()
   const goal = goalBox(text => plan.start(text))
   sessionNotices()
@@ -92,21 +102,29 @@ export function workspace() {
 
   function controls() {
     const state = run?.state || ''
+    start.textContent = state === 'draft' ? '계획 확인' : '▶ 전체 실행'
     start.disabled = !online || busy || !['draft', 'queued', 'paused'].includes(state)
     const target = run?.base_branch || 'main'
     land.hidden = state !== 'done' || !!run?.landed_commit
     land.disabled = !online || busy
     land.textContent = '⤴ ' + target + '에 합치기'
     stop.disabled = !online || busy || state !== 'running'
-    // 초안은 멈출 것이 없으므로 그 자리에 계획 편집을 둔다.
+    // 초안은 멈출 것이 없다. 계획은 [계획 확인] 버튼으로 연다.
     stop.hidden = state === 'draft'
-    editPlan.hidden = state !== 'draft'
-    editPlan.disabled = !online || busy
     dropdown.disabled = !runs.length || busy
     plan.project(online ? project : '')
     goal.project(online ? project : '')
     if (online) settings(project)
     byId('run-state').textContent = runStates.get(state) || state
+    const tasks = run?.tasks ?? []
+    meter.hidden = !run || !tasks.length || state === 'draft'
+    const merged = tasks.filter(t => t.state === 'merged').length
+    const waiting = tasks.filter(needsInput).length
+    byId('run-progress').textContent = merged + '/' + tasks.length + ' 병합 · ' + (run?.auto_merge ? '조건부 자동' : '직접 승인')
+    bar.max = tasks.length || 1
+    bar.value = merged
+    attention.hidden = !waiting
+    attention.textContent = '확인 필요 ' + waiting + ' ›'
     note.textContent = failure || (busy ? '처리 중…' :
       run?.landed_commit ? '✓ ' + (run.landed_into || target) + '에 합침 · ' + run.landed_commit.slice(0, 8) :
       state === 'draft' ? '계획 확인 후 실행' :
@@ -279,7 +297,10 @@ export function workspace() {
     }
   }
 
-  start.onclick = () => void execute(StartRun)
+  start.onclick = () => {
+    if (run?.state === 'draft') plan.edit(run)
+    else void execute(StartRun)
+  }
   stop.onclick = () => void execute(StopRun)
   dropdown.onchange = () => {
     pendingFocus = undefined

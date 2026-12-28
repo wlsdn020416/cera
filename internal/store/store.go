@@ -121,6 +121,9 @@ ALTER TABLE runs ADD COLUMN landed_into TEXT NOT NULL DEFAULT '';
 ALTER TABLE runs ADD COLUMN landed_commit TEXT NOT NULL DEFAULT '';
 ALTER TABLE runs ADD COLUMN landed_ms INTEGER NOT NULL DEFAULT 0;
 `,
+	`
+ALTER TABLE runs ADD COLUMN auto_merge INTEGER NOT NULL DEFAULT 0 CHECK(auto_merge IN (0,1));
+`,
 }
 
 // Open은 dir(.cera 폴더)을 만들고 DB를 열어 최신 스키마로 올린다.

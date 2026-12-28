@@ -210,3 +210,14 @@ dialog.wide { width: min(720px, 92vw); }
 #remove-project { height: 28px; padding: 0 9px; margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; color: var(--muted); }
 #remove-project:enabled:hover { color: #ff8a7a; border-color: #ff8a7a; }
 #remove-confirm:enabled { background: #ff8a7a; border-color: #ff8a7a; color: #1a0e0c; font-weight: 600; }
+
+#plan-policy { flex:none; padding:12px 20px; border-top:1px solid var(--line); background:var(--surface) }
+#plan-policy label {display:flex;align-items:center;gap:7px;font-size:14px;color:var(--wax);cursor:pointer}
+#policy-info {display:block;margin:4px 0 0 24px;color:var(--muted);font-size:12px}
+#proposal textarea.check-cmd {min-height:40px;font:13px/1.5 Menlo,monospace;color:var(--scout)}
+#run-meter {margin:0 12px 9px;font-size:12px;color:var(--wax)}
+#run-meter>div {display:flex;align-items:center;justify-content:space-between;gap:4px}
+#run-meter button {padding:2px 6px;color:var(--honey);font-size:12px}
+#run-bar {display:block;width:100%;height:6px;appearance:none;margin:7px 0 0;border:none}
+#run-bar::-webkit-progress-bar {background:var(--raised);border-radius:5px;overflow:hidden}
+#run-bar::-webkit-progress-value {background:var(--green);transition:width .25s}

@@ -20,6 +20,7 @@ var ErrNotFound = errors.New("store: not found")
 
 // Run은 runs 표의 한 줄이다.
 type Run struct {
+	AutoMerge  bool   `json:"auto_merge"`
 	ID         int64  `json:"id"`
 	Goal       string `json:"goal"`
 	Summary    string `json:"summary"`
@@ -149,11 +150,11 @@ func nonNil(v []string) []string {
 	return v
 }
 
-const runCols = `id, goal, summary, repo, COALESCE(base_commit,''), COALESCE(branch,''), state, created_ms, COALESCE(finished_ms,0), base_branch, landed_into, landed_commit, landed_ms`
+const runCols = `id, goal, summary, repo, COALESCE(base_commit,''), COALESCE(branch,''), state, created_ms, COALESCE(finished_ms,0), base_branch, landed_into, landed_commit, landed_ms, auto_merge`
 
 func scanRun(sc interface{ Scan(...any) error }) (Run, error) {
 	var r Run
-	err := sc.Scan(&r.ID, &r.Goal, &r.Summary, &r.Repo, &r.BaseCommit, &r.Branch, &r.State, &r.CreatedMs, &r.FinishedMs, &r.BaseBranch, &r.LandedInto, &r.LandedCommit, &r.LandedMs)
+	err := sc.Scan(&r.ID, &r.Goal, &r.Summary, &r.Repo, &r.BaseCommit, &r.Branch, &r.State, &r.CreatedMs, &r.FinishedMs, &r.BaseBranch, &r.LandedInto, &r.LandedCommit, &r.LandedMs, &r.AutoMerge)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -195,7 +196,7 @@ func (s *Store) Runs(ctx context.Context, states ...string) ([]Run, error) {
 func (s *Store) SetRun(ctx context.Context, id int64, from []string, to string, fields map[string]any, data any) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		set, args := "state = ?", []any{to}
-		for _, col := range []string{"base_commit", "branch", "finished_ms", "summary", "base_branch"} {
+		for _, col := range []string{"base_commit", "branch", "finished_ms", "summary", "base_branch", "auto_merge"} {
 			if v, ok := fields[col]; ok {
 				set += ", " + col + " = ?"
 				args = append(args, v)

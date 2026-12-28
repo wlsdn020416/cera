@@ -22,13 +22,13 @@ function payload(raw: unknown) {
 function review(events: store.Event[]) {
   const section = element('section')
   section.append(element('h3', '리뷰 결과'))
-  const last = events.filter(e => e.type === 'task.waiting_user').pop()
+  const last = events.filter(e => e.type === 'task.waiting_user' || (e.type === 'task.merging' && payload(e.data).auto_merge === true)).pop()
   if (!last) {
     section.append(element('small', '아직 리뷰 결과가 없습니다.'))
     return section
   }
   const { verdict, summary, findings } = payload(last.data)
-  if (verdict) section.append(element('strong', String(verdict)))
+  if (verdict) section.append(element('strong', last.type === 'task.merging' ? '리뷰 통과 · 조건부 자동 병합' : String(verdict)))
   if (summary) section.append(element('p', String(summary)))
   if (Array.isArray(findings)) for (const finding of findings) {
     const { severity, file, line, reason } = payload(finding)

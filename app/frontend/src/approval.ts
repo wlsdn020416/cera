@@ -33,7 +33,7 @@ export function approvalPopup(select: (taskId: number) => void, rejectSelected: 
     project = path
     current = next
     title.textContent = `#${next.id} ${next.title}`
-    meta.textContent = [next.agent, next.attempt > 0 ? `${next.attempt + 1}번째 시도` : '', '검사 통과 · 심사 완료'].filter(Boolean).join(' · ')
+    meta.textContent = [next.agent, next.attempt > 0 ? `${next.attempt + 1}번째 시도` : '', next.check?.trim() ? '검사 통과' : '검사 없음', next.note || '직접 확인'].filter(Boolean).join(' · ')
     more.textContent = pending.length > 1 ? `확인 대기 작업이 ${pending.length}개 있습니다.` : ''
     error.textContent = ''
     busy = false
@@ -41,7 +41,7 @@ export function approvalPopup(select: (taskId: number) => void, rejectSelected: 
     select(next.id)
     dialog.showModal()
     approve.focus()
-    notify('approval:' + key(path, next), '확인이 필요합니다', title.textContent + ' · 검사와 심사를 통과했습니다')
+    notify('approval:' + key(path, next), '확인이 필요합니다', title.textContent + ' · ' + meta.textContent)
   }
 
   approve.onclick = async () => {

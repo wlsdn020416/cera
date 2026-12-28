@@ -739,11 +739,31 @@ func (e *Engine) review(ctx context.Context, run store.Run, tasks []store.TaskRo
 				note = fmt.Sprintf("리뷰 지적 %d건", len(mine))
 			}
 		}
-		if r, rerr := e.completedReport(ctx, t); rerr == nil {
-			note += e.branchWarning(reviewCtx, t, r.Commit)
+		next := StWaitingUser
+		if strings.TrimSpace(t.Check) == "" {
+			note += " · 검사 명령 없음"
 		}
-		_, _ = e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StTested}, Attempt: &t.Attempt, To: StWaitingUser, Set: map[string]any{"note": note},
-			Data: map[string]any{"verdict": res.Verdict, "summary": res.Summary, "findings": mine}})
+		if len(t.Scope) == 0 {
+			note += " · 파일 범위 미지정"
+		}
+		if r, rerr := e.completedReport(ctx, t); rerr == nil {
+			warning := e.branchWarning(reviewCtx, t, r.Commit)
+			note += warning
+			if run.AutoMerge && warning == "" && err == nil && res.Verdict == "pass" && strings.TrimSpace(t.Check) != "" && len(t.Scope) > 0 {
+				files, ferr := e.git.ChangedFiles(reviewCtx, run.Branch, r.Commit)
+				if ferr == nil && len(files) > 0 && len(e.git.OutOfScope(files, t.Scope)) == 0 {
+					next = StMerging
+					note = "검사·리뷰 통과 · 실행 브랜치 자동 병합"
+				} else {
+					note += " · 변경 범위 직접 확인"
+				}
+			}
+		}
+		_, updateErr := e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{StTested}, Attempt: &t.Attempt, To: next, Set: map[string]any{"note": note},
+			Data: map[string]any{"verdict": res.Verdict, "summary": res.Summary, "findings": mine, "auto_merge": next == StMerging}})
+		if updateErr != nil {
+			e.log.Printf("review task %d: %v", t.ID, updateErr)
+		}
 	}
 }
 
@@ -764,7 +784,11 @@ func (e *Engine) reviewTasks(ctx context.Context, run store.Run, tasks []store.T
 		if err != nil {
 			return ReviewResult{}, err
 		}
-		item.Diff, _, err = e.git.Diff(ctx, run.Branch, r.Commit, 60<<10)
+		var truncated bool
+		item.Diff, truncated, err = e.git.Diff(ctx, run.Branch, r.Commit, 60<<10)
+		if run.AutoMerge && truncated {
+			return ReviewResult{}, errors.New("변경 내역이 리뷰 한도를 초과했습니다")
+		}
 		if err != nil {
 			return ReviewResult{}, err
 		}

@@ -3,7 +3,7 @@ import { element } from './ui'
 
 // 저장된 값(base)과 화면 값을 비교해 저장할 것이 남았는지 안다.
 interface Field {
-  key: 'title' | 'spec' | 'size' | 'agent' | 'depends_on'
+  key: 'title' | 'check' | 'spec' | 'size' | 'agent' | 'depends_on'
   base: string
   get(): string
   set(value: string): void
@@ -42,6 +42,11 @@ export function planCard(id: number, on: { changed(): void, remove(): void, merg
   const deps = element('fieldset')
   const depList = element('div')
   deps.append(element('legend', '먼저 끝나야 하는 작업'), depList)
+  const check = element('textarea')
+  check.rows = 1
+  check.className = 'check-cmd'
+  check.spellcheck = false
+  check.placeholder = '검사 없음 · 자동 병합 대상에서 제외됩니다'
   const scope = element('small')
   const other = element('select')
   other.setAttribute('aria-label', '합칠 작업')
@@ -52,7 +57,7 @@ export function planCard(id: number, on: { changed(): void, remove(): void, merg
   row.append(labeled('크기', size), labeled('작업자', agent))
   const tools = element('div', undefined, 'plan-row')
   tools.append(other, merge, remove)
-  node.append(heading, labeled('제목', title), labeled('지시', spec), row, deps, scope, tools)
+  node.append(heading, labeled('제목', title), labeled('지시', spec), row, deps, scope, labeled("검사 명령 · 실행 전 내용을 확인하세요", check), tools)
 
   const boxes = () => Array.from(depList.querySelectorAll('input'))
   const input = (key: Field['key'], el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): Field =>
@@ -65,7 +70,7 @@ export function planCard(id: number, on: { changed(): void, remove(): void, merg
       for (const box of boxes()) box.checked = ids.includes(Number(box.value))
     },
   }
-  const fields = [input('title', title), input('spec', spec), input('size', size), input('agent', agent), depField]
+  const fields = [input('title', title), input('spec', spec), input('check', check), input('size', size), input('agent', agent), depField]
   const dirty = (field: Field) => field.get() !== field.base
 
   let locked = false
@@ -74,7 +79,7 @@ export function planCard(id: number, on: { changed(): void, remove(): void, merg
   let sure = false
 
   function controls() {
-    for (const el of [title, spec]) el.readOnly = locked
+    for (const el of [title, spec, check]) el.readOnly = locked
     size.disabled = agent.disabled = deps.disabled = locked
     tools.hidden = alone // 작업은 하나 이상 남아야 한다
     other.disabled = locked || alone
@@ -83,7 +88,7 @@ export function planCard(id: number, on: { changed(): void, remove(): void, merg
     remove.textContent = sure ? '정말 빼기' : '작업 빼기'
   }
 
-  for (const el of [title, spec, size, agent, deps]) el.addEventListener('change', on.changed)
+  for (const el of [title, spec, check, size, agent, deps]) el.addEventListener('change', on.changed)
   other.onchange = controls
   merge.onclick = () => { if (other.value) on.merge(Number(other.value)) }
   // 되돌릴 수 없으므로 한 번 더 눌러야 뺀다.
@@ -141,7 +146,7 @@ export function planCard(id: number, on: { changed(): void, remove(): void, merg
       }
 
       const saved: Record<Field['key'], string> = {
-        title: task.title, spec: lines(task.spec ?? ''), size: task.size, agent: task.agent,
+        title: task.title, check: lines(task.check ?? ''), spec: lines(task.spec ?? ''), size: task.size, agent: task.agent,
         depends_on: JSON.stringify([...(task.depends_on ?? [])].sort((a, b) => a - b)),
       }
       for (const field of fields) {
@@ -152,7 +157,7 @@ export function planCard(id: number, on: { changed(): void, remove(): void, merg
         field.base = field.get()
       }
       spec.placeholder = task.spec === undefined ? '저장된 지시를 여기에 보여 줄 수 없습니다. 적으면 새 지시로 바뀝니다.' : ''
-      scope.textContent = task.scope?.length ? '바꿀 파일: ' + task.scope.join(', ') : ''
+      scope.textContent = task.scope?.length ? '바꿀 파일: ' + task.scope.join(', ') : '파일 범위 미지정 · 직접 승인 필요'
       controls()
     },
     lock(value) {

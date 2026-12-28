@@ -121,12 +121,13 @@ type Finding struct {
 
 // Config는 프로젝트별 엔진 설정이다(.cera/config.json에서 덮어쓴다).
 type Config struct {
-	Root         string              `json:"-"`
-	CeraExe      string              `json:"-"` // 작업자가 cera report에 쓸 실행 파일 경로
-	Concurrency  int                 `json:"concurrency"`
-	MaxAttempts  int                 `json:"max_attempts"`
-	Agents       map[string][]string `json:"agents"` // 에이전트 이름 → 실행 명령(첫 지시는 끝에 붙는다)
-	DefaultAgent string              `json:"default_agent"`
+	AutoMergeChecked bool                `json:"-"`
+	Root             string              `json:"-"`
+	CeraExe          string              `json:"-"` // 작업자가 cera report에 쓸 실행 파일 경로
+	Concurrency      int                 `json:"concurrency"`
+	MaxAttempts      int                 `json:"max_attempts"`
+	Agents           map[string][]string `json:"agents"` // 에이전트 이름 → 실행 명령(첫 지시는 끝에 붙는다)
+	DefaultAgent     string              `json:"default_agent"`
 	// Sizes는 에이전트별·작업 크기별로 실행 명령에 덧붙일 옵션이다(모델 고르기). 예: claude.small = ["--model","haiku"].
 	Sizes           map[string]map[string][]string `json:"sizes"`
 	WorkTimeoutMin  int                            `json:"work_timeout_min"`
@@ -166,6 +167,10 @@ func (c Config) SizeArgs(agent, size string) []string {
 // LoadConfig는 기본 설정 위에 <root>/.cera/config.json을 덮어쓴다(없으면 기본값).
 func LoadConfig(root, ceraExe string) (Config, error) {
 	cfg := DefaultConfig(root, ceraExe)
+	// Only the daemon operator can opt in. Never take this flag from the repository.
+	if target := os.Getenv("CERA_AUTO_MERGE_ROOT"); filepath.IsAbs(target) && filepath.Clean(target) == filepath.Clean(root) {
+		cfg.AutoMergeChecked = true
+	}
 	b, err := os.ReadFile(filepath.Join(root, ".cera", "config.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return cfg, nil
@@ -368,6 +373,12 @@ func (e *Engine) CreatePlan(ctx context.Context, goal string) (store.Run, []stor
 
 // AcceptPlan은 draft 실행을 확정한다(queued). 이미 확정됐으면 그대로 둔다(멱등).
 func (e *Engine) AcceptPlan(ctx context.Context, runID int64) (store.Run, error) {
+	return e.AcceptWithPolicy(ctx, runID, e.cfg.AutoMergeChecked)
+}
+
+// AcceptWithPolicy는 최초 계획 확정과 병합 정책 저장을 같은 트랜잭션으로 처리한다.
+// 중복된 시작 요청이나 일시 정지 후 재개로는 이미 고른 정책을 바꾸지 않는다.
+func (e *Engine) AcceptWithPolicy(ctx context.Context, runID int64, auto bool) (store.Run, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	run, err := e.st.Run(ctx, runID)
@@ -383,7 +394,7 @@ func (e *Engine) AcceptPlan(ctx context.Context, runID int64) (store.Run, error)
 			return run, err
 		}
 	}
-	err = e.st.SetRun(ctx, runID, []string{"draft"}, "queued", nil, nil)
+	err = e.st.SetRun(ctx, runID, []string{"draft"}, "queued", map[string]any{"auto_merge": auto}, map[string]any{"auto_merge": auto})
 	if err != nil && !errors.Is(err, store.ErrStale) {
 		return store.Run{}, err
 	}

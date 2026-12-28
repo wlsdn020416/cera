@@ -229,6 +229,13 @@ func (a *App) SetConcurrency(project string, concurrency int) (int, error) {
 	return out, err
 }
 
+// StartPlannedRun은 화면에서 명시적으로 선택한 이번 실행의 정책을 전달한다.
+func (a *App) StartPlannedRun(project string, run int64, auto bool) (daemon.RunView, error) {
+	var out daemon.RunView
+	err := a.call(time.Minute, "run.start", map[string]any{"project": project, "run": run, "auto_merge": auto}, &out)
+	return out, err
+}
+
 // StartRun은 계획을 확정하고 실행한다. StopRun은 새 배정을 멈춘다.
 func (a *App) StartRun(project string, run int64) (daemon.RunView, error) {
 	var out daemon.RunView

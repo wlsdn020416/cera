@@ -45,6 +45,13 @@ func TestCodexMatchesWorktreeAndUsesLastTotal(t *testing.T) {
 	start := time.Date(2026, 12, 24, 3, 0, 0, 0, time.UTC)
 	day := filepath.Join(home, "sessions", "2026", "12", "24")
 	wt := `C:\p\.cera\worktrees\t3`
+	lookup := `c:\P\.cera\worktrees\t3\`
+	other := `C:\p\.cera\worktrees\t4`
+	if os.PathSeparator != '\\' {
+		wt = filepath.Join(home, ".cera", "worktrees", "t3")
+		lookup = wt + "/"
+		other = filepath.Join(home, ".cera", "worktrees", "t4")
+	}
 	meta := func(id, cwd string, ts time.Time) string {
 		return `{"timestamp":"` + ts.Format(time.RFC3339) + `","type":"session_meta","payload":{"id":"` + id + `","timestamp":"` + ts.Format(time.RFC3339) + `","cwd":` + quote(cwd) + `}}` + "\n"
 	}
@@ -53,9 +60,9 @@ func TestCodexMatchesWorktreeAndUsesLastTotal(t *testing.T) {
 	}
 	write(t, filepath.Join(day, "rollout-a.jsonl"), meta("a", wt, start.Add(time.Minute))+
 		`{"type":"turn_context","payload":{"model":"gpt-6.3-astra"}}`+"\n"+tok(1000, 900, 10)+tok(5000, 4000, 50))
-	write(t, filepath.Join(day, "rollout-b.jsonl"), meta("b", `C:\p\.cera\worktrees\t4`, start.Add(time.Minute))+tok(9, 0, 9))
+	write(t, filepath.Join(day, "rollout-b.jsonl"), meta("b", other, start.Add(time.Minute))+tok(9, 0, 9))
 	write(t, filepath.Join(day, "rollout-c.jsonl"), meta("c", wt, start.Add(-time.Hour))+tok(9, 0, 9))
-	ss, lim, err := Codex(home, `c:\P\.cera\worktrees\t3\`, start)
+	ss, lim, err := Codex(home, lookup, start)
 	if err != nil {
 		t.Fatal(err)
 	}
