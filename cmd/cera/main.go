@@ -17,6 +17,7 @@ import (
 
 	"github.com/wlsdn020416/cera/internal/api"
 	"github.com/wlsdn020416/cera/internal/daemon"
+	"github.com/wlsdn020416/cera/internal/envsetup"
 )
 
 var version = "0.0.0-dev"
@@ -143,6 +144,7 @@ func cmdDaemon(args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
+	envsetup.FixPath()
 	d := daemon.New(daemon.Config{Version: version})
 	err := d.Run(ctx)
 	if errors.Is(err, daemon.ErrRunning) {

@@ -13,6 +13,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/api"
 	"github.com/wlsdn020416/cera/internal/daemon"
 	"github.com/wlsdn020416/cera/internal/engine"
+	"github.com/wlsdn020416/cera/internal/envsetup"
 	"github.com/wlsdn020416/cera/internal/skillshare"
 	"github.com/wlsdn020416/cera/internal/store"
 )
@@ -29,9 +30,10 @@ type App struct {
 	mu    sync.Mutex
 	cli   *api.Client
 	notes notifier
+	setup *envsetup.Checker
 }
 
-func NewApp() *App { return &App{} }
+func NewApp() *App { return &App{setup: envsetup.New(openWindow)} }
 
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }
 
@@ -338,6 +340,19 @@ func (a *App) SaveWorkerSettings(settings engine.WorkerSettings) (engine.WorkerS
 	var out engine.WorkerSettings
 	err := a.call(60*time.Second, "worker.set", map[string]any{"settings": settings}, &out)
 	return out, err
+}
+
+// CheckSetup은 Cera가 쓰는 프로그램의 설치·로그인 상태다. 데몬이 없어도 동작한다.
+func (a *App) CheckSetup() []envsetup.Item { return a.setup.Check(a.ctx) }
+
+// FixSetup은 항목 하나를 한 단계 설정하고 새 상태를 돌려준다. 실행할 명령은 화면이 아니라 envsetup이 정한다.
+func (a *App) FixSetup(id string) ([]envsetup.Item, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Minute)
+	defer cancel()
+	if err := a.setup.Fix(ctx, id); err != nil {
+		return nil, err
+	}
+	return a.setup.Check(ctx), nil
 }
 
 // Skills는 AI 도구별 스킬 표와 skillshare로 동기화하면 바뀔 내용이다.

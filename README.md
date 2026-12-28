@@ -19,6 +19,15 @@ wails dev
 
 `wails doctor`에서 누락된 빌드 도구를 확인하고, 데몬 상태에서 hc 연결을 확인하세요. Wails가 프런트엔드 의존성을 설치합니다. 개발 모드 대신 앱을 빌드하려면 `app`에서 `wails build`를 실행하세요. 앱은 CLI 실행 파일을 환경 변수 `CERA_BIN`, 앱 옆, 개발 저장소의 `bin/`, PATH 순으로 찾습니다.
 
+## 처음 켤 때 환경 점검
+
+앱을 켜면 Git, hc, Claude Code, Codex, skillshare의 설치와 로그인 상태를 확인합니다. 빠진 것이 있으면 **환경 점검** 창에 실행할 명령이 나오고, 체크한 항목만 설정합니다. 상단의 **환경 점검** 버튼으로 언제든 다시 볼 수 있습니다.
+
+- 자동 설치는 Homebrew가 있을 때만 됩니다. Homebrew가 없거나 Windows이면 설치 안내 페이지를 엽니다.
+- 로그인은 터미널 창에서 직접 합니다. 마치고 앱으로 돌아오면 다시 확인합니다.
+- Codex와 skillshare는 선택 항목이라 **나중에**를 누르면 상태가 바뀔 때까지 다시 묻지 않습니다.
+- macOS에서 Finder나 Dock으로 켜도 Homebrew, `~/.local/bin`, 셸 설정의 PATH에서 프로그램을 찾습니다.
+
 ## 첫 프로젝트에서 변경 사항 합치기
 
 1. **폴더 열기**로 커밋이 있는 Git 저장소를 등록합니다. 합칠 브랜치(예를 들어 main)를 먼저 체크아웃하고 작업 내용을 커밋해 두세요. Git 저장소가 없는 폴더에서는 터미널만 쓸 수 있습니다.
@@ -88,7 +97,7 @@ CLI에서는 데몬을 시작할 때 환경 변수 `CERA_AUTO_MERGE_ROOT`에 신
 
 ### 여러 AI 도구의 스킬 함께 관리하기
 
-**⚙ 설정 → 스킬 공유**에서 스킬이 Claude, Codex, OpenCode 중 어디에 있는지 볼 수 있습니다. 동기화는 [skillshare](https://github.com/runkids/skillshare)(MIT)가 맡으며 Cera에 포함되어 있지 않으므로 따로 설치합니다.
+**⚙ 설정 → 스킬 공유**에서 스킬이 Claude, Codex, OpenCode 중 어디에 있는지 볼 수 있습니다. 동기화는 [skillshare](https://github.com/runkids/skillshare)(MIT)가 맡습니다. Cera에 포함되어 있지 않으므로 **환경 점검**에서 설정하거나 직접 설치합니다.
 
 ```sh
 brew install skillshare

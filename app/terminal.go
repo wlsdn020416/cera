@@ -31,27 +31,30 @@ func (a *App) OpenTerminal(address, title string) error {
 	if title = strings.TrimSpace(title); title == "" {
 		title = address
 	}
-	args := []string{"attach", "--history", "3000", address}
+	return openWindow(title, hcPath, "attach", "--history", "3000", address)
+}
+
+// openWindow는 터미널 창을 열어 명령을 실행한다. title에는 따옴표를 넣지 않는다.
+func openWindow(title string, args ...string) error {
 	switch goruntime.GOOS {
 	case "windows":
 		if wt, err := exec.LookPath("wt.exe"); err == nil {
-			return exec.Command(wt, append([]string{"-w", "cera", "new-tab", "--title", title, "--suppressApplicationTitle", hcPath}, args...)...).Start()
+			return exec.Command(wt, append([]string{"-w", "cera", "new-tab", "--title", title, "--suppressApplicationTitle"}, args...)...).Start()
 		}
-		return exec.Command("cmd.exe", append([]string{"/c", "start", title, hcPath}, args...)...).Start()
+		return exec.Command("cmd.exe", append([]string{"/c", "start", title}, args...)...).Start()
 	case "darwin":
-		// 주소는 위에서 검사했고 경로는 따옴표로 감싸므로 AppleScript 문자열에 그대로 넣어도 안전하다.
-		line := shellQuote(hcPath) + " " + strings.Join(args, " ")
-		script := `tell application "Terminal"
-	activate
-	do script "` + strings.ReplaceAll(line, `"`, `\"`) + `"
-end tell`
-		return exec.Command("osascript", "-e", script).Start()
+		quoted := make([]string, len(args))
+		for i, arg := range args {
+			quoted[i] = shellQuote(arg)
+		}
+		line := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(strings.Join(quoted, " "))
+		return exec.Command("osascript", "-e", "tell application \"Terminal\"\n\tactivate\n\tdo script \""+line+"\"\nend tell").Start()
 	default:
 		term, err := exec.LookPath("x-terminal-emulator")
 		if err != nil {
-			return errors.New("터미널 앱을 찾지 못했습니다. 터미널에서 hc attach " + address + " 를 실행하세요")
+			return errors.New("터미널 앱을 찾지 못했습니다. 터미널에서 직접 실행하세요: " + strings.Join(args, " "))
 		}
-		return exec.Command(term, append([]string{"-T", title, "-e", hcPath}, args...)...).Start()
+		return exec.Command(term, append([]string{"-T", title, "-e"}, args...)...).Start()
 	}
 }
 

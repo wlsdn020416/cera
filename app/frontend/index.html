@@ -19,6 +19,7 @@
       <div title="작업 토큰"><b>꿀통 · 작업</b> 측정 준비 중</div>
       <div title="조율 토큰"><b>밀랍통 · 조율</b> 측정 준비 중</div>
     </div>
+    <button id="setup" title="필요한 프로그램의 설치·로그인 상태 확인">환경 점검</button>
     <button id="settings" title="작업자 설정: 동시 작업 수, 권한, 스킬, MCP" aria-label="작업자 설정" disabled>⚙ 설정</button>
   </header>
   <div id="connection" role="status">데몬에 연결하는 중…</div>
@@ -159,6 +160,12 @@
     <header><span data-pixel="card"></span><h2 id="settings-title">작업자 설정</h2></header>
     <div id="settings-body"></div>
     <footer><p id="settings-status" role="status"></p><button id="refresh-settings">MCP 다시 확인</button><button id="close-settings">닫기</button><button class="cyan" id="save-settings">저장</button></footer>
+  </dialog>
+  <dialog id="setup-dialog" class="wide" aria-labelledby="setup-title">
+    <header><span data-pixel="card"></span><h2 id="setup-title">환경 점검</h2></header>
+    <ul id="setup-list"></ul>
+    <p id="setup-error" role="alert"></p>
+    <footer><p id="setup-status" role="status"></p><button id="setup-again">다시 확인</button><button id="setup-later">나중에</button><button class="cyan" id="setup-apply">선택한 항목 설정</button></footer>
   </dialog>
   <dialog id="remove-dialog" aria-labelledby="remove-title">
     <header><span data-pixel="folder"></span><h2 id="remove-title">목록에서 빼기</h2></header>

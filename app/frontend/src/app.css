@@ -233,3 +233,19 @@ dialog.wide { width: min(720px, 92vw); }
 .skill-share li[data-action=keep] { color:var(--muted) }
 #settings-body .skill-share > [role=status] { margin:8px 0; color:var(--scout) }
 .skill-buttons { display:flex; gap:6px }
+
+#setup[data-attention=true] { color:var(--honey); border-color:var(--honey) }
+#setup-list { margin:0; padding:6px 20px; list-style:none; max-height:56vh; overflow:auto }
+#setup-list li { padding:11px 0; border-bottom:1px solid var(--line) }
+#setup-list li:last-child { border-bottom:0 }
+#setup-list label { display:flex; align-items:center; gap:8px }
+#setup-list label small { color:var(--muted); font-size:12px }
+#setup-list label span { margin-left:auto; font-size:13px; color:var(--honey) }
+#setup-list li[data-state=ok] label span { color:var(--green) }
+#setup-list p { margin:5px 0 0; font-size:12px; line-height:1.5; color:var(--muted) }
+#setup-list code { display:block; margin-top:7px; padding:7px 9px; border-radius:5px; background:var(--raised); font:12px/1.5 Menlo,Consolas,monospace; color:var(--scout); overflow-wrap:anywhere; user-select:text }
+#setup-list button { margin-top:7px }
+#setup-error { margin:0 20px; white-space:pre-wrap }
+#setup-dialog footer { gap:8px; align-items:center }
+#setup-status { margin:0 auto 0 0; font-size:12px; color:var(--scout) }
+#setup-apply:enabled { background:var(--scout); border-color:var(--scout); color:#0e1414; font-weight:600 }
