@@ -69,11 +69,14 @@ func (d *Daemon) withEngine(fn func(ctx context.Context, e *engine.Engine, st *s
 }
 
 func (d *Daemon) engineRoutes(s *api.Server) {
-	// plan.create {project, goal, key}: 계획 판단(수십 초 걸릴 수 있다) → draft 실행
+	d.chatRoutes(s)
+
+	// plan.create {project, goal, key, chat}: 계획 판단(수십 초 걸릴 수 있다) → draft 실행
 	s.Handle("plan.create", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
 		var in struct {
 			Goal string `json:"goal"`
 			Key  string `json:"key"`
+			Chat string `json:"chat"` // 목표를 다듬은 대화 ID(선택)
 		}
 		if err := decode(p, &in); err != nil {
 			return nil, err
@@ -89,6 +92,9 @@ func (d *Daemon) engineRoutes(s *api.Server) {
 		run, _, err := e.CreatePlan(ctx, in.Goal)
 		if err != nil {
 			return nil, api.Errorf("plan_failed", "%v", err)
+		}
+		if err := st.ClaimChat(ctx, run.ID, in.Chat); err != nil {
+			d.log.Printf("run %d: chat usage: %v", run.ID, err)
 		}
 		v, err := d.runView(ctx, e, st, run.ID)
 		if err == nil && in.Key != "" {

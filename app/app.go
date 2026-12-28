@@ -14,6 +14,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/daemon"
 	"github.com/wlsdn020416/cera/internal/engine"
 	"github.com/wlsdn020416/cera/internal/envsetup"
+	"github.com/wlsdn020416/cera/internal/judge"
 	"github.com/wlsdn020416/cera/internal/skillshare"
 	"github.com/wlsdn020416/cera/internal/store"
 )
@@ -204,10 +205,17 @@ func (a *App) Runs(project string) ([]daemon.RunView, error) {
 	return out, err
 }
 
-// Plan은 목표로 계획을 세운다(판단 호출, 수십 초). key는 화면이 만든 멱등성 키.
-func (a *App) Plan(project, goal, key string) (daemon.RunView, error) {
+// GoalChat은 목표를 다듬는 대화에 답한다. chat은 화면이 만든 대화 ID.
+func (a *App) GoalChat(project, chat string, messages []judge.ChatMessage) (daemon.ChatView, error) {
+	var out daemon.ChatView
+	err := a.call(3*time.Minute, "goal.chat", map[string]any{"project": project, "chat": chat, "messages": messages}, &out)
+	return out, err
+}
+
+// Plan은 목표로 계획을 세운다(판단 호출, 수십 초). key는 화면이 만든 멱등성 키, chat은 목표를 다듬은 대화 ID(없으면 "").
+func (a *App) Plan(project, goal, key, chat string) (daemon.RunView, error) {
 	var out daemon.RunView
-	err := a.call(10*time.Minute, "plan.create", map[string]any{"project": project, "goal": goal, "key": key}, &out)
+	err := a.call(10*time.Minute, "plan.create", map[string]any{"project": project, "goal": goal, "key": key, "chat": chat}, &out)
 	return out, err
 }
 

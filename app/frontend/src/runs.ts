@@ -14,6 +14,7 @@ import { shortcuts } from './shortcuts'
 import { approvalPopup } from './approval'
 import { blockedPopup } from './blocked'
 import { notify } from './notify'
+import { goalChat } from './chat'
 import { taskPanel } from './taskpanel'
 import { terminalBar } from './terminal'
 import { byId, canDecide } from './ui'
@@ -54,7 +55,8 @@ export function workspace() {
   const canvas = hive(choose)
   const plan = planner(canvas.planning, useRun, updateRun)
   const settings = settingsDialog()
-  const goal = goalBox(text => plan.start(text))
+  const chat = goalChat((text, id) => plan.start(text, id))
+  const goal = goalBox(text => plan.start(text), text => chat.open(text))
   sessionNotices()
   // 확인 대기 작업이 생기면 가운데 팝업으로 알린다. 팝업을 띄울 때 그 작업을 골라 둔다.
   const approval = approvalPopup(id => {
@@ -114,6 +116,7 @@ export function workspace() {
     dropdown.disabled = !runs.length || busy
     plan.project(online ? project : '')
     goal.project(online ? project : '')
+    chat.project(online ? project : '')
     if (online) settings(project)
     byId('run-state').textContent = runStates.get(state) || state
     const tasks = run?.tasks ?? []

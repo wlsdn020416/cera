@@ -122,3 +122,18 @@ func (s *Store) ClaimPlanJudgment(ctx context.Context, runID, sinceMs int64) err
 		return err
 	})
 }
+
+// ClaimChat은 목표를 다듬은 대화의 사용량을 그 대화로 만든 실행에 붙인다. 이미 다른 실행에 붙은 것은 두고 간다.
+func (s *Store) ClaimChat(ctx context.Context, runID int64, chat string) error {
+	if chat == "" {
+		return nil
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE usage SET run_id=? WHERE (run_id IS NULL OR run_id=0) AND source IN
+			(SELECT 'judgment:'||id FROM judgments WHERE kind='chat' AND chat=?)`, runID, chat); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE judgments SET run_id=? WHERE kind='chat' AND chat=? AND (run_id IS NULL OR run_id=0)`, runID, chat)
+		return err
+	})
+}

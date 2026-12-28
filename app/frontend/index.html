@@ -83,7 +83,7 @@
       <span class="monitor-title"><span data-pixel="terminal"></span>터미널</span>
       <select id="recipient" aria-label="작업자·터미널 고르기" disabled><option>작업자 선택</option></select>
       <strong id="watching"></strong>
-      <button id="open-terminal" disabled title="Windows Terminal 창을 열어 이 터미널에 붙습니다. 창을 닫아도 에이전트는 계속 돕니다">↗ 터미널 열기</button>
+      <button id="open-terminal" disabled title="터미널 창을 열어 이 터미널에 붙습니다. 창을 닫아도 에이전트는 계속 돕니다">↗ 터미널 열기</button>
       <button id="close-session" hidden title="앱에서 띄운 이 터미널을 끝냅니다">터미널 닫기</button>
       <label class="filter-plain filter"><input id="all" type="checkbox" />다른 터미널도 보기</label>
     </header>
@@ -99,9 +99,26 @@
       <span class="goal-bee" data-bee="scout" aria-hidden="true"></span>
       <textarea id="prompt" rows="1" aria-label="정찰벌에게 맡길 일" placeholder="정찰벌에게 맡길 일을 적으세요. Enter를 누르면 계획을 세웁니다." spellcheck="false" disabled></textarea>
       <small><kbd>Enter</kbd> 계획 세우기　<kbd>Shift + Enter</kbd> 줄바꿈</small>
+      <button id="talk" disabled title="AI와 이야기하며 정찰벌에게 줄 목표를 씁니다">대화로 다듬기</button>
       <button id="send" disabled>계획 세우기 <span data-pixel="arrow"></span></button>
     </div>
   </footer>
+  <dialog id="chat-dialog" class="wide" aria-labelledby="chat-title">
+    <header><span data-bee="scout"></span><h2 id="chat-title">목표 다듬기</h2></header>
+    <div id="chat-body">
+      <div id="chat-log" role="log" aria-live="polite"></div>
+      <div id="chat-line">
+        <textarea id="chat-input" rows="2" aria-label="할 말" placeholder="예: 카페 주문 앱에 쿠폰 기능을 넣고 싶어" spellcheck="false"></textarea>
+        <button id="chat-say">보내기</button>
+      </div>
+      <div id="chat-draft" hidden>
+        <label for="chat-goal">정찰벌에게 줄 목표 (직접 고칠 수 있습니다)</label>
+        <textarea id="chat-goal" rows="7" spellcheck="false"></textarea>
+      </div>
+      <p id="chat-error" role="alert"></p>
+    </div>
+    <footer><p id="chat-status" role="status"></p><button id="chat-reset">새 대화</button><button id="chat-close">닫기</button><button class="cyan" id="chat-send">정찰벌에게 보내기</button></footer>
+  </dialog>
   <dialog id="planner" class="wide" aria-labelledby="plan-title">
     <header><span data-bee="scout"></span><h2 id="plan-title">정찰벌 계획</h2></header>
     <div id="plan-body">

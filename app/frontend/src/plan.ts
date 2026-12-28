@@ -27,6 +27,7 @@ export function planner(
   const list = element('ol')
   let project = ''
   let path = ''
+  let chat = '' // 목표를 다듬은 대화 ID(사용량을 실행에 붙인다)
   let draft: daemon.RunView | undefined
   let cards: PlanCard[] = []
   let busy = false
@@ -55,7 +56,8 @@ export function planner(
     for (const card of cards) card.lock(locked)
   }
 
-  function open(text = '', run?: daemon.RunView) {
+  function open(text = '', run?: daemon.RunView, from = '') {
+    chat = from
     auto.checked = false
     draft = undefined
     cards = []
@@ -155,7 +157,7 @@ export function planner(
     progress.textContent = '정찰벌이 계획을 세우고 있습니다. 수십 초 정도 걸릴 수 있습니다.'
     render()
     try {
-      const run = await Plan(path, goal.value.trim(), crypto.randomUUID())
+      const run = await Plan(path, goal.value.trim(), crypto.randomUUID(), chat)
       adopt(run, true)
       useRun(path, run)
     } catch (e) {
@@ -228,9 +230,9 @@ export function planner(
       render()
     },
     // 아래 입력창에서 맡긴 일: 정찰벌 창을 열고 바로 계획을 세운다.
-    start(text: string) {
+    start(text: string, from = '') {
       if (!project || busy || saving || dialog.open) return false
-      open(text)
+      open(text, undefined, from)
       submit.click()
       return true
     },

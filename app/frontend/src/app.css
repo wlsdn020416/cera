@@ -249,3 +249,18 @@ dialog.wide { width: min(720px, 92vw); }
 #setup-dialog footer { gap:8px; align-items:center }
 #setup-status { margin:0 auto 0 0; font-size:12px; color:var(--scout) }
 #setup-apply:enabled { background:var(--scout); border-color:var(--scout); color:#0e1414; font-weight:600 }
+
+#talk { height: 38px; padding: 0 12px; white-space: nowrap }
+#chat-body { padding:14px 20px; display:flex; flex-direction:column; gap:12px }
+#chat-log { height:30vh; overflow:auto; display:flex; flex-direction:column; gap:8px }
+#chat-log p { margin:0; padding:8px 12px; max-width:82%; border-radius:6px; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; user-select:text; background:var(--raised); align-self:flex-start }
+#chat-log p[data-role=user] { align-self:flex-end; border:1px solid var(--line); background:transparent }
+#chat-log p.hint { background:none; padding:0; max-width:none }
+#chat-line { display:flex; gap:8px; align-items:stretch }
+#chat-line textarea { flex:1; resize:none }
+#chat-draft label { display:block; margin-bottom:6px }
+#chat-draft textarea { width:100%; box-sizing:border-box; resize:vertical }
+#chat-error { margin:0; white-space:pre-wrap }
+#chat-error:empty { display:none }
+#chat-dialog footer { gap:8px; align-items:center }
+#chat-status { margin:0 auto 0 0; font-size:12px; color:var(--scout) }

@@ -557,6 +557,11 @@ func readFileLimit(path string, max int) string {
 
 // ---- 저장소 개요(계획 입력) ----
 
+// Overview는 정찰벌에게 주는 것과 같은 저장소 개요와 규칙이다.
+func (e *Engine) Overview() (summary, rules string) {
+	return repoSummary(e.cfg.Root), repoRules(e.cfg.Root)
+}
+
 func repoSummary(root string) string {
 	var b strings.Builder
 	entries, _ := os.ReadDir(root)
