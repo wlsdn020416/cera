@@ -60,7 +60,7 @@ func (e *Engine) runTaskCheck(ctx context.Context, t store.TaskRow) {
 		c.Data = nil
 	case !ok:
 		c.Data = map[string]any{"check": "fail", "commit": r.Commit, "output": path}
-		if t.Attempt+1 < e.cfg.MaxAttempts {
+		if t.Tries()+1 < e.cfg.MaxAttempts {
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			c.Type = "task.test_failed"

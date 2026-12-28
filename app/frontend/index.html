@@ -149,6 +149,16 @@
     </div>
     <footer><button id="blocked-later">나중에</button><button id="blocked-open">↗ 터미널 열기</button><button id="blocked-no">아니오</button><button id="blocked-always" hidden>항상 허용</button><button class="cyan" id="blocked-yes">예 <kbd>Enter</kbd></button></footer>
   </dialog>
+  <dialog id="resume-dialog" aria-labelledby="resume-title">
+    <header><span data-bee></span><h2 id="resume-title">중단된 작업을 이어서 할까요?</h2></header>
+    <div id="resume-body">
+      <p>재부팅이나 터미널 종료로 일벌이 사라졌습니다. 작업 폴더와 커밋은 남아 있습니다.</p>
+      <ul id="resume-list"></ul>
+      <p class="hint">이전 대화가 남아 있으면 그대로 이어 가고, 없으면 변경 내용을 확인한 뒤 이어서 합니다. 토큰을 사용합니다.</p>
+      <p id="resume-error" role="alert"></p>
+    </div>
+    <footer><button id="resume-later">나중에</button><button class="cyan" id="resume-go">이어서 하기</button></footer>
+  </dialog>
   <dialog id="approval-dialog" aria-labelledby="approval-title">
     <header><span data-bee></span><h2 id="approval-title">확인이 필요합니다</h2></header>
     <div id="approval-body">

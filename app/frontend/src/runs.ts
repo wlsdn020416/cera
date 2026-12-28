@@ -15,6 +15,7 @@ import { approvalPopup } from './approval'
 import { blockedPopup } from './blocked'
 import { notify } from './notify'
 import { goalChat } from './chat'
+import { resumePopup } from './resume'
 import { taskPanel } from './taskpanel'
 import { terminalBar } from './terminal'
 import { byId, canDecide } from './ui'
@@ -36,7 +37,7 @@ export function workspace() {
   const meter = byId('run-meter')
   const bar = byId<HTMLProgressElement>('run-bar')
   const attention = byId<HTMLButtonElement>('focus-waiting')
-  const needsInput = (t: store.TaskRow) => ['waiting_user', 'blocked', 'conflict', 'failed', 'timed_out', 'send_failed'].includes(t.state)
+  const needsInput = (t: store.TaskRow) => ['waiting_user', 'blocked', 'conflict', 'failed', 'timed_out', 'send_failed', 'interrupted'].includes(t.state)
   attention.onclick = () => {
     if (!run) return
     const index = run.tasks.findIndex(t => t.id === task?.id)
@@ -63,6 +64,7 @@ export function workspace() {
     const i = run?.tasks.findIndex(t => t.id === id) ?? -1
     if (i >= 0 && run?.tasks[i].id !== task?.id) choose(i)
   }, () => window.setTimeout(() => byId<HTMLButtonElement>('reject').click(), 150))
+  const resume = resumePopup(() => void refresh())
   folderOpener()
   projectRemover()
   const closeSession = byId<HTMLButtonElement>('close-session')
@@ -251,6 +253,7 @@ export function workspace() {
         show(runs.find(r => r.id === saved.run) ?? runs[0], true, saved)
       } else show(runs.find(r => r.id === run?.id) ?? runs[0])
       plan.sync(project, runs)
+      resume.check(project, runs)
     } catch (e) {
       if (request !== generation) return
       failure = '실행 조회 실패 · ' + errorText(e)
@@ -338,7 +341,7 @@ export function workspace() {
     for (let offset = 1; offset <= tasks.length; offset++) {
       const i = (index + offset) % tasks.length
       const state = tasks[i].state
-      if (['blocked', 'send_failed', 'timed_out'].includes(state) || canDecide(state)) return choose(i)
+      if (['blocked', 'send_failed', 'timed_out', 'interrupted'].includes(state) || canDecide(state)) return choose(i)
     }
     return false
   })

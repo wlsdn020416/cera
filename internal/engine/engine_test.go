@@ -52,6 +52,16 @@ func (f *fakeRT) Send(ctx context.Context, addr, text string) (SendOutcome, erro
 	f.sent = append(f.sent, addr+": "+text)
 	return SendOutcome{Delivered: "started", Turn: 2}, nil
 }
+func (f *fakeRT) Get(ctx context.Context, addr string) (*Worker, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, w := range f.byKey {
+		if w.Address == addr {
+			return &w, nil
+		}
+	}
+	return nil, nil
+}
 func (f *fakeRT) Stop(ctx context.Context, addr string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

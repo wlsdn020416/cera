@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wlsdn020416/cera/internal/store"
@@ -25,6 +26,8 @@ type Runtime interface {
 	Start(ctx context.Context, spec StartSpec) (Worker, error)
 	// FindByKey는 멱등성 키 라벨(cera.key)로 이미 띄운 작업자를 찾는다. 없으면 nil.
 	FindByKey(ctx context.Context, key string) (*Worker, error)
+	// Get은 주소의 터미널을 돌려준다. 없으면 nil.
+	Get(ctx context.Context, address string) (*Worker, error)
 	Send(ctx context.Context, address, text string) (SendOutcome, error)
 	Tail(ctx context.Context, address string, lines int) (string, error)
 	// Stop은 작업자 터미널을 끝내고 지운다(병합이 끝난 뒤 정리). 이미 없으면 nil.
@@ -44,6 +47,7 @@ type StartSpec struct {
 type Worker struct {
 	Address string
 	Live    bool
+	Lost    bool   // 살아 있지 않을 때: 프로그램이 스스로 끝난 게 아니라 재부팅 등으로 사라짐
 	Status  string // idle, working, done, blocked, error, ""(보고 안 함)
 	Kind    string // blocked일 때 permission, question, auth
 	Turn    uint64
@@ -58,6 +62,12 @@ type SendOutcome struct {
 
 // ErrBlocked는 작업자가 답을 기다리고 있어 전송하지 않았을 때 Runtime이 돌려준다.
 var ErrBlocked = errors.New("worker is waiting for an answer")
+
+// ErrOffline은 hc에 붙어 있지 않아 작업자를 다룰 수 없을 때 Runtime이 돌려준다.
+var ErrOffline = errors.New("not connected to herdr-core")
+
+// ErrGone은 말을 걸 작업자가 이미 없을 때다.
+var ErrGone = errors.New("작업자 터미널이 없습니다")
 
 // Git은 저장소 조작이다(기본 구현: internal/gitx).
 type Git interface {
@@ -235,6 +245,9 @@ type Engine struct {
 	notify func() // 상태가 바뀌면 부른다(데몬이 화면에 알린다)
 	now    func() time.Time
 
+	sessionOf func(store.TaskRow, store.Run) string // 이어 갈 수 있는 이전 대화 ID
+	held      atomic.Bool
+
 	kickc     chan struct{}
 	mu        sync.Mutex // step·보고·결정을 한 줄로 세운다
 	busy      map[string]bool
@@ -257,7 +270,7 @@ func New(cfg Config, st *store.Store, git Git, judge Judge, rt Runtime, logger *
 		notify = func() {}
 	}
 	return &Engine{cfg: cfg, st: st, git: git, judge: judge, rt: rt, log: logger, notify: notify, now: time.Now,
-		kickc: make(chan struct{}, 1), busy: map[string]bool{}, runChecks: runCheck, prepared: map[string]string{}}
+		kickc: make(chan struct{}, 1), busy: map[string]bool{}, runChecks: runCheck, sessionOf: findSession, prepared: map[string]string{}}
 }
 
 // Config는 현재 설정이다.

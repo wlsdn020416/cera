@@ -175,6 +175,11 @@ dialog.wide { width: min(720px, 92vw); }
 #blocked-msg { font: 12px/1.6 var(--font-mono); background: var(--base); border: 1px solid var(--line); padding: 10px 12px; max-height: 30vh; overflow: auto; white-space: pre-wrap; }
 #blocked-yes:enabled { background: var(--scout); border-color: var(--scout); color: #0e1414; font-weight: 600; }
 #blocked-yes kbd, #approval-approve kbd { color: inherit; background: transparent; border-color: currentColor; }
+#resume-body { padding:16px 20px; display:grid; gap:10px; overflow-wrap:anywhere }
+#resume-body .hint { padding:0; text-align:left }
+#resume-list { margin:0; padding-left:20px; max-height:30vh; overflow:auto }
+#resume-error { white-space:pre-wrap }
+#resume-error:empty { display:none }
 #approval-dialog { width: min(500px, 90vw); }
 #approval-body { padding: 16px 20px; display: grid; gap: 10px; overflow-wrap: anywhere; min-width: 0; }
 #approval-body > * { margin: 0; }

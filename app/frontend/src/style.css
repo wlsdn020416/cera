@@ -130,8 +130,8 @@ main {
 [data-state=tested] .badge, .badge[data-state=tested] { color: var(--scout); }
 :is([data-state=waiting_user], [data-state=merged]) .badge,
 .badge:is([data-state=waiting_user], [data-state=merged]) { color: var(--green); }
-:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=conflict]) .badge,
-.badge:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=conflict]) { color: var(--red); }
+:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=interrupted], [data-state=conflict]) .badge,
+.badge:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=interrupted], [data-state=conflict]) { color: var(--red); }
 
 @media (max-width: 1000px) {
   .hud, .gauges { gap: 10px; }

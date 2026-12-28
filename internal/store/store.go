@@ -128,6 +128,11 @@ ALTER TABLE runs ADD COLUMN auto_merge INTEGER NOT NULL DEFAULT 0 CHECK(auto_mer
 -- 목표를 다듬은 대화의 ID. 계획을 세우면 그 실행에 사용량을 붙인다.
 ALTER TABLE judgments ADD COLUMN chat TEXT NOT NULL DEFAULT '';
 `,
+	`
+-- 중단된 작업을 이어서 한 횟수(시도 한도와 모델 크기에서 뺀다)와, 다음 배정에서 이전 대화를 이어 갈지.
+ALTER TABLE tasks ADD COLUMN resumes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN resume INTEGER NOT NULL DEFAULT 0;
+`,
 }
 
 // Open은 dir(.cera 폴더)을 만들고 DB를 열어 최신 스키마로 올린다.

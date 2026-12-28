@@ -56,6 +56,8 @@ type TaskRow struct {
 	Model            string   `json:"model,omitempty"` // 마지막으로 띄운 작업자의 모델 표시
 	State            string   `json:"state"`
 	Attempt          int      `json:"attempt"`
+	Resumes          int      `json:"resumes,omitempty"` // 중단 뒤 이어서 한 횟수. 시도 번호에는 들어가지만 실패로 세지 않는다
+	Resume           bool     `json:"-"`                 // 다음 배정에서 이전 대화를 이어 간다
 	Worktree         string   `json:"worktree,omitempty"`
 	Branch           string   `json:"branch,omitempty"`
 	Terminal         string   `json:"terminal,omitempty"`
@@ -237,13 +239,16 @@ func (s *Store) MarkLanded(ctx context.Context, id int64, into, commit string, d
 }
 
 const taskCols = `id, run_id, seq, title, spec_path, scope, depends_on, agent, check_cmd, state, attempt,
- COALESCE(worktree,''), COALESCE(branch,''), COALESCE(terminal,''), COALESCE(session_id,''), start_turn, note, updated_ms, spec_body, dispatch_failures, work_started_ms, size, model`
+ COALESCE(worktree,''), COALESCE(branch,''), COALESCE(terminal,''), COALESCE(session_id,''), start_turn, note, updated_ms, spec_body, dispatch_failures, work_started_ms, size, model, resumes, resume`
+
+// Tries는 중단을 뺀 시도 번호다(0부터). 시도 한도와 모델 크기는 이 값으로 정한다.
+func (t TaskRow) Tries() int { return max(t.Attempt-t.Resumes, 0) }
 
 func scanTask(sc interface{ Scan(...any) error }) (TaskRow, error) {
 	var t TaskRow
 	var scope, deps string
 	err := sc.Scan(&t.ID, &t.RunID, &t.Seq, &t.Title, &t.SpecPath, &scope, &deps, &t.Agent, &t.Check, &t.State, &t.Attempt,
-		&t.Worktree, &t.Branch, &t.Terminal, &t.SessionID, &t.StartTurn, &t.Note, &t.Updated, &t.SpecBody, &t.DispatchFailures, &t.WorkStarted, &t.Size, &t.Model)
+		&t.Worktree, &t.Branch, &t.Terminal, &t.SessionID, &t.StartTurn, &t.Note, &t.Updated, &t.SpecBody, &t.DispatchFailures, &t.WorkStarted, &t.Size, &t.Model, &t.Resumes, &t.Resume)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
@@ -313,7 +318,7 @@ type Change struct {
 	Data    any
 }
 
-var taskSettable = []string{"dispatch_failures", "work_started_ms", "attempt", "worktree", "branch", "terminal", "session_id", "start_turn", "note", "agent", "model"}
+var taskSettable = []string{"dispatch_failures", "work_started_ms", "attempt", "worktree", "branch", "terminal", "session_id", "start_turn", "note", "agent", "model", "resumes", "resume"}
 
 // UpdateTask는 조건부 전이를 한 트랜잭션으로 한다. 상태가 기대와 다르면 ErrStale.
 func (s *Store) UpdateTask(ctx context.Context, id int64, c Change) (TaskRow, error) {

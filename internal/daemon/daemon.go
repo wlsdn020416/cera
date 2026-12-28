@@ -36,14 +36,15 @@ type Daemon struct {
 	started time.Time
 	stop    context.CancelFunc
 
-	mu       sync.Mutex
-	hcc      *hc.Client
-	hcErr    string
-	terms    map[string]hc.Terminal
-	projects map[string]*store.Store // 등록 경로 → 저장소 (복원 실패 시 nil)
-	subs     map[*api.Conn]*subscription
-	sent     *recent // worker.send 멱등성 키(최근 것만)
-	liveSeq  uint64
+	mu         sync.Mutex
+	hcc        *hc.Client
+	hcErr      string
+	terms      map[string]hc.Terminal
+	termsKnown bool                    // hc에서 터미널 목록을 한 번이라도 받았는지
+	projects   map[string]*store.Store // 등록 경로 → 저장소 (복원 실패 시 nil)
+	subs       map[*api.Conn]*subscription
+	sent       *recent // worker.send 멱등성 키(최근 것만)
+	liveSeq    uint64
 
 	engines map[string]*engine.Engine     // 프로젝트 경로 → 엔진
 	stops   map[string]context.CancelFunc // 프로젝트 경로 → 엔진·측정 루프 멈추기(목록에서 뺄 때)
@@ -177,6 +178,7 @@ func (d *Daemon) followHC(ctx context.Context) error {
 	}
 	d.setHC(c, nil)
 	d.resetTerms(snap.Terminals)
+	go d.startEngines(ctx) // 목록을 받은 뒤, 이어 갈 실행이 있는 프로젝트의 엔진을 띄운다
 	d.log.Printf("hc %s connected, %d terminals", c.Hello().Version, len(snap.Terminals))
 	return d.readHC(ctx, c, ev.Next, 45*time.Second)
 }
@@ -240,11 +242,7 @@ func (d *Daemon) setHC(c *hc.Client, err error) {
 	}
 	st := d.hcStatusLocked()
 	d.broadcastLocked(liveEvent{Type: "hc", HC: &st}, "")
-	ctx := d.runCtx
 	d.mu.Unlock()
-	if c != nil && ctx != nil {
-		go d.startEngines(ctx) // hc에 붙으면 이어 갈 실행이 있는 프로젝트의 엔진을 띄운다
-	}
 }
 
 func (d *Daemon) hcStatusLocked() HCStatus {
@@ -258,6 +256,7 @@ func (d *Daemon) resetTerms(list []hc.Terminal) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	old := d.terms
+	d.termsKnown = true
 	d.terms = make(map[string]hc.Terminal, len(list))
 	for _, t := range list {
 		d.terms[t.Address] = t
@@ -279,7 +278,29 @@ func (d *Daemon) resetTerms(list []hc.Terminal) {
 		for _, t := range list {
 			d.workerChanged(t, true)
 		}
+		d.reconcileAll()
 	}()
+}
+
+// reconcileAll은 새 터미널 목록으로 이미 떠 있는 엔진들을 맞춘다.
+func (d *Daemon) reconcileAll() {
+	type pair struct {
+		e *engine.Engine
+		w []engine.Worker
+	}
+	d.mu.Lock()
+	ctx := d.runCtx
+	var all []pair
+	for p, e := range d.engines {
+		all = append(all, pair{e, d.workersLocked(p)})
+	}
+	d.mu.Unlock()
+	if ctx == nil {
+		return
+	}
+	for _, x := range all {
+		x.e.Reconcile(ctx, x.w)
+	}
 }
 
 func (d *Daemon) liveTerm(addr string) (hc.Terminal, bool) {

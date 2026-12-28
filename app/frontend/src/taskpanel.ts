@@ -92,7 +92,7 @@ export function taskPanel(changed: (project: string, task?: store.TaskRow) => vo
   const approve = byId<HTMLButtonElement>('approve')
   const reject = byId<HTMLButtonElement>('reject')
   const retry = byId<HTMLButtonElement>('retry-task')
-  const canRetry = (state: string) => state === 'failed' || state === 'send_failed' || state === 'timed_out'
+  const canRetry = (state: string) => state === 'failed' || state === 'send_failed' || state === 'timed_out' || state === 'interrupted'
   const comment = byId<HTMLInputElement>('comment')
   const cancel = byId<HTMLButtonElement>('cancel')
   const error = byId('decision-error')
@@ -113,6 +113,7 @@ export function taskPanel(changed: (project: string, task?: store.TaskRow) => vo
     byId('decision').hidden = !task || !(canDecide(task.state) || again)
     approve.hidden = reject.hidden = again
     retry.hidden = !again
+    retry.textContent = task?.state === 'interrupted' ? '▶ 이어서 하기' : '↻ 다시 시도'
     approve.disabled = reject.disabled = retry.disabled = busy || !ready
     comment.readOnly = cancel.disabled = busy
   }
