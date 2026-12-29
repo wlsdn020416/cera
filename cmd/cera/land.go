@@ -46,7 +46,7 @@ func cmdLand(args []string) error {
 			return err
 		}
 		if len(runs) == 0 {
-			return errors.New("대상 실행이 없습니다 (cera runs 로 목록 보기)")
+			return errors.New("대상 실행이 없습니다 (cera runs로 확인)")
 		}
 		id = runs[0].ID
 	}

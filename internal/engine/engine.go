@@ -353,7 +353,7 @@ func (e *Engine) CreatePlan(ctx context.Context, goal string) (store.Run, []stor
 	return e.CreatePlanFor(ctx, goal, goal)
 }
 
-// CreatePlanFor는 brief로 계획하고 실행 목록에는 goal로 남긴다(단계처럼 정찰벌에게 줄 글이 길 때).
+// CreatePlanFor는 brief로 계획하고 실행 목록에는 goal로 남긴다.
 func (e *Engine) CreatePlanFor(ctx context.Context, goal, brief string) (store.Run, []store.TaskRow, error) {
 	goal = strings.TrimSpace(goal)
 	if goal == "" {
@@ -576,7 +576,7 @@ func readFileLimit(path string, max int) string {
 
 // ---- 저장소 개요(계획 입력) ----
 
-// Overview는 정찰벌에게 주는 것과 같은 저장소 개요와 규칙이다.
+// Overview는 계획에 쓰는 저장소 개요와 규칙이다.
 func (e *Engine) Overview() (summary, rules string) {
 	return repoSummary(e.cfg.Root), repoRules(e.cfg.Root)
 }

@@ -97,7 +97,7 @@ func cmdPlan(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Println("계획을 세우는 중입니다(판단 호출, 수십 초 걸릴 수 있음)…")
+	fmt.Println("계획 작성 중… (수십 초 소요)")
 	var v daemon.RunView
 	if err := call(10*time.Minute, "plan.create", map[string]any{"project": project, "goal": goal, "key": newKey()}, &v); err != nil {
 		return err
@@ -107,7 +107,7 @@ func cmdPlan(args []string) error {
 		fmt.Printf("  지시 파일 #%d: %s\n", t.ID, t.SpecPath)
 	}
 	if !*yes {
-		fmt.Printf("\n이 계획으로 실행할까요? 지시 파일을 고친 뒤 실행해도 됩니다. [y/N] ")
+		fmt.Printf("\n지시 파일을 먼저 수정할 수 있습니다. 지금 실행할까요? [y/N] ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" && a != "ㅛ" {
 			fmt.Printf("실행하지 않았습니다. 나중에: cera run %d\n", v.ID)
@@ -141,7 +141,7 @@ func cmdRun(args []string, method string) error {
 				return runOp(method, r.ID, project)
 			}
 		}
-		return errors.New("대상 실행이 없습니다 (cera runs 로 목록 보기)")
+		return errors.New("대상 실행이 없습니다 (cera runs로 확인)")
 	}
 	id, _, err := parseID(args, "실행")
 	if err != nil {
@@ -237,7 +237,7 @@ func cmdSend(args []string) error {
 	var r engine.SendResult
 	if err := call(time.Minute, "task.send", map[string]any{"project": project, "task": id, "text": text, "key": newKey()}, &r); err != nil {
 		if api.IsKind(err, "blocked") {
-			return errors.New("작업자가 답을 기다리고 있습니다. 터미널에서 먼저 답해 주세요")
+			return errors.New("답변 대기 중입니다. 터미널에서 먼저 답하세요")
 		}
 		return err
 	}

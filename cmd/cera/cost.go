@@ -12,7 +12,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
-// cmdCost: cera cost [실행 번호] [--json]. 꿀(작업자)·밀랍(판단 호출) 토큰을 보여 준다.
+// cmdCost: cera cost [실행 번호] [--json]. 작업·판단 토큰 사용량.
 func cmdCost(args []string) error {
 	project, err := needProject()
 	if err != nil {
@@ -49,7 +49,7 @@ func cmdCost(args []string) error {
 		fmt.Printf("\nCodex 사용 한도: %d시간 %.0f%%, 주간 %.0f%% (주간 초기화 %s)\n",
 			l.PrimaryWindowMin/60, l.PrimaryPercent, l.WeeklyPercent, time.Unix(l.WeeklyResets, 0).Format("01-02 15:04"))
 	}
-	fmt.Println("\n토큰 = 입력 + 캐시 쓰기 + 캐시 읽기 + 출력. 작업자 기록은 15초마다 읽습니다.")
+	fmt.Println("\n작업 기록은 15초마다 갱신됩니다.")
 	return nil
 }
 
@@ -61,9 +61,9 @@ func printCost(c store.Cost) {
 		}
 		return fmt.Sprintf("%.1f%%", float64(n)*100/float64(all))
 	}
-	fmt.Printf("  꿀(작업자)       %12s  %6s  세션 %d\n", num(c.Honey.Total), pct(c.Honey.Total), c.Honey.Calls)
-	fmt.Printf("  밀랍(판단 호출)  %12s  %6s  호출 %d\n", num(c.Wax.Total), pct(c.Wax.Total), c.Wax.Calls)
-	fmt.Printf("    캐시 아닌 입력 %s, 출력 %s, 캐시 읽기 %s, 캐시 쓰기 %s\n",
+	fmt.Printf("  작업  %12s  %6s  세션 %d\n", num(c.Honey.Total), pct(c.Honey.Total), c.Honey.Calls)
+	fmt.Printf("  판단  %12s  %6s  호출 %d\n", num(c.Wax.Total), pct(c.Wax.Total), c.Wax.Calls)
+	fmt.Printf("    입력(캐시 제외) %s, 출력 %s, 캐시 읽기 %s, 캐시 쓰기 %s\n",
 		num(c.Wax.Input+c.Honey.Input), num(c.Wax.Output+c.Honey.Output), num(c.Wax.CacheRead+c.Honey.CacheRead), num(c.Wax.CacheWrite+c.Honey.CacheWrite))
 	ids := make([]int64, 0, len(c.ByTask))
 	for id := range c.ByTask {

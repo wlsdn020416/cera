@@ -71,7 +71,7 @@ func (a *App) SetNotifications(on bool) error {
 	if !on {
 		return nil
 	}
-	return runtime.SendNotification(a.ctx, runtime.NotificationOptions{ID: "cera-enabled", Title: "Cera 알림을 켰습니다", Body: "작업자가 답을 기다리거나 확인이 필요하면 여기로 알려 드립니다."})
+	return runtime.SendNotification(a.ctx, runtime.NotificationOptions{ID: "cera-enabled", Title: "Cera 알림을 켰습니다", Body: "답변이나 확인이 필요하면 알려 드립니다."})
 }
 
 // Notify는 Windows 알림을 하나 보낸다. 꺼져 있으면 아무것도 하지 않는다(등록도 하지 않는다).
