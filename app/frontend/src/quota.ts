@@ -9,7 +9,7 @@ function period(minutes: number, q: Messages['quota']) {
   return q.minutes(minutes)
 }
 
-function time(ms: number | null, q: Messages['quota']) {
+function time(ms: number | null | undefined, q: Messages['quota']) {
   if (ms == null) return q.unknown
   return new Date(ms).toLocaleString(language(), { dateStyle: 'short', timeStyle: 'short' })
 }

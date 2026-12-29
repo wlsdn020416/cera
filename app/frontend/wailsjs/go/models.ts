@@ -1,64 +1,16 @@
-export namespace quota {
-	export class Bucket {
-	    id: string;
-	    name: string;
-	    window_min: number | null;
-	    used_percent: number | null;
-	    resets_ms: number | null;
-
-	    static createFrom(source: any = {}) {
-	        return new Bucket(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.window_min = source["window_min"];
-	        this.used_percent = source["used_percent"];
-	        this.resets_ms = source["resets_ms"];
-	    }
-	}
-
-	export class Agent {
-	    agent: "claude" | "codex";
-	    state: "ok" | "stale" | "unknown" | "login" | "unsupported" | "error";
-	    source: "app-server" | "statusline" | "log" | "";
-	    observed_ms: number;
-	    allowed: boolean | null;
-	    error: string;
-	    buckets: Bucket[];
-
-	    static createFrom(source: any = {}) {
-	        return new Agent(source);
-	    }
-
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.agent = source["agent"];
-	        this.state = source["state"];
-	        this.source = source["source"];
-	        this.observed_ms = source["observed_ms"];
-	        this.allowed = source["allowed"];
-	        this.error = source["error"];
-	        this.buckets = (source["buckets"] ?? []).map(Bucket.createFrom);
-	    }
-	}
-}
-
 export namespace agents {
-
+	
 	export class Settings {
 	    chat: string;
 	    plan: string;
 	    review: string;
 	    worker: string;
 	    auto_switch: boolean;
-
+	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
 	    }
-
+	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.chat = source["chat"];
@@ -990,6 +942,73 @@ export namespace meter {
 	        this.weekly_resets_at = source["weekly_resets_at"];
 	        this.seen_ms = source["seen_ms"];
 	    }
+	}
+
+}
+
+export namespace quota {
+	
+	export class Bucket {
+	    id: string;
+	    name: string;
+	    window_min?: number;
+	    used_percent?: number;
+	    resets_ms?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Bucket(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.window_min = source["window_min"];
+	        this.used_percent = source["used_percent"];
+	        this.resets_ms = source["resets_ms"];
+	    }
+	}
+	export class Agent {
+	    agent: string;
+	    state: string;
+	    source: string;
+	    observed_ms: number;
+	    allowed?: boolean;
+	    error: string;
+	    buckets: Bucket[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Agent(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.agent = source["agent"];
+	        this.state = source["state"];
+	        this.source = source["source"];
+	        this.observed_ms = source["observed_ms"];
+	        this.allowed = source["allowed"];
+	        this.error = source["error"];
+	        this.buckets = this.convertValues(source["buckets"], Bucket);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }

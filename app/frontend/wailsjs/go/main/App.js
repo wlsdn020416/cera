@@ -6,14 +6,6 @@ export function AbortSync(arg1, arg2) {
   return window['go']['main']['App']['AbortSync'](arg1, arg2);
 }
 
-export function Quota() {
-  return window['go']['main']['App']['Quota']();
-}
-
-export function RefreshQuota(arg1) {
-  return window['go']['main']['App']['RefreshQuota'](arg1);
-}
-
 export function AgentSettings() {
   return window['go']['main']['App']['AgentSettings']();
 }
@@ -148,6 +140,14 @@ export function Plan(arg1, arg2, arg3, arg4) {
 
 export function PlanStage(arg1, arg2, arg3) {
   return window['go']['main']['App']['PlanStage'](arg1, arg2, arg3);
+}
+
+export function Quota() {
+  return window['go']['main']['App']['Quota']();
+}
+
+export function RefreshQuota(arg1) {
+  return window['go']['main']['App']['RefreshQuota'](arg1);
 }
 
 export function RemoveProject(arg1) {
