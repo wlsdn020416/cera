@@ -152,22 +152,29 @@ func (a *App) Send(address, text, key string) (daemon.SendResult, error) {
 	return r, err
 }
 
-// findCera는 데몬을 띄울 cera 실행 파일을 찾는다: CERA_BIN, 앱 옆, 개발 중이면 저장소 bin/, PATH.
+// findCera는 데몬을 띄울 cera 실행 파일을 찾는다: CERA_BIN, 앱 옆(설치된 앱), 개발 중이면 저장소 bin/, PATH.
 func findCera() string {
+	exe, _ := os.Executable()
+	return findCeraFor(exe)
+}
+
+// findCeraFor는 앱 자신(self)은 고르지 않는다. 대소문자를 구분하지 않는 파일시스템에서 앱 이름이 Cera이면
+// cera로도 열려서, 앱이 데몬 대신 자기 자신을 끝없이 띄우게 된다.
+func findCeraFor(self string) string {
 	name := "cera"
 	if os.PathSeparator == '\\' {
 		name = "cera.exe"
 	}
-	if p := os.Getenv("CERA_BIN"); p != "" {
+	if p := os.Getenv("CERA_BIN"); p != "" && !sameFile(p, self) {
 		return p
 	}
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		if p := filepath.Join(dir, name); fileExists(p) {
+	if self != "" {
+		dir := filepath.Dir(self)
+		if p := filepath.Join(dir, name); fileExists(p) && !sameFile(p, self) {
 			return p
 		}
 		for d := dir; ; d = filepath.Dir(d) {
-			if p := filepath.Join(d, "bin", name); fileExists(p) && fileExists(filepath.Join(d, "go.mod")) {
+			if p := filepath.Join(d, "bin", name); fileExists(p) && fileExists(filepath.Join(d, "go.mod")) && !sameFile(p, self) {
 				return p
 			}
 			if filepath.Dir(d) == d {
@@ -175,10 +182,16 @@ func findCera() string {
 			}
 		}
 	}
-	if p, err := exec.LookPath(name); err == nil {
+	if p, err := exec.LookPath(name); err == nil && !sameFile(p, self) {
 		return p
 	}
 	return ""
+}
+
+func sameFile(a, b string) bool {
+	x, errA := os.Stat(a)
+	y, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(x, y)
 }
 
 func fileExists(p string) bool {

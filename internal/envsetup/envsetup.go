@@ -69,6 +69,7 @@ func New(terminal func(title string, args ...string) error) *Checker {
 
 // Check는 모든 항목을 함께 확인한다. 아무것도 바꾸지 않는다.
 func (c *Checker) Check(ctx context.Context) []Item {
+	RefreshPath() // 방금 설치한 프로그램도 앱을 다시 켜지 않고 찾는다
 	checks := []func(context.Context) Item{c.git, c.hc, c.claude, c.codex, c.skillshare}
 	items := make([]Item, len(checks))
 	var wg sync.WaitGroup

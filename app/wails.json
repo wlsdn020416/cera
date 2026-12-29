@@ -8,5 +8,10 @@
   "frontend:dev:serverUrl": "auto",
   "author": {
     "name": "wlsdn020416"
+  },
+  "info": {
+    "companyName": "Cera",
+    "productName": "Cera",
+    "productVersion": "0.1.0"
   }
 }

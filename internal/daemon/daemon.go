@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/wlsdn020416/cera/internal/api"
 	"github.com/wlsdn020416/cera/internal/engine"
+	"github.com/wlsdn020416/cera/internal/envsetup"
 	"github.com/wlsdn020416/cera/internal/hc"
 	"github.com/wlsdn020416/cera/internal/store"
 )
@@ -126,6 +128,9 @@ func (d *Daemon) Run(ctx context.Context) error {
 	var watcher sync.WaitGroup
 	watcher.Go(func() { d.watchHC(ctx) })
 	watcher.Go(func() { d.watchTrust(ctx) })
+	if runtime.GOOS == "windows" {
+		watcher.Go(func() { watchPath(ctx) })
+	}
 	srv := api.NewServer()
 	d.routes(srv)
 	err = srv.Serve(ctx, l)
@@ -141,6 +146,20 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.mu.Unlock()
 	d.log.Printf("stopped")
 	return err
+}
+
+// watchPath는 데몬이 뜬 뒤 설치한 hc, claude, codex를 데몬을 다시 켜지 않고 찾게 한다(Windows).
+func watchPath(ctx context.Context) {
+	t := time.NewTicker(10 * time.Second)
+	defer t.Stop()
+	for {
+		envsetup.RefreshPath()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // ---- hc 감시 ----
