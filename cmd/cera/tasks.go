@@ -60,7 +60,7 @@ func parseID(args []string, what string) (int64, []string, error) {
 }
 
 func printRun(v daemon.RunView) {
-	fmt.Printf("실행 #%d [%s] %s\n", v.ID, v.State, v.Goal)
+	fmt.Printf("실행 #%d [%s] %s\n", v.ID, v.State, v.Title)
 	if v.Summary != "" {
 		fmt.Println("  " + v.Summary)
 	}
