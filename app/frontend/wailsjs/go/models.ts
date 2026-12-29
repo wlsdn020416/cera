@@ -1,3 +1,51 @@
+export namespace quota {
+	export class Bucket {
+	    id: string;
+	    name: string;
+	    window_min: number | null;
+	    used_percent: number | null;
+	    resets_ms: number | null;
+
+	    static createFrom(source: any = {}) {
+	        return new Bucket(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.window_min = source["window_min"];
+	        this.used_percent = source["used_percent"];
+	        this.resets_ms = source["resets_ms"];
+	    }
+	}
+
+	export class Agent {
+	    agent: "claude" | "codex";
+	    state: "ok" | "stale" | "unknown" | "login" | "unsupported" | "error";
+	    source: "app-server" | "statusline" | "log" | "";
+	    observed_ms: number;
+	    allowed: boolean | null;
+	    error: string;
+	    buckets: Bucket[];
+
+	    static createFrom(source: any = {}) {
+	        return new Agent(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.agent = source["agent"];
+	        this.state = source["state"];
+	        this.source = source["source"];
+	        this.observed_ms = source["observed_ms"];
+	        this.allowed = source["allowed"];
+	        this.error = source["error"];
+	        this.buckets = (source["buckets"] ?? []).map(Bucket.createFrom);
+	    }
+	}
+}
+
 export namespace agents {
 
 	export class Settings {

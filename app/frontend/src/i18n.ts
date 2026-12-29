@@ -269,6 +269,15 @@ const ko = {
     needComment: '고칠 점을 입력해 주세요.',
     howResolve: (branch: string) => '실행 브랜치 ' + branch + '의 최신 내용을 이 작업 브랜치에 병합하고, 양쪽 변경을 모두 살려 충돌을 푼 뒤 검사를 통과시켜 커밋해 주세요.',
   },
+  quota: {
+    title: '사용 한도 현황', refresh: '새로 고침', hint: 'Claude는 Cera 작업자가 일할 때 갱신됩니다.',
+    state: { ok: '정상', stale: '오래된 정보', unknown: '정보 없음', login: '로그인 필요', unsupported: '지원 안 됨', error: '조회 실패' },
+    previous: '지난 값 표시 중', unavailable: '지금은 쓸 수 없음', unknown: '모름',
+    source: { 'app-server': 'Codex app-server', statusline: 'Claude 상태 표시줄', log: '로그' },
+    updated: '마지막 갱신', from: '출처', reset: '초기화', used: '사용률',
+    days: (n: number) => n + '일', hours: (n: number) => n + '시간', minutes: (n: number) => n + '분',
+    failed: '한도를 갱신하지 못했습니다.', loading: '한도 조회 중…',
+  },
   settings: {
     language: '언어',
     languageSystem: '시스템 설정',
@@ -749,6 +758,15 @@ const en: Messages = {
     resultUnread: 'Could not read the review result.',
     needComment: 'Write what to fix.',
     howResolve: branch => 'Merge the latest run branch ' + branch + ' into this task branch, resolve the conflicts keeping both sides, make the check pass, and commit.',
+  },
+  quota: {
+    title: 'Current usage', refresh: 'Refresh', hint: 'Claude usage updates when a Cera worker runs.',
+    state: { ok: 'Up to date', stale: 'Out of date', unknown: 'No data', login: 'Sign in required', unsupported: 'Unsupported', error: 'Lookup failed' },
+    previous: 'Showing previous values', unavailable: 'Unavailable right now', unknown: 'Unknown',
+    source: { 'app-server': 'Codex app-server', statusline: 'Claude status line', log: 'Log' },
+    updated: 'Last updated', from: 'Source', reset: 'Resets', used: 'Used',
+    days: n => n === 1 ? '1 day' : n + ' days', hours: n => n === 1 ? '1 hour' : n + ' hours', minutes: n => n === 1 ? '1 minute' : n + ' minutes',
+    failed: 'Could not refresh usage limits.', loading: 'Checking usage…',
   },
   settings: {
     language: 'Language',

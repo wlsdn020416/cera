@@ -375,6 +375,19 @@ dialog.wide { width: min(720px, 92vw); }
 
 #settings-dialog .tabs { overflow-x: auto; }
 #settings-dialog .tabs button { flex-shrink: 0; white-space: nowrap; }
+#pane-agents > p:empty { display: none; }
+#pane-agents .quota { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.quota-line, .quota-usage { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.quota-agent { display: grid; gap: 7px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.quota-meta { font-size: 12px; color: var(--muted); }
+.quota-ok { color: var(--scout); }
+.quota-warning { color: var(--honey); }
+.quota-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; gap: 4px 12px; padding: 8px; background: var(--base); }
+.quota-row .quota-meta { grid-column: 1 / -1; }
+.quota-usage { justify-content: flex-end; }
+.quota-usage progress { appearance: none; flex: 1; min-width: 40px; width: 0; height: 10px; border: 1px solid var(--line); }
+.quota-usage progress::-webkit-progress-bar { background: var(--surface); }
+.quota-usage progress::-webkit-progress-value { background: repeating-linear-gradient(to right, var(--scout) 0 6px, transparent 6px 8px); }
 #pane-agents .agent-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px; }
 #pane-agents select { min-width: 132px; }
 #pane-agents [role=status] { margin: 0; font-size: 12px; color: var(--muted); }
