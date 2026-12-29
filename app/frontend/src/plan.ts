@@ -11,10 +11,11 @@ const editable = (run: daemon.RunView) => run.state === 'draft' && run.tasks.eve
 // 정찰벌 창: 계획을 세우고, 초안을 고치고, 실행한다.
 // 초안은 고칠 때마다 바로 저장한다. 저장은 한 번에 하나씩 보내고, 실행·닫기는 저장이 모두 끝난 뒤에 한다.
 export function planner(
-  planning: (value: boolean) => void,
   useRun: (path: string, run: daemon.RunView) => void,
   edited: (path: string, run: daemon.RunView) => void,
+  chosen: () => void,
 ) {
+  const autos = new Map<string, boolean>() // 초안마다 고른 조건부 자동 병합. 대화의 카드에서 바로 실행할 때도 쓴다
   const dialog = byId<HTMLDialogElement>('planner')
   const goal = byId<HTMLTextAreaElement>('goal')
   const close = byId<HTMLButtonElement>('close')
@@ -62,7 +63,6 @@ export function planner(
     submit.textContent = draft ? '이대로 실행' : '계획 세우기'
     submit.disabled = busy || !goal.value.trim() || !project || project !== path ||
       (!!draft && !['draft', 'queued', 'paused'].includes(draft.state))
-    planning(busy && !draft)
     flight.hidden = !busy || !!draft
     const locked = busy || !draft || !editable(draft) || project !== path
     policy.hidden = !draft
@@ -79,7 +79,7 @@ export function planner(
     if (!pop.open()) return false
     chat = from
     stage = of
-    auto.checked = false
+    auto.checked = !!run && !!autos.get(project + '|' + run.id)
     draft = undefined
     cards = []
     path = project
@@ -221,6 +221,21 @@ export function planner(
     if (ok) pop.close()
   }
 
+  // 창을 열지 않고 카드에서 바로 실행한다. 닫으며 시작한 저장이 남아 있으면 끝난 뒤에 실행한다.
+  async function launch(run: daemon.RunView) {
+    if (busy) throw new Error('다른 처리가 끝난 뒤 다시 눌러 주세요.')
+    const from = project
+    busy = true
+    render()
+    try {
+      if (draft && !await flush()) throw new Error('계획을 저장하지 못해 실행하지 않았습니다. 계획을 확인하고 다시 실행하세요.')
+      useRun(from, await StartPlannedRun(from, run.id, !!autos.get(from + '|' + run.id)))
+    } finally {
+      busy = false
+      render()
+    }
+  }
+
   // 마지막으로 누르기 시작한 뒤에 저장이 실패했으면 그 클릭은 무시하고 오류를 보게 한다.
   function missedFailure() {
     const missed = !!draft && seen !== failures
@@ -232,7 +247,11 @@ export function planner(
     button.addEventListener('focus', () => { seen = failures })
   }
 
-  auto.onchange = render
+  auto.onchange = () => {
+    if (draft) autos.set(path + '|' + draft.id, auto.checked)
+    render()
+    chosen()
+  }
   goal.oninput = render
   close.onclick = () => { if (!missedFailure()) void leave() }
   submit.onclick = () => {
@@ -266,7 +285,7 @@ export function planner(
       adopt(latest)
       if (lost) error.textContent = '계획이 이미 확정되어 저장하지 못한 편집을 되돌렸습니다.'
     },
-    // 다른 단추로 실행하기 전에 남은 저장을 끝낸다. 실패하면 false.
-    saved: () => draft ? flush() : Promise.resolve(true),
+    launch,
+    auto: (run: number) => !!autos.get(project + '|' + run),
   }
 }

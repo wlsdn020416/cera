@@ -97,6 +97,7 @@ test('단계로 나누기는 목표를 큰 목표 창으로 넘기고, 닫아도
   assert.equal($('goals-text').value, '창에서 더 고친 목표')
   esc('goals-dialog')
   assert.equal($('chat-log').children.length, 2)
+  assert.equal($('chat-draft').hidden, false)
   $('goals').click()
   assert.equal($('goals-text').value, '창에서 더 고친 목표')
   esc('goals-dialog')
@@ -140,42 +141,241 @@ test('바로 계획은 대화 없이 계획을 세우고, 성공하면 입력창
   esc('planner')
   await until(() => !opened().length)
   assert.equal(calls.findLast(c => c[0] === 'EditPlan')[3].title, '새 제목')
-  assert.equal($('toggle-work').hidden, false)
-  assert.equal($('side').hidden, false)
-  assert.equal($('start').textContent, '계획 확인')
+  assert.equal($('toggle-work').hidden, true) // 초안은 아직 실행이 아니다
+  assert.deepEqual(labels(card('run1')), ['자세히', '실행'])
 })
 
-test('승인 팝업은 떠 있는 팝업이 닫힌 뒤에 뜨고, 검토하기는 작업 패널을 연다', async () => {
-  $('settings').click()
-  app.Runs = async () => [run({ state: 'running', tasks: [task(1, { state: 'waiting_user' }), task(2)] })]
+const card = id => window.document.querySelector('[data-card=' + id + ']')
+const labels = node => [...node.querySelectorAll('.card-actions:not([hidden]) button')].map(b => b.textContent)
+const press = (node, label) => [...node.querySelectorAll('button')].find(b => b.textContent === label).click()
+const serve = async (...runs) => {
+  app.Runs = async () => runs
   const before = count('Runs')
   reload()
-  await until(() => count('Runs') > before && !$('work-count').hidden)
-  assert.deepEqual(opened(), ['settings-dialog'])
-  esc('settings-dialog')
-  await until(() => opened()[0] === 'approval-dialog')
-  assert.equal($('work').hidden, true)
-  $('approval-review').click()
-  assert.deepEqual(opened(), [])
-  assert.equal($('work').hidden, false)
-  assert.equal($('work-count').textContent, '1')
+  await until(() => count('Runs') > before)
+  await tick()
+}
+const active = (...tasks) => run({ state: 'running', branch: 'cera/run-1', tasks })
+
+test('자세히에서 고른 조건부 자동 병합은 카드의 실행에도 쓰이고, 시작하면 작업 패널이 열린다', async () => {
+  press(card('run1'), '자세히')
+  assert.deepEqual(opened(), ['planner'])
+  $('auto-merge').click()
+  esc('planner')
+  await until(() => !opened().length)
+  assert.match(card('run1').textContent, /조건부 자동 병합/)
+  const started = active(task(1, { state: 'working' }), task(2))
+  app.StartPlannedRun = async () => started
+  app.Runs = async () => [started]
+  press(card('run1'), '실행')
+  await until(() => !$('work').hidden, '작업 패널')
+  assert.deepEqual(calls.findLast(c => c[0] === 'StartPlannedRun').slice(1), ['/p/one', 1, true])
+  assert.deepEqual(labels(card('run1')), [])
+  assert.equal($('rail').hidden, true)
+  assert.equal($('sky').children.length, 1)
 })
 
-test('단축키는 글을 쓰는 중이거나 팝업이 떠 있으면 동작하지 않고, 닫힌 패널의 작업을 승인하지 않는다', async () => {
-  app.Decide = async () => task(1, { state: 'merged', updated_ms: 2 })
-  key($('prompt'), 'a')
-  key($('chat-goal'), 'a')
-  $('settings').click()
-  key(window.document.body, 'a')
-  esc('settings-dialog')
-  $('toggle-work').click()
+test('작업 패널을 닫으면 진행 줄이 보이고, 닫은 상태를 기억한다', async () => {
+  $('close-work').click()
   assert.equal($('work').hidden, true)
-  key(window.document.body, 'a')
+  assert.equal($('rail').hidden, false)
+  assert.equal($('rail-text').textContent, '일하는 꿀벌 1 · 합침 0/2')
+  assert.equal($('rail-need').hidden, true)
+  assert.equal(JSON.parse(window.localStorage.getItem('cera:panels')).work, false)
+  await serve(active(task(1, { state: 'working' }), task(2)))
+  assert.equal($('work').hidden, true)
+  $('rail-open').click()
   assert.equal($('work').hidden, false)
-  assert.equal(count('Decide'), 0)
+  $('close-work').click()
+})
+
+test('확인 대기 팝업은 저절로 뜨지 않고 카드와 "확인 필요"로 보인다', async () => {
+  await serve(active(task(1, { state: 'waiting_user' }), task(2)))
+  assert.deepEqual(opened(), [])
+  assert.deepEqual(labels(card('task1')), ['검토하기'])
+  assert.equal($('rail-need').textContent, '확인 필요 1')
+  $('toggle-work').click()
+  assert.equal($('focus-waiting').hidden, false)
+  assert.equal($('rail-need').hidden || $('rail').hidden, true)
+  $('close-work').click()
+  $('rail-need').click()
+  assert.deepEqual(opened(), ['review'])
+  assert.match($('context').textContent, /#1/)
+  esc('review')
+})
+
+test('리뷰 지적을 읽은 뒤에만 승인할 수 있고, 지적은 승인 버튼 옆에 보인다', async () => {
+  let give
+  app.TaskDetail = () => new Promise(resolve => { give = () => resolve({
+    spec: '지시', reports: [], events: [{ seq: 1, ms: 1, type: 'task.waiting_user', source: 'engine', data: { verdict: 'changes', summary: '요약', findings: [{ severity: 'high', file: 'a.ts', line: 3, reason: '널 확인 없음' }] } }],
+  }) })
+  press(card('task1'), '검토하기')
+  await until(() => give)
+  assert.equal($('approve').disabled, true)
+  give()
+  await until(() => !$('approve').disabled)
+  assert.match($('review-findings').textContent, /지적 1개.*high · a\.ts:3.*널 확인 없음/)
+  assert.ok($('decision').compareDocumentPosition($('review-findings')) & window.Node.DOCUMENT_POSITION_PRECEDING)
+  esc('review')
+  app.TaskDetail = async (_, id) => ({ spec: '지시 ' + id, reports: [], events: [] })
+})
+
+test('쓰던 반려 의견은 닫았다 열어도 남고, 쓰는 중에는 단축키가 동작하지 않는다', async () => {
+  const before = count('Decide')
+  press(card('task1'), '검토하기')
+  await until(() => !$('approve').disabled)
+  key($('content'), 'r')
+  assert.equal($('rejection').hidden, false)
+  type('comment', '널 확인 추가')
+  key($('comment'), 'a')
+  key($('comment'), 'Enter', { isComposing: true })
+  esc('review')
+  assert.equal(count('Decide'), before)
+  press(card('task1'), '검토하기')
+  assert.equal($('comment').value, '널 확인 추가')
+  assert.equal($('rejection').hidden, false)
+  $('cancel').click()
+  esc('review')
+})
+
+test('승인·반려 단축키는 검토 팝업에서만 동작한다', async () => {
+  const before = count('Decide')
+  const merged = task(1, { state: 'merged', updated_ms: 2 })
+  app.Decide = async () => merged
   key(window.document.body, 'a')
-  assert.equal(count('Decide'), 1)
+  key($('prompt'), 'a')
+  key(card('task1'), 'a')
+  assert.equal(count('Decide'), before)
+  press(card('task1'), '검토하기')
+  await until(() => !$('approve').disabled)
+  app.Runs = async () => [active(merged, task(2, { state: 'working' }))]
+  key($('content'), 'a')
+  await until(() => !opened().length)
+  assert.deepEqual(calls.findLast(c => c[0] === 'Decide').slice(1, 5), ['/p/one', 1, 'approve', ''])
+  await until(() => /병합 완료/.test(card('task1').textContent))
+  assert.deepEqual(labels(card('task1')), [])
+})
+
+test('충돌은 풀 방법을 채운 의견으로 작업자에게 돌려보낸다', async () => {
+  await serve(active(task(1, { state: 'conflict', note: '병합 충돌: a.ts' })))
+  press(card('task1'), '검토하기')
+  await until(() => !$('resolve').disabled && !$('resolve').hidden)
+  assert.equal($('approve').textContent, '다시 합치기')
+  $('resolve').click()
+  assert.match($('comment').value, /cera\/run-1[\s\S]*a\.ts/)
+  app.Decide = async () => task(1, { state: 'working', attempt: 1, updated_ms: 3 })
+  $('send-reject').click()
+  await until(() => !opened().length)
+  assert.equal(calls.findLast(c => c[0] === 'Decide')[3], 'reject')
+})
+
+test('다시 시도가 실패하면 이유를 카드에 보인다', async () => {
+  await serve(active(task(1, { state: 'failed' }), task(2, { state: 'interrupted' }), task(3, { state: 'interrupted' })))
+  assert.deepEqual(opened(), [])
+  app.Retry = async () => { throw new Error('배정 불가') }
+  press(card('task1'), '다시 시도')
+  await until(() => /배정 불가/.test(card('task1').textContent))
+  const before = count('Retry')
+  app.Retry = async (_, id) => task(id, { state: 'ready', attempt: 1, updated_ms: 4 })
+  press(card('resume1'), '모두 이어서 하기')
+  await until(() => count('Retry') === before + 2)
   await tick()
+})
+
+const worker = more => ({ address: 'w1', name: 'w1', agent: 'claude', state: 'live', status: 'blocked', kind: 'permission', msg: 'approve Bash: npm test', turn: 1, labels: { 'cera.project': '/p/one' }, ...more })
+const ask = async (...workers) => {
+  app.State = async () => ({ seq: 1, hc: { connected: true, version: '1' }, workers })
+  await serve(active(task(1, { state: 'blocked' })))
+}
+const question = () => window.document.querySelector('#chat-log .question[data-state=blocked]')
+
+test('권한 요청은 원문을 보이고, Y/N은 그 카드에 초점이 있을 때만 답한다', async () => {
+  await ask(worker({ task: '1' }))
+  assert.deepEqual(opened(), [])
+  assert.equal(question().querySelector('pre').textContent, 'approve Bash: npm test')
+  assert.deepEqual(labels(question()), ['터미널 열기', '아니오', '항상 허용', '예'])
+  assert.equal($('rail-need').textContent, '확인 필요 1') // 작업과 그 질문은 하나
+  app.Answer = async () => {}
+  key(window.document.body, 'y')
+  key($('prompt'), 'y')
+  assert.equal(count('Answer'), 0)
+  question().focus()
+  key(question(), 'y')
+  await until(() => count('Answer') === 1)
+  assert.deepEqual(calls.findLast(c => c[0] === 'Answer').slice(1, 4), ['/p/one', 1, 'yes'])
+  await until(() => /예를 보냈습니다/.test(question().textContent))
+  key(question(), 'y') // 답한 질문에 또 답하지 않는다
+  assert.equal(count('Answer'), 1)
+  await ask()
+  assert.equal(question(), null)
+  assert.match(window.document.querySelector('.question[data-state=answered]').textContent, /예를 보냈습니다/)
+})
+
+test('실행이 없어도 앱에서 연 터미널의 질문을 보이고, 원문이 없으면 답 버튼을 주지 않는다', async () => {
+  app.State = async () => ({ seq: 1, hc: { connected: true, version: '1' }, workers: [worker({ address: 's1', labels: { 'cera.project': '/p/one', 'cera.session': '1', 'cera.title': '셸' }, msg: 'Proceed?' })] })
+  await serve()
+  assert.match(question().textContent, /셸/)
+  assert.equal($('need').textContent, '확인 필요 1')
+  assert.equal($('need').hidden, false)
+  $('need').click()
+  assert.equal(window.document.activeElement, question())
+  app.TerminalAnswer = async () => {}
+  press(question(), '아니오')
+  await until(() => count('TerminalAnswer') === 1)
+  assert.deepEqual(calls.findLast(c => c[0] === 'TerminalAnswer').slice(1), ['s1', 'no'])
+  app.State = async () => ({ seq: 1, hc: { connected: true, version: '1' }, workers: [worker({ msg: '', kind: 'trust' })] })
+  await serve()
+  assert.deepEqual(labels(question()), ['터미널 열기'])
+  app.State = async () => ({ seq: 1, hc: { connected: true, version: '1' }, workers: [] })
+})
+
+test('다른 실행을 보고 있어도 확인 필요가 보인다', async () => {
+  const other = run({ id: 2, goal: '지난 일', state: 'done', landed_commit: 'abcdef123456', tasks: [task(9, { run_id: 2, state: 'merged' })] })
+  await serve(other, active(task(1, { state: 'waiting_user' })))
+  assert.equal(card('run2'), null) // 끝난 실행은 직접 골라야 보인다
+  $('runs').value = '2'
+  $('runs').dispatchEvent(new window.Event('change'))
+  assert.equal($('rail-need').textContent, '확인 필요 1')
+  assert.match(card('run2').textContent, /main에 합침 · abcdef12/)
+  assert.ok(card('task1'))
+  $('past-tasks').querySelector('button').click()
+  assert.match($('context').textContent, /#9/)
+  esc('review')
+})
+
+test('모두 마친 실행은 카드에서 합치고, 합치면 결과만 남는다', async () => {
+  const done = run({ state: 'done', base_branch: 'dev', tasks: [task(1, { state: 'merged' })] })
+  await serve(done)
+  assert.deepEqual(labels(card('run1')), ['dev에 합치기'])
+  assert.equal($('rail').hidden, false)
+  press(card('run1'), 'dev에 합치기')
+  await until(() => !$('confirm-land').disabled)
+  app.Land = async () => ({})
+  app.Runs = async () => [{ ...done, landed_commit: '1234567890', landed_into: 'dev' }]
+  $('confirm-land').click()
+  await until(() => /dev에 합침 · 12345678/.test(card('run1').textContent))
+  assert.deepEqual(labels(card('run1')), [])
+  assert.equal($('rail').hidden, true)
+  assert.equal($('toggle-work').hidden, true)
+})
+
+test('대화로 만든 목표는 계획을 세우면 결과만 남고, 다음 말은 새 대화로 보낸다', async () => {
+  app.Plan = async () => run({ id: 5 })
+  app.Runs = async () => [run({ id: 5 })]
+  $('chat-send').click()
+  await until(() => $('submit-plan').textContent === '이대로 실행')
+  esc('planner')
+  await until(() => !opened().length)
+  assert.equal($('chat-draft').hidden, true)
+  const goal = window.document.querySelector('#chat-log [data-role=goal]')
+  assert.match(goal.textContent, /계획을 세웠습니다/)
+  assert.equal(goal.querySelector('button'), null)
+  assert.ok(goal.compareDocumentPosition(card('run5')) & window.Node.DOCUMENT_POSITION_FOLLOWING)
+  app.GoalChat = async () => ({ message: '네', goal: '', tokens: 1 })
+  type('prompt', '다음 일')
+  key($('prompt'), 'Enter')
+  await until(() => $('chat-status').hidden)
+  assert.deepEqual(calls.findLast(c => c[0] === 'GoalChat')[3].map(m => m.text), ['다음 일'])
 })
 
 test('실행 조회 오류, hc 끊김, 필수 프로그램 누락을 메인에 계속 보여 준다', async () => {

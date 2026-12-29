@@ -1,81 +1,81 @@
-.hive { container: hive / size; overflow-y: auto; }
-.hive header { gap: 7px; }
-.hive header button { font-size: 12px; padding: 3px 7px; }
-.hive header :is(h2, button) { flex: none; white-space: nowrap; }
+/* 오른쪽 작업 패널: 벌집, 진행률, 작업 목록, 시작·멈춤. 작업이 많으면 목록만 스크롤한다. */
+#work > header, #work > footer {
+  flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; min-height: 40px;
+}
+#work > header { border-bottom: 1px solid var(--line); }
+#work > footer { padding-block: 8px; border-top: 1px solid var(--line); }
+#work > footer:not(:has(button:not([hidden]))) { display: none; }
+#work > footer button { flex: 1; padding: 6px 10px; }
+#work > .list-head { min-height: 32px; }
 #run-state { margin-right: auto; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #start:enabled { color: var(--honey); }
 #stop:enabled { color: var(--red); }
-#runs { margin: 10px 12px; flex: none; }
-#run-note:not(:empty) {
-  padding: 0 12px 8px; color: var(--honey); font-size: 12px;
-  max-height: 56px; overflow: auto; overflow-wrap: anywhere;
-}
+#run-meter { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-size: 12px; color: var(--wax); border-bottom: 1px solid var(--line); }
+#run-progress { flex: none; }
+#run-bar { flex: 1; min-width: 0; height: 6px; appearance: none; border: none; }
+#run-bar::-webkit-progress-bar { background: var(--raised); border-radius: 5px; overflow: hidden; }
+#run-bar::-webkit-progress-value { background: var(--green); }
+
 #landscape {
-  position: relative;
-  container-type: size;
-  flex: 0 1 43%;
-  max-height: 340px;
-  min-height: 84px;
+  position: relative; container-type: size; flex: none; height: 200px; overflow: hidden;
   background: radial-gradient(ellipse at 50% 60%, #322514, transparent 70%),
     radial-gradient(var(--raised) 1px, transparent 1px) 0 0 / 14px 14px, var(--base);
-  border-block: 1px solid var(--line);
-  overflow: hidden;
+  border-bottom: 1px solid var(--line);
 }
+/* 칸 수와 배율은 hive.ts가 정한다. 벌이 날 자리를 가장자리에 남긴다. */
 #comb {
-  position: absolute; inset: 0 0 20px; display: grid;
-  grid-template-columns: repeat(4, 54px); grid-auto-rows: 60px;
-  place-content: safe center; justify-items: center;
-  padding: 14px 0 36px; overflow: hidden auto; scrollbar-width: thin;
+  position: absolute; left: 50%; top: calc(50% - 4px); display: grid;
+  grid-template-columns: repeat(var(--columns, 4), 54px); grid-auto-rows: 60px; justify-items: center;
+  padding-bottom: 26px; transform: translate(-50%, -50%) scale(var(--fit, 1));
 }
 .cell {
   --hex: polygon(0 50%, 25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%);
   width: 64px; height: 56px; position: relative; display: grid; place-items: center;
-  scroll-margin-block: 16px;
 }
-.cell:nth-child(even) { top: 30px; }
-.cell[data-state] { cursor: pointer; }
 .cell::before, .tile, .tile::after { content: ''; position: absolute; inset: 0; clip-path: var(--hex); }
 .cell::before { background: #634923; }
-.cell[data-state=working]:not(.selected)::before {
-  background: repeating-conic-gradient(var(--honey) 0 9deg, transparent 9deg 18deg);
-}
 .tile { inset: 2px; background: var(--raised); }
 .empty .cell::before { background: var(--line); }
 .empty .tile { background: var(--surface); }
-.cell.selected::before, .cell[data-state]:hover::before { background: var(--honey); }
-.selected .tile { background: #432f15; inset: 3px; }
+.cell[data-state] { cursor: pointer; }
+.cell[data-state]:hover::before { background: var(--honey); }
+.cell > b { display: none; position: relative; font: bold 18px var(--font-pixel); color: var(--muted); }
 .bee { width: 32px; height: 32px; flex: none; position: relative; display: block; }
 .bee canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .bee canvas + canvas { visibility: hidden; }
-.cell .bee { animation: breathe 1.7s steps(2) infinite; }
-.cell .ring { position: absolute; top: 72%; width: 30px; height: 7px; }
-.selected .ring {
-  border: 2px dashed var(--honey); border-radius: 50%;
-  animation: blink .8s steps(2) alternate infinite;
-}
-.cell[data-state=working] .bee { animation: breathe .5s steps(2) infinite; }
-:is(.flight, .cell[data-state=working]) canvas { animation: wings .2s steps(1) infinite; }
-:is(.flight, .cell[data-state=working]) canvas + canvas { animation-delay: -.1s; }
-.bubble {
-  position: absolute; top: -9px; right: 7px; width: 19px; line-height: 18px; text-align: center;
-  color: var(--base); background: var(--red); font: bold 15px/18px var(--font-pixel);
-  border-radius: 4px; z-index: 1; box-shadow: 0 0 0 2px var(--base);
-  animation: bounce .6s steps(2) infinite;
-}
-.bubble::after { content: ''; position: absolute; left: 4px; bottom: -4px; border: 4px solid transparent; border-left-color: var(--red); }
-[data-state=blocked] .bee { animation: shake .35s steps(2) infinite; }
-[data-state=waiting_user] .bubble { background: var(--green); animation: blink 1s steps(2) alternate infinite; }
-[data-state=waiting_user] .bubble::after { border-left-color: var(--green); }
-[data-state=waiting_user] .bee::after { content: ''; position: absolute; right: 1px; bottom: 4px; width: 5px; height: 6px; background: var(--honey); box-shadow: 2px -2px var(--wax); }
-.cell:is([data-state=merging], [data-state=merged]) .tile::after {
+
+/* 나는 벌은 칸을 비우고 번호만 남긴다. */
+[data-place=fly]::before { background: repeating-conic-gradient(var(--honey) 0 9deg, transparent 9deg 18deg); }
+[data-place=fly] > b { display: block; }
+[data-place=fly] > .bee { display: none; }
+[data-place=land] > .bee { animation: settle .45s ease-out; }
+[data-place=land][data-state=blocked] .tile, [data-place=land][data-state=conflict] .tile { background: #3b201e; }
+[data-place=honey] .tile::after {
   background: linear-gradient(135deg, var(--wax) 18%, var(--honey) 18% 69%, #cb8017 69%);
   transform-origin: bottom; animation: fill .55s steps(8);
 }
-.cell:is([data-state=merging], [data-state=merged]) .bee { display: none; }
-.cell:is([data-state=merging], [data-state=merged])::after {
-  content: '✓'; font: bold 22px var(--font-pixel); color: var(--base); position: relative;
+[data-place=honey] > .bee { display: none; }
+[data-place=honey]::after { content: '✓'; font: bold 22px var(--font-pixel); color: var(--base); position: relative; }
+.bubble {
+  position: absolute; top: -6px; right: 5px; width: 21px; text-align: center; z-index: 1;
+  color: var(--base); background: var(--red); font: bold 15px/20px var(--font-pixel);
+  border-radius: 4px; box-shadow: 0 0 0 2px var(--base); animation: bounce .8s steps(2) infinite;
 }
-.cell.selected:is([data-state=merged], [data-state=merging]) .ring { border-color: var(--base); }
+.bubble::after { content: ''; position: absolute; left: 4px; bottom: -4px; border: 4px solid transparent; border-left-color: var(--red); }
+[data-state=waiting_user] > .bubble { background: var(--green); }
+[data-state=waiting_user] > .bubble::after { border-left-color: var(--green); }
+
+/* 벌집 주위를 도는 벌: 가로와 세로를 반 박자 어긋나게 오가면 타원이 된다. */
+#sky { position: absolute; inset: 0; pointer-events: none; }
+.flyer { --turn: 9s; position: absolute; left: calc(50% - 16px); top: calc(50% - 20px); animation: across calc(var(--turn) / 2) ease-in-out calc(var(--start) * var(--turn)) infinite alternate; }
+.flyer > div { animation: updown calc(var(--turn) / 2) ease-in-out calc(var(--start) * var(--turn) - var(--turn) / 4) infinite alternate; }
+.flyer span { display: block; pointer-events: auto; cursor: pointer; }
+.flyer > div > span { position: relative; }
+.flyer .bee { animation: turn var(--turn) steps(1) calc(var(--start) * var(--turn)) infinite; }
+.flyer b { position: absolute; left: 11px; top: 27px; font: bold 11px var(--font-pixel); color: var(--honey); }
+:is(.flight, .flyer) canvas { animation: wings .2s steps(1) infinite; }
+:is(.flight, .flyer) canvas + canvas { animation-delay: -.1s; }
+
 #meadow {
   position: absolute; inset: auto 0 0; height: 7px; pointer-events: none;
   background: repeating-linear-gradient(90deg, #374b24 0 6px, #26391c 6px 14px, #202e18 14px 20px);
@@ -84,57 +84,45 @@
 #meadow i:nth-child(even) { height: 19px; color: var(--wax); }
 #meadow i:nth-child(3n) { height: 8px; color: var(--claude); }
 #meadow i::before { content: ''; position: absolute; width: 3px; height: 3px; background: var(--wax); box-shadow: 3px 0, 0 3px, -3px 0, 0 -3px, 3px 7px #578744; }
-.flight { position: relative; height: 40px; pointer-events: none; overflow: hidden; }
-#landscape .flight { position: absolute; inset: 32% 0 auto; z-index: 2; }
-.flight [data-bee] { position: absolute; left: calc(50% - 16px); animation: fly 2.2s linear infinite; }
+
+/* 정찰벌(계획 창, 리뷰 중인 벌집) */
+.flight { position: relative; height: 40px; pointer-events: none; overflow: hidden; container-type: inline-size; }
+#landscape .flight { position: absolute; inset: 4px 0 auto; z-index: 2; }
+.flight [data-bee] { position: absolute; left: 0; top: 4px; animation: fly 2.6s linear infinite; }
 .flight [data-bee]::before { content: ''; position: absolute; top: 15px; left: -8px; width: 4px; height: 4px; background: var(--scout); box-shadow: -10px 4px #5ce1e688, -22px 2px #5ce1e644; }
-.list-head small { margin-left: auto; }
-#tasks { overflow: auto; padding: 6px 8px; }
-#tasks:empty { display: none; }
-#tasks button {
+
+/* 작업 목록: 작업 패널과 사이드바의 지난 실행이 함께 쓴다. */
+.task-list { overflow: auto; padding: 4px 8px; }
+#tasks { flex: 1; min-height: 0; }
+.task-list button {
   background: transparent; text-align: left; justify-content: start; width: 100%;
-  border: 1px solid transparent; padding: 7px 9px; margin: 2px 0;
+  border: 1px solid transparent; padding: 6px 8px; margin: 1px 0; gap: 9px;
 }
-#tasks button:hover { background: var(--raised); }
-#tasks button[aria-pressed=true] { background: #302515; border-color: #99671d; box-shadow: inset 3px 0 var(--honey); }
-#tasks button > span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
-#tasks small { display: block; }
-#tasks .badge { margin-left: auto; }
-#tasks kbd { font-family: var(--font-pixel); }
-@container (max-height: 125px) {
-  #comb { bottom: 0; }
-  #meadow { display: none; }
-  .cell { scroll-margin-block: 14px 2px; }
-}
-@container hive (max-height: 310px) {
-  .hive .list-head { display: none; }
-  #tasks { min-height: 54px; padding-block: 2px; }
-  #runs { margin: 4px 8px; padding-block: 3px; }
-  #landscape { flex-basis: 86px; }
-  #comb {
-    grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: 68px;
-    grid-template-rows: 56px; padding: 16px 8px 0; overflow: auto hidden;
-  }
-  .cell:nth-child(even) { top: 0; }
-}
+.task-list button:hover { background: var(--raised); }
+.task-list button > b { flex: none; width: 14px; font: bold 12px var(--font-pixel); color: var(--muted); }
+.task-list button > span:first-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.task-list small { display: block; }
+.task-list .badge { margin-left: auto; flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+
+/* 창이 가려지면 멈춘다. */
+.away *, .away *::before, .away *::after { animation-play-state: paused !important; }
+/* 움직임을 줄이면 날지 않고 자기 칸에 그대로 있는다. */
 @media (prefers-reduced-motion: reduce) {
-  #landscape .flight { inset: 0 0 auto auto; width: 44px; }
-  #landscape .flight [data-bee]::before { display: none; }
+  #sky { display: none; }
+  [data-place=fly] > b { display: none; }
+  [data-place=fly] > .bee { display: block; }
+  .flight [data-bee] { left: calc(50% - 16px); }
+  .flight [data-bee]::before { display: none; }
+}
+@media (max-height: 600px) {
+  #landscape { height: 176px; }
+  #work > header { min-height: 34px; }
 }
 @keyframes wings { 0% { visibility: visible; } 50% { visibility: hidden; } }
-@keyframes breathe { 50% { transform: translateY(-3px); } }
-@keyframes shake { 50% { transform: translateX(2px); } }
-@keyframes blink { to { opacity: .7; } }
-@keyframes bounce { 50% { transform: translateY(-6px); } }
+@keyframes settle { from { transform: translateY(-34px); } }
+@keyframes bounce { 50% { transform: translateY(-4px); } }
 @keyframes fill { from { transform: scaleY(0); } }
-@keyframes fly {
-  0% { left: -36px; top: 8px; }
-  40% { top: 0; }
-  82%, 100% { left: calc(100% + 40px); top: 8px; }
-}
-@media (max-height: 680px) {
-  #landscape { flex-basis: 34%; }
-  #runs { margin-block: 5px; }
-  .hive > header { height: 34px; }
-  #tasks button { padding-block: 3px; }
-}
+@keyframes across { from { transform: translateX(-42cqw); } to { transform: translateX(42cqw); } }
+@keyframes updown { from { transform: translateY(-37cqh); } to { transform: translateY(37cqh); } }
+@keyframes turn { 0% { transform: none; } 50% { transform: scaleX(-1); } }
+@keyframes fly { from { transform: translateX(-36px); } to { transform: translateX(calc(100cqw + 40px)); } }
