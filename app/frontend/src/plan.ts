@@ -1,7 +1,9 @@
 import { EditPlan, Plan, PlanStage, Runs, StartPlannedRun } from '../wailsjs/go/main/App'
 import { engine, type daemon } from '../wailsjs/go/models'
 import { errorText } from './bridge'
+import type { Done } from './chat'
 import { planCard, type PlanCard } from './plancard'
+import { popup } from './popup'
 import { byId, element } from './ui'
 
 const editable = (run: daemon.RunView) => run.state === 'draft' && run.tasks.every(t => t.state === 'planned')
@@ -37,6 +39,22 @@ export function planner(
   // 그 실패를 보지 못한 채 누른 클릭으로 이전 계획을 실행하거나 창을 닫지 않게 한다.
   let failures = 0
   let seen = 0
+  let done: Done | undefined // 글을 넘긴 쪽에 결과를 알린다
+  const pop = popup(dialog, {
+    busy: () => busy,
+    escape: () => void leave(),
+    // 어떻게 닫히든 고친 초안은 저장하고, 계획을 만들지 못한 글은 넘긴 쪽에 돌려준다.
+    closed() {
+      if (draft) void flush()
+      settle(false)
+    },
+  })
+
+  function settle(made: boolean) {
+    const tell = done
+    done = undefined
+    tell?.(made, goal.value.trim())
+  }
 
   function render() {
     close.disabled = busy
@@ -58,6 +76,7 @@ export function planner(
   }
 
   function open(text = '', run?: daemon.RunView, from = '', of = 0) {
+    if (!pop.open()) return false
     chat = from
     stage = of
     auto.checked = false
@@ -69,7 +88,7 @@ export function planner(
     proposal.replaceChildren()
     if (run) adopt(run, true)
     render()
-    dialog.showModal()
+    return true
   }
 
   // 저장된 계획을 화면에 옮긴다. force가 아니면 아직 저장하지 않은 칸은 그대로 둔다.
@@ -121,7 +140,7 @@ export function planner(
       if (latest !== run) edited(path, latest)
       failures++
       error.textContent = '저장하지 못해 저장된 계획으로 되돌렸습니다 · ' + errorText(e)
-      if (!dialog.open) window.dispatchEvent(new CustomEvent('cera:notice', { detail: '계획 저장 실패 · ' + errorText(e) }))
+      if (!pop.isOpen()) window.dispatchEvent(new CustomEvent('cera:notice', { detail: '계획 저장 실패 · ' + errorText(e) }))
       return false
     }
   }
@@ -161,6 +180,7 @@ export function planner(
     try {
       const run = stage ? await PlanStage(path, stage, crypto.randomUUID()) : await Plan(path, goal.value.trim(), crypto.randomUUID(), chat)
       adopt(run, true)
+      settle(true)
       useRun(path, run)
     } catch (e) {
       progress.textContent = ''
@@ -179,7 +199,7 @@ export function planner(
       if (!await flush()) return
       progress.textContent = '실행을 시작하는 중…'
       useRun(path, await StartPlannedRun(path, draft!.id, auto.checked))
-      dialog.close()
+      pop.close()
     } catch (e) {
       const latest = await reload(draft!)
       adopt(latest)
@@ -198,7 +218,7 @@ export function planner(
     const ok = await flush()
     busy = false
     render()
-    if (ok) dialog.close()
+    if (ok) pop.close()
   }
 
   // 마지막으로 누르기 시작한 뒤에 저장이 실패했으면 그 클릭은 무시하고 오류를 보게 한다.
@@ -214,12 +234,6 @@ export function planner(
 
   auto.onchange = render
   goal.oninput = render
-  dialog.oncancel = e => {
-    e.preventDefault()
-    void leave()
-  }
-  // 브라우저가 Esc 연타로 창을 강제로 닫아도 고친 내용은 저장한다.
-  dialog.onclose = () => { if (draft) void flush() }
   close.onclick = () => { if (!missedFailure()) void leave() }
   submit.onclick = () => {
     if (submit.disabled || missedFailure()) return
@@ -232,20 +246,20 @@ export function planner(
       render()
     },
     // 아래 입력창에서 맡긴 일: 정찰벌 창을 열고 바로 계획을 세운다.
-    start(text: string, from = '', of = 0) {
-      if (!project || busy || saving || dialog.open) return false
-      open(text, undefined, from, of)
+    start(text: string, from = '', of = 0, tell?: Done) {
+      if (!project || busy || saving || !open(text, undefined, from, of)) return false
+      done = tell
       submit.click()
       return true
     },
     // 저장해 둔 초안을 다시 연다.
     edit(run: daemon.RunView) {
-      if (!project || busy || saving || dialog.open || !editable(run)) return
+      if (!project || busy || saving || !editable(run)) return
       open(run.goal, run)
     },
     // 새로 읽은 실행 목록을 열려 있는 초안에 반영한다. 다른 곳에서 실행을 시작했으면 편집을 막는다.
     sync(from: string, runs: daemon.RunView[]) {
-      if (!dialog.open || !draft || busy || saving || from !== path) return
+      if (!pop.isOpen() || !draft || busy || saving || from !== path) return
       const latest = runs.find(r => r.id === draft!.id)
       if (!latest || JSON.stringify(latest) === JSON.stringify(draft)) return
       const lost = !editable(latest) && cards.some(c => c.dirty())

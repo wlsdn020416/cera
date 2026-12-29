@@ -2,6 +2,7 @@ import { permissionRule } from './permission'
 import { Answer, WorkerSettings, SaveWorkerSettings, OpenTerminal, TerminalAnswer } from '../wailsjs/go/main/App'
 import { errorText } from './bridge'
 import { notify } from './notify'
+import { popup, popupOpen } from './popup'
 import { byId } from './ui'
 
 export interface BlockedWorker {
@@ -22,7 +23,7 @@ const kinds: Record<string, string> = {
 // [예]/[아니오]는 아래 배너와 같다(화면에서 선택지를 찾아 고른다). 답하거나 창이 사라지면 닫힌다.
 // [나중에]로 닫으면 같은 질문은 다시 띄우지 않고, 아래 배너로 답할 수 있다.
 export function blockedPopup() {
-  const dialog = byId<HTMLDialogElement>('blocked-dialog')
+  const pop = popup(byId<HTMLDialogElement>('blocked-dialog'), { busy: () => busy })
   const who = byId('blocked-who')
   const what = byId('blocked-what')
   const msg = byId('blocked-msg')
@@ -46,10 +47,11 @@ export function blockedPopup() {
     // 풀린 질문은 잊는다(같은 질문이 나중에 다시 오면 다시 띄운다).
     for (const k of shown) if (!live.has(k)) shown.delete(k)
     if (busy) return
-    if (dialog.open) {
-      if (current && !live.has(key(current)) && !busy) dialog.close() // 다른 곳(터미널·배너)에서 답했다
+    if (pop.isOpen()) {
+      if (current && !live.has(key(current))) pop.close() // 다른 곳(터미널·배너)에서 답했다
       return
     }
+    if (popupOpen()) return // 떠 있는 팝업이 닫히면 다시 본다
     const next = list.find(w => !shown.has(key(w)))
     if (!next) return
     shown.add(key(next))
@@ -65,8 +67,7 @@ export function blockedPopup() {
     error.textContent = ''
     busy = false
     render()
-    dialog.showModal()
-    yes.focus()
+    pop.offer(yes)
     notify('blocked:' + key(next), '작업자가 답을 기다립니다 · ' + next.label, what.textContent + (next.msg ? '\n' + next.msg : ''))
   }
 
@@ -85,7 +86,7 @@ export function blockedPopup() {
       }
       if (w.task) await Answer(w.project, w.task, value, crypto.randomUUID())
       else await TerminalAnswer(w.address, value)
-      dialog.close()
+      pop.close()
     } catch (e) {
       error.textContent = errorText(e)
     } finally {
@@ -95,17 +96,17 @@ export function blockedPopup() {
   }
   yes.onclick = () => void answer('yes')
   no.onclick = () => void answer('no')
-  byId<HTMLButtonElement>('blocked-later').onclick = () => dialog.close()
+  byId<HTMLButtonElement>('blocked-later').onclick = () => { if (!busy) pop.close() }
   byId<HTMLButtonElement>('blocked-open').onclick = async () => {
-    if (!current) return
+    const w = current
+    if (!w || busy) return
     try {
-      await OpenTerminal(current.address, current.label)
-      dialog.close()
+      await OpenTerminal(w.address, w.label)
+      if (current === w) pop.close()
     } catch (e) {
       error.textContent = errorText(e)
     }
   }
-  dialog.oncancel = e => { if (busy) e.preventDefault() }
 
   return { check }
 }

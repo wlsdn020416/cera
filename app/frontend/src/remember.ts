@@ -32,6 +32,13 @@ export function savedChoice(project: string): Choice {
 }
 export const saveChoice = (project: string, choice: Choice) => save('choice:' + project, choice)
 
+// 사이드바와 작업 패널을 펼쳐 두었는지
+export function savedPanels() {
+  const value = load('panels') as { side?: unknown, work?: unknown } | null
+  return { side: value?.side === true, work: value?.work === true }
+}
+export const savePanels = (open: { side: boolean, work: boolean }) => save('panels', open)
+
 // 환경 점검 창에서 [나중에]로 넘긴 항목("이름:상태"). 상태가 달라지면 다시 묻는다.
 export const savedSetupSeen = (): string[] => {
   const value = load('setup-seen')

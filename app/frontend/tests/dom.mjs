@@ -1,0 +1,118 @@
+// 테스트용 화면: jsdom에 index.html을 띄우고 Vite로 src의 TypeScript를 그대로 읽는다.
+import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { after } from 'node:test'
+import { JSDOM } from 'jsdom'
+import { createServer } from 'vite'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+
+export const tick = (ms = 5) => new Promise(resolve => setTimeout(resolve, ms))
+
+export async function until(check, what = '조건') {
+  for (let i = 0; i < 200; i++) {
+    if (check()) return
+    await tick()
+  }
+  throw new Error('기다려도 되지 않음: ' + what)
+}
+
+export async function page(html, app) {
+  const { window } = new JSDOM(html, { url: 'http://localhost/', pretendToBeVisual: true })
+  // jsdom에 없는 것만 흉내 낸다. close 이벤트는 브라우저처럼 늦게 온다.
+  const dialog = window.HTMLDialogElement.prototype
+  dialog.showModal = function () {
+    if (window.document.querySelector('dialog[open]')) throw new Error('팝업 위에 팝업이 떴다: ' + this.id)
+    this.open = true
+    this.querySelector('button:enabled, input:enabled, textarea:enabled')?.focus()
+  }
+  dialog.close = function () {
+    if (!this.open) return
+    this.open = false
+    setTimeout(() => this.dispatchEvent(new window.Event('close')))
+  }
+  window.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() {} })
+  window.Element.prototype.scrollIntoView = () => {}
+  window.ResizeObserver = class { observe() {} }
+  if (app) window.go = { main: { App: app } }
+  for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'Event', 'CustomEvent', 'Option', 'MutationObserver', 'ResizeObserver', 'localStorage', 'getComputedStyle']) {
+    Object.defineProperty(globalThis, name, { value: name === 'window' ? window : window[name], configurable: true, writable: true })
+  }
+  const server = await createServer({
+    root, configFile: false, logLevel: 'error', appType: 'custom',
+    server: { middlewareMode: true, hmr: false, watch: null, ws: false }, optimizeDeps: { noDiscovery: true, include: [] },
+  })
+  after(async () => { await server.close(); window.close() })
+
+  const $ = id => window.document.getElementById(id)
+  return {
+    window, $,
+    load: path => server.ssrLoadModule(path),
+    opened: () => [...window.document.querySelectorAll('dialog[open]')].map(d => d.id),
+    esc: id => $(id).dispatchEvent(new window.Event('cancel', { cancelable: true })),
+    type(id, text) {
+      $(id).value = text
+      $(id).dispatchEvent(new window.Event('input', { bubbles: true }))
+    },
+    key: (target, key, more = {}) => {
+      const event = new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more })
+      target.dispatchEvent(event)
+      return event
+    },
+  }
+}
+
+export const task = (id, more = {}) => ({
+  id, run_id: 1, seq: id, title: '작업 ' + id, spec: '지시 ' + id, spec_path: '', scope: ['a.ts'], depends_on: [], agent: 'claude',
+  check: 'npm test', size: 'small', state: 'planned', attempt: 0, start_turn: 0, updated_ms: 1, ...more,
+})
+export const run = (more = {}) => ({
+  id: 1, goal: '쿠폰', summary: '쿠폰을 만듭니다', repo: '/p/one', state: 'draft', created_ms: 1, auto_merge: false, base_branch: 'main', tasks: [task(1), task(2)], ...more,
+})
+
+// 데몬 흉내. 테스트가 메서드를 바꿔 끼운다. 부른 기록은 calls에 남는다.
+export function backend(overrides = {}) {
+  const calls = []
+  const settings = { auto_mode: false, all_tools: false, bundled_skills: false, skills: [], plugins: [], mcp: [], allow: ['Bash(go test:*)'] }
+  const app = {
+    Connect: async () => ({ daemon_version: '1', projects: ['/p/one', '/p/two'], project: '/p/one' }),
+    State: async () => ({ seq: 1, hc: { connected: true, version: '1' }, workers: [] }),
+    Runs: async () => [],
+    Goals: async () => [],
+    Cost: async () => ({}),
+    CheckSetup: async () => [{ id: 'git', name: 'git', state: 'ok', required: true, why: '' }],
+    NotificationsEnabled: async () => false,
+    Notify: async () => {},
+    Concurrency: async () => 2,
+    Skills: async () => ({ skills: [], changes: [], installed: false, configured: false }),
+    WorkerSettings: async () => ({ settings: structuredClone(settings), inventory: { skills: [{ name: 'review', source: 'user' }], plugins: [], mcp: [] } }),
+    TaskDetail: async (_, id) => ({ spec: '지시 ' + id, reports: [], events: [] }),
+    TaskDiff: async () => ({ files: [], stat: '', diff: '' }),
+    LandPreview: async () => ({ target: 'main', branch: 'b', commits: [], files: [], stat: '' }),
+    ...overrides,
+  }
+  return {
+    calls,
+    app: new Proxy(app, {
+      get: (target, name) => async (...args) => {
+        calls.push([name, ...args])
+        if (!target[name]) throw new Error('흉내 내지 않은 호출: ' + String(name))
+        return target[name](...args)
+      },
+      set: (target, name, value) => { target[name] = value; return true },
+    }),
+  }
+}
+
+export async function openApp(app) {
+  const html = (await readFile(root + 'index.html', 'utf8')).replace(/<script type="module".*<\/script>/, '')
+  const ui = await page(html, app)
+  const { startBridge } = await ui.load('/src/bridge.ts')
+  const { workspace } = await ui.load('/src/runs.ts')
+  const { setupDialog } = await ui.load('/src/setup.ts')
+  const { paintIcons } = await ui.load('/src/pixel.ts')
+  paintIcons(ui.window.document)
+  startBridge(workspace())
+  setupDialog()
+  return ui
+}

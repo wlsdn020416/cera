@@ -2,12 +2,13 @@ import { Retry } from '../wailsjs/go/main/App'
 import type { daemon, store } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import { notify } from './notify'
+import { popup, popupOpen } from './popup'
 import { byId, element } from './ui'
 
 // 재부팅이나 터미널 종료로 중단된 작업이 있으면 이어서 할지 한 번에 묻는다.
 // 토큰이 드는 일이라 저절로 시작하지 않는다. "나중에"를 눌러도 작업마다 [이어서 하기]로 시작할 수 있다.
 export function resumePopup(changed: () => void) {
-  const dialog = byId<HTMLDialogElement>('resume-dialog')
+  const pop = popup(byId<HTMLDialogElement>('resume-dialog'), { busy: () => busy })
   const list = byId('resume-list')
   const error = byId('resume-error')
   const later = byId<HTMLButtonElement>('resume-later')
@@ -42,18 +43,17 @@ export function resumePopup(changed: () => void) {
     tasks = failed
     error.textContent = reasons.join('\n')
     render()
-    if (!failed.length) dialog.close()
+    if (!failed.length) pop.close()
     changed()
   }
 
   go.onclick = () => void start()
-  later.onclick = () => dialog.close()
-  dialog.oncancel = e => { if (busy) e.preventDefault() }
+  later.onclick = () => pop.close()
 
   return {
     check(path: string, runs: daemon.RunView[]) {
-      // 다른 창이 떠 있으면 다음에 목록을 읽을 때 다시 본다.
-      if (busy || document.querySelector('dialog[open]')) return
+      // 떠 있는 팝업이 닫히면 다시 본다.
+      if (busy || popupOpen()) return
       const key = (t: store.TaskRow) => path + '|' + t.id + '|' + t.attempt
       const found = runs.filter(r => r.state === 'running' || r.state === 'paused')
         .flatMap(r => r.tasks.filter(t => t.state === 'interrupted'))
@@ -63,8 +63,7 @@ export function resumePopup(changed: () => void) {
       tasks = found
       error.textContent = ''
       render()
-      dialog.showModal()
-      go.focus()
+      pop.offer(go)
       notify('resume:' + key(found[0]), '중단된 작업이 있습니다', found.length + '개를 이어서 할 수 있습니다.')
     },
   }

@@ -1,7 +1,8 @@
 .hive { container: hive / size; overflow-y: auto; }
 .hive header { gap: 7px; }
 .hive header button { font-size: 12px; padding: 3px 7px; }
-#run-state { margin-right: auto; color: var(--muted); }
+.hive header :is(h2, button) { flex: none; white-space: nowrap; }
+#run-state { margin-right: auto; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #start:enabled { color: var(--honey); }
 #stop:enabled { color: var(--red); }
 #runs { margin: 10px 12px; flex: none; }
