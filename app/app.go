@@ -17,6 +17,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/judge"
 	"github.com/wlsdn020416/cera/internal/skillshare"
 	"github.com/wlsdn020416/cera/internal/store"
+	"github.com/wlsdn020416/cera/internal/update"
 )
 
 // App은 화면(프론트엔드)과 데몬, hc 사이의 다리다.
@@ -25,6 +26,7 @@ import (
 // 화면으로 보내는 이벤트:
 //   - "cera:event"        데몬 실시간 알림(daemon liveEvent JSON 그대로)
 //   - "cera:connection"   {connected bool, error string}
+//   - "cera:update"       업데이트 상태 전체(update.Status)
 type App struct {
 	ctx context.Context
 
@@ -32,11 +34,24 @@ type App struct {
 	cli   *api.Client
 	notes notifier
 	setup *envsetup.Checker
+
+	work    workGate
+	updater *update.Service
 }
 
-func NewApp() *App { return &App{setup: envsetup.New(openWindow)} }
+func NewApp() *App {
+	a := &App{setup: envsetup.New(openWindow)}
+	a.updater = a.newUpdater()
+	return a
+}
 
-func (a *App) startup(ctx context.Context) { a.ctx = ctx }
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	a.updater.Start(ctx)
+}
+
+// domReady는 화면이 떴을 때다. 방금 설치한 버전이 제대로 켜졌다고 도우미에게 알린다.
+func (a *App) domReady(context.Context) { a.updater.Confirm() }
 
 func (a *App) shutdown(ctx context.Context) {
 	a.mu.Lock()
@@ -122,7 +137,7 @@ func (a *App) forward(cli *api.Client) {
 				runtime.EventsEmit(a.ctx, "cera:event", json.RawMessage(n.Params))
 			}
 		case <-cli.Done():
-			runtime.EventsEmit(a.ctx, "cera:connection", map[string]any{"connected": false, "error": "daemon connection closed"})
+			runtime.EventsEmit(a.ctx, "cera:connection", map[string]any{"connected": false, "error": "데몬 연결이 끊겼습니다"})
 			return
 		}
 	}
@@ -202,6 +217,11 @@ func fileExists(p string) bool {
 // ---- 실행·작업(엔진) ----
 
 func (a *App) call(timeout time.Duration, method string, params any, out any) error {
+	end, err := a.work.begin(method)
+	if err != nil {
+		return err
+	}
+	defer end()
 	cli, err := a.client()
 	if err != nil {
 		return err
@@ -342,7 +362,7 @@ func (a *App) Keys(project string, task int64, keys []string, key string) error 
 	return a.call(15*time.Second, "task.keys", map[string]any{"project": project, "task": task, "keys": keys, "key": key}, nil)
 }
 
-// Cost는 꿀(작업자)·밀랍(판단 호출) 토큰이다. run이 0이면 가장 최근 실행.
+// Cost는 작업자와 판단 호출에 쓴 토큰이다. run이 0이면 가장 최근 실행.
 func (a *App) Cost(project string, run int64) (daemon.CostView, error) {
 	var out daemon.CostView
 	err := a.call(30*time.Second, "cost.get", map[string]any{"project": project, "run": run}, &out)
@@ -442,7 +462,7 @@ func (a *App) PlanStage(project string, stage int64, key string) (daemon.RunView
 
 // PickDocs는 프로젝트 폴더에서 문서를 고르는 창을 띄운다(취소하면 빈 목록).
 func (a *App) PickDocs(project string) ([]string, error) {
-	return runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "단계 설계에 참고할 문서 고르기", DefaultDirectory: project})
+	return runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "참고할 문서 고르기", DefaultDirectory: project})
 }
 
 // PickFolder는 폴더 고르기 창을 띄운다(취소하면 빈 문자열).
