@@ -6,6 +6,14 @@ export function AbortSync(arg1, arg2) {
   return window['go']['main']['App']['AbortSync'](arg1, arg2);
 }
 
+export function Quota() {
+  return window['go']['main']['App']['Quota']();
+}
+
+export function RefreshQuota(arg1) {
+  return window['go']['main']['App']['RefreshQuota'](arg1);
+}
+
 export function AgentSettings() {
   return window['go']['main']['App']['AgentSettings']();
 }

@@ -6,6 +6,7 @@ import { chooseLanguage, languageChoice, type Choice } from './language'
 import { notifyEnabled, setNotifyEnabled } from './notify'
 import { skillsSection } from './skills'
 import { popup } from './popup'
+import { quotaSection } from './quota'
 import { byId, element } from './ui'
 
 interface SettingsView { settings: engine.WorkerSettings, inventory: claudeinv.Inventory, connector_error?: string }
@@ -15,7 +16,8 @@ interface SettingsView { settings: engine.WorkerSettings, inventory: claudeinv.I
 // 작업자 설정은 기본을 모두 꺼서 가볍게 띄우고, 저장하면 다음에 띄우는 작업자부터 적용된다.
 // 동시 작업 수만 프로젝트마다 따로 저장한다.
 export function settingsDialog() {
-  const pop = popup(byId<HTMLDialogElement>('settings-dialog'), { busy: () => close.disabled, closed: keep })
+  const quota = quotaSection()
+  const pop = popup(byId<HTMLDialogElement>('settings-dialog'), { busy: () => close.disabled, closed: () => { quota.close(); keep() } })
   const open = byId<HTMLButtonElement>('settings')
   const body = byId('settings-body')
   const pick = document.querySelector<HTMLElement>('#settings-dialog [role=tablist]')!
@@ -64,7 +66,7 @@ export function settingsDialog() {
   const row = element('label', undefined, 'opt')
   row.append(auto, worded('span', m => m.settings.switchOn), worded('small', m => m.settings.switchHint))
   const limits = group(m => m.settings.limit, '', [row])
-  agentPanel.append(roles, limits, agentStatus)
+  agentPanel.append(roles, limits, agentStatus, quota.box)
   let last: agents.Settings | undefined
   let savingAgents: Promise<void> | undefined
   function showAgents(s: agents.Settings) {
@@ -370,6 +372,7 @@ export function settingsDialog() {
     if (!pop.open()) return
     opened++
     void loadAgents(opened)
+    quota.open()
     path = project
     current = undefined
     workers.replaceChildren(countBox)
