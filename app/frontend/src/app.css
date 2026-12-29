@@ -258,7 +258,25 @@ dialog.wide { width: min(720px, 92vw); }
 #talk { height: 38px; padding: 0 12px; white-space: nowrap }
 #chat-body { padding:14px 20px; display:flex; flex-direction:column; gap:12px }
 #chat-log { height:30vh; overflow:auto; display:flex; flex-direction:column; gap:8px }
-#chat-log p { margin:0; padding:8px 12px; max-width:82%; border-radius:6px; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; user-select:text; background:var(--raised); align-self:flex-start }
+#chat-log > * { flex:none; margin:0; padding:8px 12px; max-width:82%; border-radius:6px; overflow-wrap:anywhere; line-height:1.6; user-select:text; background:var(--raised); align-self:flex-start }
+#chat-log > p { white-space:pre-wrap }
+#chat-log [data-role=assistant] {
+  & :is(h1,h2,h3,h4,h5,h6) { margin:0; color:var(--wax); font-size:15px }
+  & h1 { font-size:19px }
+  & h2 { font-size:17px }
+  & :is(ul,ol) { margin:0; padding-left:1.5em }
+  & li::marker { color:var(--honey) }
+  & blockquote { margin:0; border-left:3px solid var(--line); padding-left:10px; color:var(--wax) }
+  & a { color:var(--scout); text-decoration:underline; cursor:pointer }
+  & code { background:var(--base); color:var(--honey); padding:2px 4px; border-radius:4px; font-size:13px }
+  & pre, & table { display:block; max-width:100%; overflow-x:auto; background:var(--base); border-radius:5px }
+  & pre { padding:10px; white-space:pre }
+  & pre code { padding:0; color:inherit }
+  & table { border-collapse:collapse; white-space:nowrap }
+  & :is(th,td) { border:1px solid var(--line); padding:4px 8px }
+  & th { color:var(--wax) }
+  & > * + * { margin-top:8px }
+}
 #chat-log p[data-role=user] { align-self:flex-end; border:1px solid var(--line); background:transparent }
 #chat-log p.hint { background:none; padding:0; max-width:none }
 #chat-line { display:flex; gap:8px; align-items:stretch }

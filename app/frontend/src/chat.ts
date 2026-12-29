@@ -1,4 +1,6 @@
 import { GoalChat } from '../wailsjs/go/main/App'
+import { BrowserOpenURL } from '../wailsjs/runtime/runtime'
+import { chatAnswer } from './chatAnswer'
 import { judge } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import { byId, element } from './ui'
@@ -37,7 +39,8 @@ export function goalChat(plan: (goal: string, chat: string) => boolean, design: 
 
   function draw() {
     log.replaceChildren(...messages.map(m => {
-      const row = element('p', m.shown ?? m.text)
+      const text = m.shown ?? m.text
+      const row = m.role === 'assistant' ? chatAnswer(text, BrowserOpenURL) : element('p', text)
       row.dataset.role = m.role
       return row
     }))
