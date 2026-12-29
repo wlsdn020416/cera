@@ -349,6 +349,7 @@ export namespace daemon {
 	    auto_merge: boolean;
 	    id: number;
 	    goal: string;
+	    title: string;
 	    summary: string;
 	    repo: string;
 	    base_commit?: string;
@@ -371,6 +372,7 @@ export namespace daemon {
 	        this.auto_merge = source["auto_merge"];
 	        this.id = source["id"];
 	        this.goal = source["goal"];
+	        this.title = source["title"];
 	        this.summary = source["summary"];
 	        this.repo = source["repo"];
 	        this.base_commit = source["base_commit"];

@@ -238,10 +238,10 @@ export function workspace() {
     }
     run = next
     if (!other) task = run?.tasks.find(t => t.id === task?.id) ?? run?.tasks[0]
-    dropdown.replaceChildren(...runs.map(r => new Option('#' + r.id + ' · ' + r.goal, String(r.id))))
+    dropdown.replaceChildren(...runs.map(r => new Option('#' + r.id + ' · ' + r.title, String(r.id))))
     if (!run) dropdown.add(new Option('최근 실행 없음', ''))
     dropdown.value = run ? String(run.id) : ''
-    dropdown.title = run?.goal || ''
+    dropdown.title = run?.title || ''
     useCost(project, run?.id ?? 0)
     render()
   }

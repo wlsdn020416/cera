@@ -23,6 +23,7 @@ type Run struct {
 	AutoMerge  bool   `json:"auto_merge"`
 	ID         int64  `json:"id"`
 	Goal       string `json:"goal"`
+	Title      string `json:"title"` // Goal에서 만든 표시용 제목(RunTitle). 저장하지 않는다
 	Summary    string `json:"summary"`
 	Repo       string `json:"repo"`
 	BaseCommit string `json:"base_commit,omitempty"`
@@ -164,6 +165,7 @@ func scanRun(sc interface{ Scan(...any) error }) (Run, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
+	r.Title = RunTitle(r.Goal)
 	return r, err
 }
 

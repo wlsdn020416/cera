@@ -189,11 +189,11 @@ func (e *Engine) Land(ctx context.Context, runID int64, cleanup bool) (LandDone,
 	case len(p.Dirty) > 0:
 		return done, fmt.Errorf("%w: %s", ErrLandDirty, strings.Join(p.Dirty, ", "))
 	}
-	goal := []rune(strings.Join(strings.Fields(run.Goal), " "))
-	if len(goal) > 60 {
-		goal = append(goal[:60], '…')
+	title := []rune(run.Title)
+	if len(title) > 60 {
+		title = append(title[:60], '…')
 	}
-	out, err := l.Land(ctx, p.Target, p.Branch, fmt.Sprintf("cera: 실행 #%d %s", runID, string(goal)))
+	out, err := l.Land(ctx, p.Target, p.Branch, fmt.Sprintf("cera: 실행 #%d %s", runID, string(title)))
 	if err != nil {
 		return done, err
 	}
