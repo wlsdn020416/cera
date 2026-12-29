@@ -1,5 +1,5 @@
 import type { daemon, store } from '../wailsjs/go/models'
-import { runStatus } from './state'
+import { runStatus, runTitle } from './state'
 import { arrange, byId, element, statusText } from './ui'
 
 interface Row { node: HTMLButtonElement, title: HTMLElement, status: HTMLElement, need: HTMLElement }
@@ -51,10 +51,10 @@ export function runList(choose: (run: daemon.RunView) => void, review: (task: st
         if (!row) rows.set(r.id, row = sideRow())
         const waiting = needs.get(r.id) ?? 0
         row.node.dataset.run = String(r.id)
-        row.node.title = r.goal
+        row.node.title = runTitle(r)
         row.node.onclick = () => choose(r)
         row.node.setAttribute('aria-current', String(r.id === selected))
-        row.title.textContent = r.goal.trim().split('\n')[0] || '실행 #' + r.id
+        row.title.textContent = runTitle(r)
         row.status.textContent = '#' + r.id + ' · ' + runStatus(r)
         row.need.textContent = waiting ? '확인 필요 ' + waiting : ''
         nodes.push(row.node)

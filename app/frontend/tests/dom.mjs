@@ -71,7 +71,7 @@ export const task = (id, more = {}) => ({
   check: 'npm test', size: 'small', state: 'planned', attempt: 0, start_turn: 0, updated_ms: 1, ...more,
 })
 export const run = (more = {}) => ({
-  id: 1, goal: '쿠폰', summary: '쿠폰을 만듭니다', repo: '/p/one', state: 'draft', created_ms: 1, auto_merge: false, base_branch: 'main', tasks: [task(1), task(2)], ...more,
+  id: 1, goal: '쿠폰', title: '쿠폰', summary: '쿠폰을 만듭니다', repo: '/p/one', state: 'draft', created_ms: 1, auto_merge: false, base_branch: 'main', tasks: [task(1), task(2)], ...more,
 })
 
 // 데몬 흉내. 테스트가 메서드를 바꿔 끼운다. 부른 기록은 calls에 남는다.

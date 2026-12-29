@@ -344,6 +344,7 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
   function leave() {
     if (busy) return
     if (mode === 'view' || !goals.length) return pop.close()
+    handed = undefined // 대화에서 넘어온 글을 두고 나갔으니 다음에 만드는 목표는 그 대화와 무관하다
     mode = 'view'
     error.textContent = ''
     render()

@@ -39,6 +39,14 @@ test('실행 카드: 초안은 실행, 모두 마치면 시작 브랜치에 합�
   assert.equal(landed.status, '✓ dev에 합침 · abcdef12')
 })
 
+test('실행 제목: 목표의 소제목이 아니라 데몬이 만든 제목을 쓰고, 없으면 번호로 보인다', () => {
+  const goal = '## 목표\n주문에 쿠폰을 넣는다'
+  assert.equal(runCard(run({ goal, title: '주문에 쿠폰을 넣는다' })).title, '주문에 쿠폰을 넣는다')
+  assert.equal(runCard(run({ goal, title: undefined })).title, '실행 #1')
+  const stopped = run({ goal, title: '주문에 쿠폰을 넣는다', state: 'running', tasks: [task(1, { state: 'interrupted' }), task(2, { state: 'interrupted' })] })
+  assert.equal(cards([stopped], 1, new Set()).find(c => c.kind === 'resume').status, '주문에 쿠폰을 넣는다')
+})
+
 test('카드 목록: 합치지 않은 실행은 고르지 않아도 보이고, 처리한 카드는 이번에 본 것만 남는다', () => {
   const one = running(task(1, { state: 'waiting_user' }), task(2, { state: 'working' }))
   const landed = run({ id: 2, state: 'done', landed_commit: 'abc', tasks: [] })

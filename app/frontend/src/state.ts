@@ -74,12 +74,15 @@ export interface CardModel {
 
 const brief = (text: string) => text.trim().split('\n')[0]
 
+/** 데몬이 목표에서 만든 제목. 예전 데몬에 붙으면 제목이 없으므로 번호로 보인다. */
+export const runTitle = (run: daemon.RunView) => run.title || '실행 #' + run.id
+
 /** 계획부터 합치기까지 실행 하나의 카드. 할 일이 없으면 버튼 없이 상태만 남는다. */
 export function runCard(run: daemon.RunView, auto = false): CardModel {
   const base = run.base_branch || 'main'
   const count = run.tasks.length
   const merged = run.tasks.filter(t => t.state === 'merged').length
-  const card: CardModel = { key: 'run' + run.id, kind: 'run', state: run.state, title: brief(run.goal) || '실행 #' + run.id, status: '', actions: [], run }
+  const card: CardModel = { key: 'run' + run.id, kind: 'run', state: run.state, title: runTitle(run), status: '', actions: [], run }
   if (run.landed_commit) {
     card.state = 'landed'
     card.status = '✓ ' + (run.landed_into || base) + '에 합침 · ' + run.landed_commit.slice(0, 8)
@@ -114,7 +117,7 @@ export function taskCard(run: daemon.RunView, t: store.TaskRow): CardModel {
 export function resumeCard(run: daemon.RunView): CardModel | undefined {
   const count = isActive(run) ? run.tasks.filter(t => t.state === 'interrupted').length : 0
   if (count < 2) return
-  return { key: 'resume' + run.id, kind: 'resume', state: 'interrupted', run, title: '중단된 작업 ' + count + '개', status: brief(run.goal), actions: [{ name: 'resume-all', label: '모두 이어서 하기', main: true }] }
+  return { key: 'resume' + run.id, kind: 'resume', state: 'interrupted', run, title: '중단된 작업 ' + count + '개', status: runTitle(run), actions: [{ name: 'resume-all', label: '모두 이어서 하기', main: true }] }
 }
 
 /**

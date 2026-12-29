@@ -330,11 +330,13 @@ test('실행이 없어도 앱에서 연 터미널의 질문을 보이고, 원문
 })
 
 test('다른 실행을 보고 있어도 확인 필요가 보인다', async () => {
-  const other = run({ id: 2, goal: '지난 일', state: 'done', landed_commit: 'abcdef123456', tasks: [task(9, { run_id: 2, state: 'merged' })] })
+  const other = run({ id: 2, goal: '## 목표\n지난 일', title: '지난 일', state: 'done', landed_commit: 'abcdef123456', tasks: [task(9, { run_id: 2, state: 'merged' })] })
   await serve(other, active(task(1, { state: 'waiting_user' })))
   assert.equal(card('run2'), null) // 끝난 실행은 직접 골라야 보인다
   const row = id => $('runs').querySelector('[data-run="' + id + '"]')
   assert.match(row(1).textContent, /#1 · 실행 중확인 필요 1/)
+  assert.equal(row(2).querySelector('.side-title').textContent, '지난 일')
+  assert.equal(row(2).title, '지난 일')
   assert.doesNotMatch(row(2).textContent, /확인 필요/)
   $('toggle-side').click()
   row(2).click()
@@ -510,6 +512,34 @@ test('대화로 만든 목표는 계획을 세우면 결과만 남고, 다음 �
   key($('prompt'), 'Enter')
   await until(() => $('chat-status').hidden)
   assert.deepEqual(calls.findLast(c => c[0] === 'GoalChat')[3].map(m => m.text), ['다음 일'])
+})
+
+test('단계로 나누기에서 돌아와 다른 큰 목표를 만들면 대화에서 쓰던 목표는 그대로 남는다', async () => {
+  app.Goals = async () => [goal()]
+  app.GoalChat = async () => ({ message: '네', goal: '쓰던 목표', tokens: 1 })
+  app.DesignGoal = async () => goal({ id: 9, title: '새로 만든 목표' })
+  await serve()
+  await until(() => $('goal-list').querySelector('[data-goal]'))
+  type('prompt', '새 이야기')
+  $('send').click()
+  await until(() => $('chat-goal').value === '쓰던 목표')
+  $('chat-stages').click()
+  $('goals-close').click() // 뒤로
+  $('goals-new').click()
+  type('goals-text', '전혀 다른 목표')
+  $('goals-submit').click()
+  await until(() => window.document.querySelector('#goals-body > input')?.value === '새로 만든 목표')
+  assert.equal($('chat-draft').hidden, false)
+  assert.equal($('chat-goal').value, '쓰던 목표')
+  esc('goals-dialog')
+  // 넘긴 글로 바로 만들면 전처럼 그 목표는 처리된 것으로 남는다.
+  app.DesignGoal = async () => goal({ id: 10, title: '넘긴 목표' })
+  $('chat-stages').click()
+  $('goals-submit').click()
+  await until(() => $('chat-draft').hidden)
+  esc('goals-dialog')
+  app.Goals = async () => []
+  await serve()
 })
 
 test('실행 조회 오류, hc 끊김, 필수 프로그램 누락을 메인에 계속 보여 준다', async () => {
