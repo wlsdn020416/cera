@@ -12,7 +12,7 @@ export const needsUser = (t: store.TaskRow) => canDecide(t.state) || t.state ===
 /** 다시 배정할 수 있는 작업인지. 터미널에서 답을 기다리는 막힘은 답하면 이어진다. */
 export const canRetry = (t: store.TaskRow) => stopped.includes(t.state) || t.state === 'interrupted' || !!t.reported_block
 
-/** 시작했고 아직 시작 브랜치에 합치지 않은 실행인지 */
+/** 시작했고 아직 합칠 브랜치에 합치지 않은 실행인지 */
 export const isLive = (r: daemon.RunView) => ['queued', 'running', 'paused'].includes(r.state) || (r.state === 'done' && !r.landed_commit)
 
 /** 목록에서 치울 수 있는 실행인지. 멈춘 실행은 도는 작업이 없을 때만, 모두 마친 실행은 합친 뒤에만 치운다. */
@@ -84,15 +84,21 @@ const brief = (text: string) => text.trim().split('\n')[0]
 /** 데몬이 목표에서 만든 제목. 예전 데몬에 붙으면 제목이 없으므로 번호로 보인다. */
 export const runTitle = (run: daemon.RunView) => run.title || '실행 #' + run.id
 
+/** 결과를 합칠 브랜치. 초안과 분리된 HEAD에서 시작한 실행은 비어 있을 수 있다. */
+export const targetBranch = (run: daemon.RunView) => run.target_branch || run.landed_into || run.base_branch || ''
+
+/** "dev에 합치기"처럼 합칠 곳을 붙인 말. 모르면 말만 보인다. */
+export const into = (target: string, text: string) => target ? target + '에 ' + text : text
+
 /** 계획부터 합치기까지 실행 하나의 카드. 할 일이 없으면 버튼 없이 상태만 남는다. */
 export function runCard(run: daemon.RunView, auto = false): CardModel {
-  const base = run.base_branch || 'main'
+  const target = targetBranch(run)
   const count = run.tasks.length
   const merged = run.tasks.filter(t => t.state === 'merged').length
   const card: CardModel = { key: 'run' + run.id, kind: 'run', state: run.state, title: runTitle(run), status: '', actions: [], run }
   if (run.landed_commit) {
     card.state = 'landed'
-    card.status = '✓ ' + (run.landed_into || base) + '에 합침 · ' + run.landed_commit.slice(0, 8)
+    card.status = '✓ ' + into(run.landed_into || target, '합침 · ') + run.landed_commit.slice(0, 8)
   } else if (run.state === 'draft') {
     card.status = '계획 · 작업 ' + count + '개' + (auto ? ' · 조건부 자동 병합' : '')
     card.actions = [{ name: 'detail', label: '자세히' }, { name: 'run', label: '실행', main: true }]
@@ -101,7 +107,7 @@ export function runCard(run: daemon.RunView, auto = false): CardModel {
     card.actions = [{ name: 'start', label: run.state === 'queued' ? '실행' : '다시 시작', main: true }]
   } else if (run.state === 'done') {
     card.status = '모두 마침 · 작업 ' + count + '개'
-    card.actions = [{ name: 'land', label: base + '에 합치기', main: true }]
+    card.actions = [{ name: 'land', label: into(target, '합치기'), main: true }]
   } else card.status = run.state === 'running' ? '실행 중 · 합침 ' + merged + '/' + count : run.state === 'cancelled' ? '취소됨' : run.state
   return card
 }

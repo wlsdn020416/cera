@@ -85,6 +85,7 @@
         <div id="meadow" aria-hidden="true"></div>
       </div>
       <div id="run-meter"><span id="run-progress"></span><progress id="run-bar" aria-label="실행 브랜치 병합 진행률"></progress></div>
+      <p id="run-target" hidden></p>
       <header class="list-head"><h2>작업 목록</h2><span id="count"></span></header>
       <div id="tasks" class="task-list"></div>
       <footer>
@@ -155,16 +156,17 @@
     <footer><button id="goals-archive" hidden>목록에서 빼기</button><button id="goals-edit" hidden>단계 고치기</button><button id="goals-new">새 큰 목표</button><button id="goals-close">닫기</button><button class="cyan" id="goals-submit" hidden>단계 나누기</button></footer>
   </dialog>
   <dialog id="land-dialog" class="wide" aria-labelledby="land-title">
-    <header><span data-pixel="hive"></span><h2 id="land-title">main에 합치기</h2></header>
+    <header><span data-pixel="hive"></span><h2 id="land-title">합치기</h2></header>
     <div id="land-body">
       <p id="land-summary" role="status"></p>
+      <p id="land-folder"></p>
       <ul id="land-commits"></ul>
       <p id="land-files"></p>
       <pre id="land-stat"></pre>
       <p id="land-error" role="alert"></p>
       <label><input type="checkbox" id="land-cleanup" checked> 합친 뒤 실행 worktree와 브랜치 정리</label>
     </div>
-    <footer><button id="abort-sync" hidden>받아오기 취소</button><button id="sync-land" hidden>main 받아와 충돌 풀기</button><button id="close-land">닫기</button><button id="confirm-land" disabled>합치기</button></footer>
+    <footer><button id="abort-sync" hidden>받아오기 취소</button><button id="sync-land" hidden>받아와 충돌 풀기</button><button id="close-land">닫기</button><button id="confirm-land" disabled>합치기</button></footer>
   </dialog>
 
   <dialog id="settings-dialog" class="wide" aria-labelledby="settings-title">

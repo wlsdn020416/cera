@@ -1,5 +1,6 @@
-import { EditPlan, Runs, StartPlannedRun } from '../wailsjs/go/main/App'
+import { EditPlan, Runs, StartRun, StartRunOnBranch } from '../wailsjs/go/main/App'
 import { engine, type daemon } from '../wailsjs/go/models'
+import type { BranchPicks } from './branch'
 import { errorText } from './bridge'
 import { planCard, type PlanCard } from './plancard'
 import { popup } from './popup'
@@ -13,6 +14,7 @@ export function planner(
   useRun: (path: string, run: daemon.RunView) => void,
   edited: (path: string, run: daemon.RunView) => void,
   chosen: () => void,
+  branches: BranchPicks,
 ) {
   const autos = new Map<string, boolean>() // 초안마다 고른 조건부 자동 병합. 대화의 카드에서 바로 실행할 때도 쓴다
   const dialog = byId<HTMLDialogElement>('planner')
@@ -26,6 +28,8 @@ export function planner(
   const info = byId('policy-info')
   const proposal = byId('proposal')
   const list = element('ol')
+  const branch = branches.field()
+  policy.prepend(branch.node)
   let project = ''
   let path = ''
   let draft: daemon.RunView | undefined
@@ -49,6 +53,7 @@ export function planner(
     const locked = busy || !draft || !editable(draft) || project !== path
     policy.hidden = !draft
     auto.disabled = locked
+    if (draft) branch.draw(path, draft, locked)
     if (draft && !editable(draft)) auto.checked = draft.auto_merge
     const candidates = draft?.tasks.filter(t => t.check?.trim() && t.scope?.length).length ?? 0
     info.textContent = auto.checked
@@ -150,14 +155,28 @@ export function planner(
     }
   }
 
+  // 누를 때 화면에 보인 브랜치로 시작한다. 이미 확정된 실행은 정한 브랜치 그대로 잇는다.
+  function starter(from: string, run: daemon.RunView, auto: boolean) {
+    if (run.state !== 'draft') return () => StartRun(from, run.id)
+    const choice = branches.choice(from, run.id)
+    return async () => {
+      try {
+        return await StartRunOnBranch(from, run.id, auto, choice)
+      } finally {
+        branches.expire(from) // 새 브랜치가 생겼거나, 고른 브랜치가 없어졌을 수 있다
+      }
+    }
+  }
+
   async function startRun() {
+    const start = starter(path, draft!, auto.checked)
     busy = true
     error.textContent = ''
     render()
     try {
       if (!await flush()) return
       progress.textContent = '실행을 시작하는 중…'
-      useRun(path, await StartPlannedRun(path, draft!.id, auto.checked))
+      useRun(path, await start())
       pop.close()
     } catch (e) {
       const latest = await reload(draft!)
@@ -184,11 +203,12 @@ export function planner(
   async function launch(run: daemon.RunView) {
     if (busy) throw new Error('다른 처리가 끝난 뒤 다시 눌러 주세요.')
     const from = project
+    const start = starter(from, run, !!autos.get(from + '|' + run.id))
     busy = true
     render()
     try {
       if (draft && !await flush()) throw new Error('계획을 저장하지 못해 실행하지 않았습니다. 계획을 확인하고 다시 실행하세요.')
-      useRun(from, await StartPlannedRun(from, run.id, !!autos.get(from + '|' + run.id)))
+      useRun(from, await start())
     } finally {
       busy = false
       render()
@@ -234,6 +254,8 @@ export function planner(
       if (lost) error.textContent = '계획이 이미 확정되어 저장하지 못한 편집을 되돌렸습니다.'
     },
     launch,
+    /** 고른 브랜치나 브랜치 목록이 바뀌었으면 다시 그린다. */
+    redraw() { if (pop.isOpen()) render() },
     auto: (run: number) => !!autos.get(project + '|' + run),
   }
 }

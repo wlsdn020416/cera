@@ -143,6 +143,21 @@ dd { font-family: var(--font-mono); }
 .card[data-card] > :is(h3, .card-status) { grid-column: 1; }
 .card[data-card] .card-actions { grid-area: 1 / 2 / 3 / 3; align-self: center; margin: 0; flex-wrap: nowrap; }
 .card[data-card] .card-error { grid-column: 1 / -1; }
+.card[data-card] .branch { grid-column: 1 / -1; }
+/* 합칠 브랜치: 초안은 고르는 칸, 시작한 실행은 이름만. 긴 이름은 자르고 title로 보인다. */
+.branch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; font-size: 13px; color: var(--muted); }
+.branch > label { flex: 1 1 260px; min-width: 0; max-width: 100%; }
+.branch > label > span { flex: none; }
+.branch select { flex: 1; min-width: 0; color: var(--text); overflow: hidden; }
+.branch > input { flex: 1 1 180px; min-width: 0; color: var(--text); font-size: 13px; }
+.branch > small { flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; }
+.branch > p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 브랜치 이름이 든 버튼: 이름만 줄이고 할 일은 남긴다. */
+[data-action=land], #land, #sync-land { gap: 0; }
+.card [data-action=land] { max-width: min(260px, 45vw); }
+.branch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.branch-rest { flex: none; white-space: pre; }
+#land-title { min-width: 0; overflow-wrap: anywhere; }
 .plan-bee { grid-area: 1 / 2 / 3 / 3; align-self: center; animation: bob 1.6s ease-in-out infinite alternate; }
 .card .card-error:empty { display: none; }
 .card .card-error { white-space: pre-wrap; }
@@ -170,6 +185,10 @@ dialog header, dialog footer { padding: 12px 20px; background: var(--surface); }
 dialog h2 { color: var(--scout); font-size: 17px; }
 dialog footer { justify-content: flex-end; }
 dialog footer button { padding: 7px 16px; }
+/* 창이 낮으면 본문만 줄여 실행 버튼이 늘 보이게 한다. */
+#planner[open] { display: flex; flex-direction: column; }
+#planner > * { flex: none; }
+#planner > #plan-body { flex: 0 1 auto; min-height: 110px; }
 #plan-body { padding: 18px 20px; overflow-wrap: anywhere; max-height: 60vh; overflow: auto; }
 #goal { margin-top: 8px; }
 #plan-status { padding: 0 20px; }
@@ -249,7 +268,8 @@ dialog.wide { width: min(720px, 92vw); }
 #remove-confirm:enabled { background: #ff8a7a; border-color: #ff8a7a; color: #1a0e0c; font-weight: 600; }
 
 #plan-policy { flex:none; padding:12px 20px; border-top:1px solid var(--line); background:var(--surface) }
-#plan-policy label {display:flex;align-items:center;gap:7px;font-size:14px;color:var(--wax);cursor:pointer}
+#plan-policy > .branch { margin-bottom:10px }
+#plan-policy > label {display:flex;align-items:center;gap:7px;font-size:14px;color:var(--wax);cursor:pointer}
 #policy-info {display:block;margin:4px 0 0 24px;color:var(--muted);font-size:12px}
 #proposal textarea.check-cmd {min-height:40px;font:13px/1.5 Menlo,monospace;color:var(--scout)}
 

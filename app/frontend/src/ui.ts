@@ -9,6 +9,14 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: st
   return node
 }
 
+/** 브랜치 이름이 든 버튼. 길면 이름만 …로 줄이고 뒤의 할 일(에 합치기)은 늘 보인다. 전체는 title에 있다. */
+export function branchButton(button: HTMLButtonElement, label: string, branch: string) {
+  if (button.title === label && button.textContent === label) return
+  button.title = label
+  if (branch && label.startsWith(branch)) button.replaceChildren(element('span', branch, 'branch-name'), element('span', label.slice(branch.length), 'branch-rest'))
+  else button.textContent = label
+}
+
 /** 이미 제자리에 있는 것은 건드리지 않고 자식을 이 순서로 맞춘다(초점과 스크롤이 유지된다). */
 export function arrange(parent: HTMLElement, nodes: HTMLElement[]) {
   const wanted = new Set<Element>(nodes)

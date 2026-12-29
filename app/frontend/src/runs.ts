@@ -2,6 +2,7 @@ import { ArchivedRuns, ArchiveRuns, Retry, Runs, StartRun, StopRun } from '../wa
 import { useCost } from './cost'
 import type { daemon, store } from '../wailsjs/go/models'
 import { questions } from './blocked'
+import { branchPicks } from './branch'
 import { errorText, sameProject } from './bridge'
 import { cardViews } from './cards'
 import { goalChat } from './chat'
@@ -20,9 +21,9 @@ import { sessionNotices } from './session'
 import { settingsDialog } from './settings'
 import { shortcuts } from './shortcuts'
 import { runList } from './side'
-import { attention, beePlace, cards, isLive, panelRun, runStatus, type Action, type Attention, type CardModel } from './state'
+import { attention, beePlace, cards, into, isLive, panelRun, runStatus, targetBranch, type Action, type Attention, type CardModel } from './state'
 import { terminalBar } from './terminal'
-import { byId } from './ui'
+import { branchButton, byId } from './ui'
 import { updateDialog } from './update'
 import { workerList, type Recipient } from './workers'
 
@@ -61,7 +62,11 @@ export function workspace() {
     asked()
   })
   const canvas = hive(t => { reviewTask(t) })
-  const plan = planner(useRun, updateRun, lay)
+  const branches = branchPicks(() => {
+    lay()
+    plan.redraw()
+  })
+  const plan = planner(useRun, updateRun, lay, branches)
   const settings = settingsDialog()
   const jobs = planJobs(planned, path => {
     if (path !== project) return
@@ -93,7 +98,7 @@ export function workspace() {
     leavePast()
     lay()
   })
-  const views = cardViews(act)
+  const views = cardViews(act, branches)
   const review = reviewDialog(asks, (path, updated) => {
     if (path !== project) return
     adoptTask(updated)
@@ -159,16 +164,31 @@ export function workspace() {
 
   // 카드 버튼. 실패하면 던진 오류를 카드가 보여 준다.
   function act(card: CardModel, action: Action): Promise<void> | void {
-    if (action === 'detail') plan.edit(card.run)
-    else if (action === 'review') reviewTask(card.task!)
-    else if (action === 'land') void openLand(project, card.run.id)
+    if (action === 'detail') {
+      plan.edit(card.run)
+      readBranches()
+    } else if (action === 'review') reviewTask(card.task!)
+    else if (action === 'land') void openLand(project, card.run)
     else return send(card, action)
   }
 
+  // 터미널에서 브랜치를 바꿨을 수 있으므로 초안의 브랜치 목록을 다시 읽는다. 고른 값은 그대로다.
+  function readBranches() {
+    branches.expire(project)
+    lay()
+  }
+  window.addEventListener('focus', readBranches)
+
   async function send(card: CardModel, action: Action) {
     const path = project
-    if (action === 'run') await plan.launch(card.run)
-    else if (action === 'start') useRun(path, await StartRun(path, card.run.id))
+    if (action === 'run') {
+      try {
+        await plan.launch(card.run)
+      } catch (e) {
+        void refresh() // 초안으로 남은 계획과 지금 브랜치 목록을 다시 보인다
+        throw e
+      }
+    } else if (action === 'start') useRun(path, await StartRun(path, card.run.id))
     else if (action === 'retry') {
       const updated = await Retry(path, card.task!.id, crypto.randomUUID())
       if (path === project) adoptTask(updated)
@@ -218,7 +238,8 @@ export function workspace() {
     const selected = run && (run.state === 'draft' || picked === run.id) ? run.id : undefined
     const models = cards(runs, selected, shown, plan.auto, new Set(asks.live().flatMap(q => q.task ?? [])))
     for (const m of models) if (m.actions.length) shown.add(m.key)
-    chat.place(() => [...views.render(models), ...asks.cards(project), ...jobs.cards(project)])
+    if (online) for (const m of models) if (m.kind === 'run' && m.run.state === 'draft') branches.ensure(project, m.run.id)
+    chat.place(() => [...views.render(models, project), ...asks.cards(project), ...jobs.cards(project)])
     const target = panelRun(runs, run)
     const needs = new Map<number, number>()
     for (const a of waiting) if (a.run) needs.set(a.run.id, (needs.get(a.run.id) ?? 0) + 1)
@@ -240,14 +261,17 @@ export function workspace() {
     const state = target?.state || ''
     const tasks = target?.tasks ?? []
     const merged = tasks.filter(t => t.state === 'merged').length
-    const base = target?.base_branch || 'main'
+    const base = target ? targetBranch(target) : ''
     start.hidden = !['queued', 'paused'].includes(state)
     start.disabled = !online || busy
     stop.hidden = state !== 'running'
     stop.disabled = !online || busy
     land.hidden = state !== 'done'
     land.disabled = !online || busy
-    land.textContent = base + '에 합치기'
+    branchButton(land, into(base, '합치기'), base)
+    const place = byId('run-target')
+    place.hidden = !base
+    place.textContent = place.title = '합칠 브랜치 · ' + base
     byId('run-state').textContent = target ? '#' + target.id + ' ' + runStatus(target) : ''
     byId('run-progress').textContent = '합침 ' + merged + '/' + tasks.length + (target?.auto_merge ? ' · 조건부 자동' : '')
     bar.max = tasks.length || 1
@@ -274,7 +298,7 @@ export function workspace() {
       const rk = project + '|run|' + r.id
       const before = seen.get(rk)
       if (before !== undefined && before !== r.state && r.state === 'done') {
-        notify('done:' + rk, '실행 #' + r.id + ' 완료', (r.base_branch || 'main') + '에 합칠 수 있습니다.')
+        notify('done:' + rk, '실행 #' + r.id + ' 완료', into(targetBranch(r), '합칠 수 있습니다.'))
       }
       seen.set(rk, r.state)
       const active = r.state === 'running' || r.state === 'paused'
@@ -435,6 +459,8 @@ export function workspace() {
       void refresh()
     } catch (e) {
       if (path === project) failure = errorText(e)
+      // 고른 브랜치가 없어져 초안으로 돌아가면 작업 패널이 사라지고 목록을 다시 읽으므로 이유를 따로 남긴다.
+      if (target.state === 'queued') window.dispatchEvent(new CustomEvent('cera:notice', { detail: { text: errorText(e), ms: 20000 } }))
     } finally {
       busy = false
       controls()
@@ -445,7 +471,7 @@ export function workspace() {
   stop.onclick = () => void execute(StopRun)
   land.onclick = () => {
     const target = panelRun(runs, run)
-    if (target) void openLand(project, target.id)
+    if (target) void openLand(project, target)
   }
   recipient.onchange = () => {
     if (!recipient.value) return
@@ -477,6 +503,7 @@ export function workspace() {
       workers.replace(next)
       if (path !== project) {
         project = path
+        branches.expire(path)
         restored = false
         picked = undefined
         pendingFocus = undefined
@@ -496,6 +523,7 @@ export function workspace() {
       review.ready(value)
       controls()
       if (value) {
+        branches.expire(project)
         void refresh()
         void readArchived()
       }
