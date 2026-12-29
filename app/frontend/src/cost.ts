@@ -1,7 +1,7 @@
 import { Cost } from '../wailsjs/go/main/App'
 import type { daemon, store } from '../wailsjs/go/models'
 
-// HUD의 꿀통(작업자 토큰)·밀랍통(판단 호출 토큰). 데몬 측정(cost.get) 값을 그대로 보여 준다.
+// 설정의 꿀통(작업자 토큰)·밀랍통(판단 호출 토큰). 고른 실행의 데몬 측정(cost.get) 값을 그대로 보여 준다.
 const fmt = new Intl.NumberFormat('ko-KR')
 
 function compact(n: number) {
@@ -26,39 +26,39 @@ function paint(el: HTMLElement | undefined, label: string, tokens: number, share
   const b = document.createElement('b')
   b.textContent = label
   const value = document.createElement('span')
-  value.className = 'gauge-value'
   value.textContent = `${compact(tokens)} tok · ${share.toFixed(1)}%`
-  el.replaceChildren(b, value)
+  const more = document.createElement('small')
+  more.textContent = detail
+  el.replaceChildren(b, value, more)
   el.style.setProperty('--fill', `${Math.max(0, Math.min(100, share))}%`)
-  el.title = detail
 }
 
 function show(v?: daemon.CostView, error?: string) {
   const { root, honey, wax } = gauges()
   if (!root) return
+  const note = document.getElementById('cost-run')!
   const c = v?.run && v.run.run_id ? v.run : undefined
   if (!c) {
     root.setAttribute('aria-disabled', 'true')
-    root.dataset.state = 'empty'
-    paint(honey, '꿀통 · 작업', 0, 0, error || '측정된 실행이 없습니다')
-    paint(wax, '밀랍통 · 조율', 0, 0, error || '측정된 실행이 없습니다')
+    note.textContent = error || '측정된 실행이 없습니다'
+    paint(honey, '꿀통 · 작업', 0, 0, '')
+    paint(wax, '밀랍통 · 조율', 0, 0, '')
     return
   }
   root.removeAttribute('aria-disabled')
-  root.dataset.state = 'live'
   const h = c.honey.total, w = c.wax.total, all = h + w
   const pct = (n: number) => (all ? (n * 100) / all : 0)
-  const limits = v?.limits
-    ? `\nCodex 한도: ${Math.round(v.limits.primary_window_min / 60)}시간 ${v.limits.primary_percent}% · 주간 ${v.limits.weekly_percent}%`
-    : ''
+  note.textContent = `실행 #${c.run_id}` + (v?.limits
+    ? ` · Codex 한도: ${Math.round(v.limits.primary_window_min / 60)}시간 ${v.limits.primary_percent}%, 주간 ${v.limits.weekly_percent}%`
+    : '')
   const detail = (t: store.Tokens, kind: string) =>
-    `실행 #${c.run_id} ${kind}\n전체 ${fmt.format(t.total)} 토큰 (캐시 아닌 입력 ${fmt.format(t.input)}, 출력 ${fmt.format(t.output)}, ` +
-    `캐시 읽기 ${fmt.format(t.cache_read)}, 캐시 쓰기 ${fmt.format(t.cache_write)})${limits}`
+    `${kind}\n전체 ${fmt.format(t.total)} 토큰\n캐시 아닌 입력 ${fmt.format(t.input)}, 출력 ${fmt.format(t.output)}\n` +
+    `캐시 읽기 ${fmt.format(t.cache_read)}, 캐시 쓰기 ${fmt.format(t.cache_write)}`
   paint(honey, '꿀통 · 작업', h, pct(h), detail(c.honey, `작업자 세션 ${c.honey.calls}개`))
   paint(wax, '밀랍통 · 조율', w, pct(w), detail(c.wax, `판단 호출 ${c.wax.calls}번`))
 }
 
-export async function refreshCost() {
+async function refreshCost() {
   if (!project || !('go' in window)) return show()
   const request = ++generation
   try {

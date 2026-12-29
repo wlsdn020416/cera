@@ -12,8 +12,6 @@
   --red: #FF5C5C;
   --scout: #5CE1E6;
   --claude: #E07A5F;
-  --codex: #3FA796;
-  --opencode: #9B7EDE;
   font: 14px/1.55 var(--font-ui);
   background: var(--base);
   color: var(--text);
@@ -24,11 +22,11 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body, h1, h2, h3, p, pre, dl, dd { margin: 0; }
-body { display: flex; flex-direction: column; height: 100vh; min-width: 760px; min-height: 510px; }
-header, footer, button, label, .composer, .readonly, .hud h1 {
+body { display: flex; flex-direction: column; height: 100vh; min-width: 720px; min-height: 510px; } /* 창의 최소 폭 760px에서 Windows 창 테두리를 뺀 폭까지 */
+header, footer, button, label, .composer, .hud h1 {
   display: flex; align-items: center; gap: 8px;
 }
-body > header, body > footer, .monitor, .panel > header { flex: none; }
+body > header, #notices { flex: none; }
 h2 { font-size: 14px; }
 button, select, textarea, input {
   color: inherit;
@@ -67,17 +65,7 @@ input[type=checkbox] { cursor: pointer; outline-offset: 2px; }
 small, .hint, ::placeholder { color: var(--muted); }
 small { font: 12px/1.5 var(--font-ui); }
 .hint { text-align: center; padding: 26px 16px; font-size: 13px; overflow-wrap: anywhere; }
-kbd, pre, code { font-family: var(--font-mono); }
-kbd {
-  display: inline-block;
-  font-size: 11px;
-  padding: 0 5px;
-  color: var(--wax);
-  background: var(--base);
-  border: 1px solid var(--line);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-}
+pre, code { font-family: var(--font-mono); }
 svg, canvas { display: block; image-rendering: pixelated; }
 svg { width: 100%; shape-rendering: crispEdges; }
 [data-pixel] { display: inline-block; width: 16px; color: var(--honey); flex: none; }
@@ -85,60 +73,69 @@ svg { width: 100%; shape-rendering: crispEdges; }
 .hud {
   background: var(--surface);
   height: 40px;
-  padding: 0 16px;
-  gap: 20px;
+  padding: 0 10px;
+  gap: 12px;
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
+.icon { height: 28px; min-width: 32px; padding: 0 8px; flex: none; }
+.icon [data-pixel] { color: inherit; width: 14px; }
+.icon[aria-expanded=true] { color: var(--honey); border-color: #f5a62366; }
 .hud h1 { color: var(--honey); font-size: 21px; letter-spacing: -.6px; gap: 6px; }
 .project { min-width: 100px; position: relative; width: clamp(145px, 18vw, 320px); }
 .project [data-pixel] { position: absolute; left: 10px; width: 14px; pointer-events: none; color: var(--wax); }
 .project select { padding: 0 26px 0 32px; height: 28px; width: 100%; }
-#hc { display: flex; gap: 7px; align-items: center; color: var(--muted); font-size: 12px; }
+/* 알릴 것이 있을 때만 보이는 줄. hc는 연결되면 숨긴다. */
+#notices { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 18px; background: var(--raised); font-size: 13px; }
+#notices > * { margin: 4px 0; min-width: 0; overflow-wrap: anywhere; }
+#connection { color: var(--wax); }
+#hc { display: flex; gap: 7px; align-items: center; color: var(--muted); }
 #hc::before { content: ''; height: 7px; width: 7px; border-radius: 50%; background: currentColor; }
-#hc[data-connected=true]::before { background: var(--green); box-shadow: 0 0 7px #6bcf6355; }
+#hc[data-connected=true] { display: none; }
 #hc[data-connected=false]::before { background: var(--red); }
-.gauges { margin-left: auto; display: flex; gap: 22px; font-size: 11px; color: var(--muted); }
-.gauges div { display: grid; grid-template-columns: auto auto; gap: 3px 14px; }
-.gauges b { color: var(--wax); }
-.gauges div:first-child b { color: var(--honey); }
-.gauges div::after {
-  content: ''; grid-column: span 2; height: 4px; border: 1px solid var(--line); border-radius: 2px;
-  background: repeating-linear-gradient(115deg, var(--base) 0 4px, var(--raised) 4px 7px);
-}
+#setup-alert { white-space: normal; padding: 1px 10px; color: var(--honey); border-color: var(--honey); }
 .cyan { color: var(--scout); background: #193031; border-color: #34585a; }
 .cyan:enabled:hover { background: #203d3f; border-color: var(--scout); }
-[data-pixel=spark] { color: inherit; width: 13px; }
-#connection { text-align: center; font-size: 13px; background: var(--raised); padding: 5px; color: var(--wax); }
-main {
-  flex: 1;
-  min-height: 190px;
-  display: grid;
-  grid-template-columns: clamp(248px, 23vw, 354px) minmax(0, 1fr) clamp(236px, 23vw, 352px);
-  grid-template-rows: minmax(0, 1fr);
-}
-.panel { background: var(--surface); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.panel > header, .monitor header {
-  padding: 0 15px;
-  height: 40px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-}
+main { flex: 1; min-height: 0; display: flex; position: relative; }
+#side, #work { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--surface); }
+#side { width: 264px; border-right: 1px solid var(--line); }
+#side > section { min-height: 0; display: flex; flex-direction: column; }
+#side > .side-goals { flex: 0 1 auto; max-height: 45%; border-bottom: 1px solid var(--line); }
+#side > .side-runs { flex: 1; }
+#side header { flex: none; justify-content: space-between; min-height: 40px; padding: 0 10px 0 16px; }
+#side .task-list { min-height: 0; padding-bottom: 10px; }
+#side .task-list > small { padding: 0 8px; }
+#side [role=alert] { flex: none; margin: 0 16px 8px; }
+#side [role=alert]:empty { display: none; }
+.task-list .side-title { display: block; overflow: hidden; text-overflow: ellipsis; }
+.task-list [data-run] > span:first-child, .task-list [data-goal] > span:first-child { flex: 1; font-weight: 400; }
+.task-list [aria-current=true] { background: var(--raised); border-color: var(--line); }
+.need-mark { flex: none; font-size: 12px; color: var(--honey); }
+.need-mark:empty { display: none; }
+.side-tasks { margin: 0 0 6px 14px; border-left: 1px solid var(--line); padding-left: 4px; }
+.side-tasks button { font-size: 12px; font-weight: 400; }
+#work { width: 300px; border-left: 1px solid var(--line); }
+#center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* 사람이 봐야 할 것의 수. 작업 패널, 진행 줄, 위쪽 줄 가운데 한 곳에 보인다. */
+.need { flex: none; color: var(--base); background: var(--honey); border-color: var(--honey); font-weight: 700; }
+.need:enabled:hover { background: #ffbb4a; border-color: var(--wax); }
 .badge, #run-state, #count { font: bold 12px/1.6 var(--font-pixel); color: var(--wax); }
 .badge { white-space: nowrap; }
 [data-state=working] .badge, .badge[data-state=working] { color: var(--honey); }
 [data-state=tested] .badge, .badge[data-state=tested] { color: var(--scout); }
 :is([data-state=waiting_user], [data-state=merged]) .badge,
 .badge:is([data-state=waiting_user], [data-state=merged]) { color: var(--green); }
-:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=interrupted], [data-state=conflict]) .badge,
-.badge:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=interrupted], [data-state=conflict]) { color: var(--red); }
+:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=timed_out], [data-state=interrupted], [data-state=conflict]) .badge,
+.badge:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=timed_out], [data-state=interrupted], [data-state=conflict]) { color: var(--red); }
 
+/* 양쪽을 다 펴면 대화가 너무 좁아지는 폭에서는 사이드바를 위에 겹친다. */
 @media (max-width: 1000px) {
-  .hud, .gauges { gap: 10px; }
-  .hud { padding: 0 9px; }
-  .gauges div { column-gap: 5px; }
-  .panel > header { padding: 0 10px; }
-  .composer small { display: none; }
+  #side:has(~ #work:not([hidden])) { position: absolute; inset: 0 auto 0 0; z-index: 3; box-shadow: 14px 0 40px #0008; }
+}
+/* 좁은 창에서는 둘 다 본문 위에 겹친다. 한 번에 하나만 여는 것은 layout.ts가 맡는다. */
+@media (max-width: 760px) {
+  #side, #work { position: absolute; inset: 0 auto 0 0; z-index: 3; box-shadow: 14px 0 40px #0008; }
+  #work { inset: 0 0 0 auto; box-shadow: -14px 0 40px #0008; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

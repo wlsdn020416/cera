@@ -9,7 +9,14 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: st
   return node
 }
 
-const states = new Map(Object.entries({
+/** 이미 제자리에 있는 것은 건드리지 않고 자식을 이 순서로 맞춘다(초점과 스크롤이 유지된다). */
+export function arrange(parent: HTMLElement, nodes: HTMLElement[]) {
+  const wanted = new Set<Element>(nodes)
+  for (const child of Array.from(parent.children)) if (!wanted.has(child)) child.remove()
+  nodes.forEach((node, i) => { if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] ?? null) })
+}
+
+const states =new Map(Object.entries({
   planned: '○ 계획', ready: '◇ 준비', dispatched: '↗ 배정', working: '◆ 작업 중',
   blocked: '! 막힘', reported: '▤ 보고', testing: '◷ 검사 중', tested: '✦ 리뷰 대기',
   waiting_user: '✓ 확인 대기', merging: '↳ 병합 중', merged: '✓ 병합 완료',

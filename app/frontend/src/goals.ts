@@ -1,17 +1,24 @@
 import { ArchiveGoal, DesignGoal, Goals, PickDocs, SaveGoal, StageDone } from '../wailsjs/go/main/App'
 import { store, type daemon } from '../wailsjs/go/models'
 import { errorText } from './bridge'
-import { byId, element } from './ui'
+import type { Done } from './chat'
+import { popup } from './popup'
+import { sideRow } from './side'
+import { arrange, byId, element } from './ui'
 
 const runStates = new Map([['draft', '계획 확인 전'], ['queued', '시작 전'], ['running', '진행 중'], ['paused', '멈춤'], ['done', '작업 완료'], ['cancelled', '취소']])
 
 interface Card { id: number, title: HTMLInputElement, goal: HTMLTextAreaElement, when: HTMLTextAreaElement, deps: Set<Card>, locked: boolean }
 
-// 큰 목표 창: 정찰벌이 단계로 나누고, 사람이 고쳐 확정하고, 단계마다 따로 계획한다.
+// 사이드바의 큰 목표 목록과 큰 목표 창: 정찰벌이 단계로 나누고, 사람이 고쳐 확정하고, 단계마다 따로 계획한다.
 // 진행률은 데몬이 DB에서 센 값이라 토큰을 쓰지 않는다. 다음 단계를 저절로 시작하지 않는다.
 export function goalsDialog(planStage: (stage: number, title: string) => boolean, showRun: (id: number) => void) {
-  const dialog = byId<HTMLDialogElement>('goals-dialog')
-  const button = byId<HTMLButtonElement>('goals')
+  // 적던 큰 목표와 고치던 단계는 닫거나 바뀌어도 들고 있다가 다시 열면 이어서 보여 준다.
+  const pop = popup(byId<HTMLDialogElement>('goals-dialog'), { busy: () => busy, closed() { handed = undefined } })
+  const button = byId<HTMLButtonElement>('goals') // 사이드바의 [새 큰 목표]
+  const list = byId('goal-list')
+  const listError = byId('goal-list-error')
+  const rows = new Map<number, ReturnType<typeof sideRow> & { bar: HTMLProgressElement }>()
   const pick = byId<HTMLSelectElement>('goals-pick')
   const body = byId('goals-body')
   const status = byId('goals-status')
@@ -22,6 +29,7 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
   const submit = byId<HTMLButtonElement>('goals-submit')
   const close = byId<HTMLButtonElement>('goals-close')
   let project = ''
+  let ready = false // 데몬에 연결됐는지
   let goals: daemon.GoalView[] = []
   let current = 0
   let mode: 'view' | 'new' | 'edit' = 'view'
@@ -31,6 +39,9 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
   let docs: string[] = []
   let cards: Card[] = []
   let name: HTMLInputElement | undefined
+  const drafts = new Map<number, { name: HTMLInputElement, cards: Card[], stages: string, before: string }>() // 목표마다 고치던 칸과 고치기 전 내용
+  let handed: Done | undefined // 대화에서 넘어온 글이면 단계를 만든 뒤 알린다
+  let given = '' // 대화에서 마지막으로 넘어온 글
   const text = element('textarea')
   text.rows = 6
   text.id = 'goals-text'
@@ -52,9 +63,39 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
     close.textContent = mode === 'view' || !goals.length ? '닫기' : '뒤로'
     for (const b of [add, edit, archive, close]) b.disabled = busy
     pick.disabled = busy
-    button.disabled = !project
-    const active = goals.find(x => x.state === 'active')
-    button.textContent = active ? '큰 목표 ' + active.done + '/' + active.stages.length : '큰 목표'
+    button.disabled = !project || !ready
+    side()
+  }
+
+  // 사이드바 목록: 목표마다 진행 막대와 완료한 단계 수. 누르면 그 목표를 연다.
+  function side() {
+    for (const id of rows.keys()) if (!goals.some(g => g.id === id)) rows.delete(id)
+    arrange(list, goals.length ? goals.map(g => {
+      let row = rows.get(g.id)
+      if (!row) {
+        const made = sideRow()
+        const bar = element('progress')
+        bar.setAttribute('aria-label', '단계 진행률')
+        made.title.after(bar)
+        made.node.dataset.goal = String(g.id)
+        made.node.onclick = () => {
+          const resume = mode === 'edit' && current === g.id // 고치다가 닫았으면 이어서 고친다
+          if (!ready || !pop.open()) return
+          current = g.id
+          enter(resume ? 'edit' : 'view')
+          void refresh()
+        }
+        rows.set(g.id, row = { ...made, bar })
+      }
+      const waiting = g.stages.flatMap(s => s.runs).reduce((n, r) => n + r.waiting, 0)
+      row.node.disabled = !ready
+      row.node.title = row.title.textContent = g.title
+      row.bar.max = g.stages.length || 1
+      row.bar.value = g.done
+      row.status.textContent = g.state === 'draft' ? '초안 · ' + g.stages.length + '단계' : g.done + '/' + g.stages.length + ' 단계 완료'
+      row.need.textContent = waiting ? '확인 필요 ' + waiting : ''
+      return row.node
+    }) : [element('small', '없음')])
   }
 
   function small(label: string, run: () => void, style = '') {
@@ -87,12 +128,12 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
       if (s.done_when) row.append(element('p', '완료 기준: ' + s.done_when, 'stage-when'))
       for (const r of s.runs) {
         const line = r.landed ? '합쳐짐' : runStates.get(r.state) || r.state
-        row.append(small('실행 #' + r.id + ' · ' + line + ' · 작업 ' + r.merged + '/' + r.tasks + (r.waiting ? ' · 확인 필요 ' + r.waiting : ''), () => { dialog.close(); showRun(r.id) }, 'stage-run'))
+        row.append(small('실행 #' + r.id + ' · ' + line + ' · 작업 ' + r.merged + '/' + r.tasks + (r.waiting ? ' · 확인 필요 ' + r.waiting : ''), () => { pop.close(); showRun(r.id) }, 'stage-run'))
       }
       const actions = element('div', undefined, 'stage-actions')
       if (g.state === 'active' && s.done_ms) actions.append(small('완료 취소', () => void done(s.id, false)))
       if (g.state === 'active' && !s.done_ms) {
-        if (s.ready) actions.append(small(s.runs.length ? '작업 더 계획하기' : '이 단계 계획하기', () => { if (planStage(s.id, g.title + ' · ' + s.seq + '단계 ' + s.title)) dialog.close() }, s.runs.length ? '' : 'cyan'))
+        if (s.ready) actions.append(small(s.runs.length ? '작업 더 계획하기' : '이 단계 계획하기', () => { planStage(s.id, g.title + ' · ' + s.seq + '단계 ' + s.title) }, s.runs.length ? '' : 'cyan'))
         const sure = landed || confirming === 'done' + s.id
         actions.append(small(confirming === 'done' + s.id ? '합친 실행이 없습니다. 그래도 완료' : '완료로 표시', () => {
           if (sure) return void done(s.id, true)
@@ -148,7 +189,7 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
       // 먼저 끝낼 단계보다 앞으로, 이 단계에 기대는 단계보다 뒤로는 옮기지 못한다.
       up.disabled = busy || i === 0 || c.deps.has(cards[i - 1])
       down.disabled = busy || i === cards.length - 1 || cards[i + 1].deps.has(c)
-      const remove = small('빼기', () => { cards = cards.filter(x => x !== c); cards.forEach(x => x.deps.delete(c)); render() })
+      const remove = small('빼기', () => { cards.splice(i, 1); cards.forEach(x => x.deps.delete(c)); render() })
       remove.disabled = busy || c.locked || cards.length === 1
       if (c.locked) remove.title = '이미 시작했거나 끝난 단계입니다'
       top.append(element('strong', String(i + 1)), c.title, up, down, remove)
@@ -172,8 +213,14 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
       list.append(row)
     })
     const summary = goal()?.summary
-    body.replaceChildren(name, ...(summary ? [element('p', summary, 'goal-summary')] : []), list, small('+ 단계 추가', () => { cards.push(card()); render(); cards[cards.length - 1].title.focus() }))
+    const tools = element('div', undefined, 'stage-actions')
+    tools.append(small('고친 내용 버리기', () => { drafts.delete(current); startEdit(); render() }),
+      small('+ 단계 추가', () => { cards.push(card()); render(); cards[cards.length - 1].title.focus() }))
+    body.replaceChildren(name, ...(summary ? [element('p', summary, 'goal-summary')] : []), list, tools)
   }
+
+  const content = () => JSON.stringify([name?.value, cards.map(c => [c.id, c.title.value, c.goal.value, c.when.value, [...c.deps].map(d => cards.indexOf(d))])])
+  const stageIDs = (g: daemon.GoalView) => g.stages.map(s => s.id).join()
 
   function render() {
     const top = body.scrollTop
@@ -191,6 +238,16 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
     const g = goal()
     if (!g) return
     mode = 'edit'
+    // 고치다 만 내용이 있으면 이어서 고친다. 그 사이 시작한 단계는 빼지 못하게 다시 잠근다.
+    const kept = drafts.get(g.id)
+    if (kept) ({ name, cards } = kept)
+    if (kept?.stages === stageIDs(g) && kept.before !== content()) {
+      for (const c of cards) {
+        const s = g.stages.find(x => x.id === c.id)
+        c.locked = !!s && (!!s.done_ms || s.runs.length > 0)
+      }
+      return
+    }
     name = element('input')
     name.value = g.title
     name.setAttribute('aria-label', '큰 목표 이름')
@@ -199,6 +256,7 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
       const j = g.stages.findIndex(x => x.id === d)
       if (j >= 0) cards[i].deps.add(cards[j])
     }))
+    drafts.set(g.id, { name, cards, stages: stageIDs(g), before: content() })
     body.scrollTop = 0
   }
 
@@ -245,6 +303,8 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
     if (mode === 'new') {
       void work('정찰벌이 단계를 나누고 있습니다. 1분 정도 걸릴 수 있습니다.', async () => {
         const g = await DesignGoal(path, text.value.trim(), docs, crypto.randomUUID())
+        handed?.(true, '')
+        handed = undefined
         if (path !== project) return
         adopt(path, g)
         text.value = ''
@@ -258,7 +318,9 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
         id: c.id, title: c.title.value, goal: c.goal.value, done_when: c.when.value,
         depends_on: [...c.deps].map(d => cards.indexOf(d) + 1).sort((a, b) => a - b),
       }))
-      adopt(path, await SaveGoal(path, current, name!.value, stages))
+      const id = current
+      adopt(path, await SaveGoal(path, id, name!.value, stages))
+      drafts.delete(id)
       mode = 'view'
     })
   }
@@ -281,60 +343,78 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
   text.oninput = controls
   function leave() {
     if (busy) return
-    if (mode === 'view' || !goals.length) return dialog.close()
+    if (mode === 'view' || !goals.length) return pop.close()
     mode = 'view'
     error.textContent = ''
     render()
   }
   close.onclick = leave
-  dialog.oncancel = e => { e.preventDefault(); leave() }
 
-  function open(next: typeof mode) {
-    if (!project || dialog.open) return false
+  function enter(next: typeof mode) {
     mode = next
     confirming = error.textContent = status.textContent = ''
     render()
-    dialog.showModal()
+  }
+  // 새 목표를 적는다. 적다가 닫은 글은 그대로 남아 있다.
+  function compose() {
+    if (!project || !ready || !pop.open()) return false
+    enter('new')
     return true
   }
-  button.onclick = () => { open(goals.length ? 'view' : 'new'); void refresh() }
+  button.onclick = () => { if (compose()) text.focus() }
 
   async function refresh() {
     const path = project
-    if (!path) return
+    if (!path || !ready) return
     const request = ++generation
     try {
       const latest = await Goals(path) ?? []
       if (request !== generation || path !== project || busy) return
       const same = JSON.stringify(latest) === JSON.stringify(goals)
       goals = latest
-      if (!goals.some(g => g.id === current)) current = (goals.find(g => g.state === 'active') ?? goals[0])?.id ?? 0
+      listError.textContent = ''
+      if (!goals.some(g => g.id === current)) {
+        current = (goals.find(g => g.state === 'active') ?? goals[0])?.id ?? 0
+        if (mode === 'edit') { // 고치던 목표가 목록에서 사라졌다
+          mode = 'view'
+          return render()
+        }
+      }
       // 적는 중인 칸은 다시 그리지 않는다.
       if (mode === 'view' && !same) render()
       else controls()
     } catch (e) {
-      if (request === generation && dialog.open) error.textContent = errorText(e)
+      if (request !== generation) return
+      listError.textContent = '큰 목표 조회 실패 · ' + errorText(e)
+      if (pop.isOpen()) error.textContent = errorText(e)
     }
   }
 
   return {
-    project(value: string) {
-      if (value && value !== project) {
+    project(value: string, online: boolean) {
+      ready = online
+      if (value !== project) {
         goals = []
         docs = []
         current = 0
         mode = 'view'
         generation++
-        if (dialog.open) dialog.close()
+        drafts.clear()
+        listError.textContent = ''
+        pop.close()
       }
       project = value
       controls()
     },
     refresh: () => void refresh(),
     // 대화로 다듬은 목표를 단계 설계로 넘긴다.
-    design(value: string) {
-      if (!open('new')) return false
-      text.value = value
+    design(value: string, done: Done) {
+      if (!compose()) return false
+      // 따로 적어 둔 글이 있으면 지우지 않고 뒤에 남긴다.
+      const own = text.value.trim()
+      text.value = own && own !== given && own !== value ? value + '\n\n' + own : value
+      given = value
+      handed = done
       controls()
       return true
     },
