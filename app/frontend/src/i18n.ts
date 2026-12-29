@@ -271,8 +271,8 @@ const ko = {
   },
   quota: {
     title: '사용 한도 현황', refresh: '새로 고침', hint: 'Claude는 Cera 작업자가 일할 때 갱신됩니다.',
-    state: { ok: '정상', stale: '오래된 정보', unknown: '정보 없음', login: '로그인 필요', unsupported: '지원 안 됨', error: '조회 실패' },
-    previous: '지난 값 표시 중', unavailable: '지금은 쓸 수 없음', unknown: '모름',
+    state: { ok: '최신 정보', stale: '오래된 정보', unknown: '정보 없음', login: '로그인 필요', unsupported: '지원 안 됨', error: '조회 실패' },
+    previous: '지난 값 표시 중', unavailable: '지금은 쓸 수 없음', unknown: '모름', weekly: '주간',
     source: { 'app-server': 'Codex app-server', statusline: 'Claude 상태 표시줄', log: '로그' },
     updated: '마지막 갱신', from: '출처', reset: '초기화', used: '사용률',
     days: (n: number) => n + '일', hours: (n: number) => n + '시간', minutes: (n: number) => n + '분',
@@ -762,7 +762,7 @@ const en: Messages = {
   quota: {
     title: 'Current usage', refresh: 'Refresh', hint: 'Claude usage updates when a Cera worker runs.',
     state: { ok: 'Up to date', stale: 'Out of date', unknown: 'No data', login: 'Sign in required', unsupported: 'Unsupported', error: 'Lookup failed' },
-    previous: 'Showing previous values', unavailable: 'Unavailable right now', unknown: 'Unknown',
+    previous: 'Showing previous values', unavailable: 'Unavailable right now', unknown: 'Unknown', weekly: 'Weekly',
     source: { 'app-server': 'Codex app-server', statusline: 'Claude status line', log: 'Log' },
     updated: 'Last updated', from: 'Source', reset: 'Resets', used: 'Used',
     days: n => n === 1 ? '1 day' : n + ' days', hours: n => n === 1 ? '1 hour' : n + ' hours', minutes: n => n === 1 ? '1 minute' : n + ' minutes',

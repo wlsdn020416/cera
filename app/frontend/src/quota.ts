@@ -18,7 +18,8 @@ function bucket({ name, window_min, used_percent, resets_ms }: quota.Bucket) {
   const row = element('div', undefined, 'quota-row')
   row.append(worded('strong', ({ quota: q }) => {
     const duration = window_min == null ? '' : period(window_min, q)
-    return [name, duration].filter(Boolean).join(' · ') || q.unknown
+    const label = name === 'weekly' ? q.weekly : name // Codex 기록의 주간 한도는 기간 없이 이 이름으로 온다
+    return [label, duration].filter(Boolean).join(' · ') || q.unknown
   }))
   const usage = element('span', undefined, 'quota-usage')
   if (used_percent != null) {

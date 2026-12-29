@@ -330,6 +330,18 @@ func TestLogFallback(t *testing.T) {
 	if a := f.Get()[1]; len(a.Buckets) != 2 || *a.Buckets[0].UsedPercent != 71 || *a.Buckets[1].ResetsMs != 1800000000000 {
 		t.Fatalf("got %s", text(a))
 	}
+	// 빈 기록은 지난 값을 지우지 않고, 없는 첫 한도를 0%로 만들지 않는다.
+	kept := lim
+	lim = &meter.Limits{SeenMs: kept.SeenMs + 1}
+	if a := f.Get()[1]; len(a.Buckets) != 2 || a.ObservedMs != kept.SeenMs {
+		t.Fatalf("got %s", text(a))
+	}
+	if b := logBuckets(&meter.Limits{WeeklyPercent: 9}); len(b) != 1 || b[0].ID != "codex:secondary" {
+		t.Fatalf("got %s", text(b))
+	}
+	if b := logBuckets(&meter.Limits{PrimaryWindowMin: 300}); len(b) != 1 || *b[0].UsedPercent != 0 {
+		t.Fatalf("got %s", text(b))
+	}
 	again := New(Config{Dir: f.cfg.Dir, Now: f.clock.now})
 	defer again.Close()
 	if got := again.Get()[1]; got.Source != SourceLog || len(got.Buckets) != 2 {

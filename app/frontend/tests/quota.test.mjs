@@ -9,8 +9,9 @@ const buckets = [
   { id: 'b', name: '', window_min: 10080, used_percent: 0, resets_ms: null },
   { id: 'c', name: 'Other', window_min: null, used_percent: null, resets_ms: null },
 ]
+const weekly = { id: 'codex:secondary', name: 'weekly', window_min: null, used_percent: 19, resets_ms: null }
 const cached = pair({ state: 'ok', source: 'statusline', buckets, observed_ms: 1779990000000 },
-  { state: 'stale', source: 'log', allowed: false, buckets })
+  { state: 'stale', source: 'log', allowed: false, buckets: [...buckets, weekly] })
 
 test('보관 값과 갱신 결과, 여섯 상태, 두 언어, 주기 조회와 설정 저장', async () => {
   const first = Promise.withResolvers()
@@ -44,9 +45,9 @@ test('보관 값과 갱신 결과, 여섯 상태, 두 언어, 주기 조회와 �
   assert.match(rows[1].textContent, /0%.*초기화 모름/)
   assert.match(rows[2].textContent, /Other.*사용률 모름/)
   assert.equal(rows[2].querySelector('progress'), null)
-  for (const part of ['정상', '오래된 정보', '지난 값', '지금은 쓸 수 없음', '5시간', '7일', '상태 표시줄', '로그']) assert.ok(text().includes(part), part)
+  for (const part of ['최신 정보', '주간', '오래된 정보', '지난 값', '지금은 쓸 수 없음', '5시간', '7일', '상태 표시줄', '로그']) assert.ok(text().includes(part), part)
   setLanguage('en')
-  for (const part of ['Up to date', 'Out of date', '5 hours', '7 days', 'Used Unknown', 'Unavailable right now']) assert.ok(text().includes(part), part)
+  for (const part of ['Up to date', 'Out of date', '5 hours', '7 days', 'Used Unknown', 'Weekly', 'Unavailable right now']) assert.ok(text().includes(part), part)
   select.focus()
   $('settings-body').scrollTop = 80
   first.resolve(pair({}, { state: 'login' }))

@@ -263,14 +263,22 @@ func (s *Service) adoptLogLocked() bool {
 	if l == nil || l.SeenMs <= s.data.Codex.ObservedMs {
 		return false
 	}
+	buckets := logBuckets(l)
+	if len(buckets) == 0 {
+		return false // 읽을 값이 없는 기록으로 지난 값을 지우지 않는다
+	}
 	c := &s.data.Codex
-	c.Source, c.ObservedMs, c.Allowed, c.Buckets = SourceLog, l.SeenMs, nil, logBuckets(l)
+	c.Source, c.ObservedMs, c.Allowed, c.Buckets = SourceLog, l.SeenMs, nil, buckets
 	return true
 }
 
-// logBuckets는 meter의 기록 값을 옮긴다. meter는 빠진 값을 0으로 두므로 기간과 초기화 시각의 0은 모르는 값이다.
+// logBuckets는 meter의 기록 값을 옮긴다. meter는 빠진 값을 0으로 두므로 기간과 초기화 시각의 0은 모르는 값이고,
+// 세 값이 모두 0이면 그 한도가 없는 것이다.
 func logBuckets(l *meter.Limits) []Bucket {
-	out := []Bucket{{ID: "codex:primary", WindowMin: positive(int64(l.PrimaryWindowMin)), UsedPercent: &l.PrimaryPercent, ResetsMs: millis(l.PrimaryResets)}}
+	var out []Bucket
+	if l.PrimaryPercent != 0 || l.PrimaryWindowMin != 0 || l.PrimaryResets != 0 {
+		out = append(out, Bucket{ID: "codex:primary", WindowMin: positive(int64(l.PrimaryWindowMin)), UsedPercent: &l.PrimaryPercent, ResetsMs: millis(l.PrimaryResets)})
+	}
 	if l.WeeklyPercent != 0 || l.WeeklyResets != 0 {
 		out = append(out, Bucket{ID: "codex:secondary", Name: "weekly", UsedPercent: &l.WeeklyPercent, ResetsMs: millis(l.WeeklyResets)})
 	}
