@@ -3,18 +3,22 @@ import { store, type daemon } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import type { Done } from './chat'
 import { popup } from './popup'
-import { byId, element } from './ui'
+import { sideRow } from './side'
+import { arrange, byId, element } from './ui'
 
 const runStates = new Map([['draft', '계획 확인 전'], ['queued', '시작 전'], ['running', '진행 중'], ['paused', '멈춤'], ['done', '작업 완료'], ['cancelled', '취소']])
 
 interface Card { id: number, title: HTMLInputElement, goal: HTMLTextAreaElement, when: HTMLTextAreaElement, deps: Set<Card>, locked: boolean }
 
-// 큰 목표 창: 정찰벌이 단계로 나누고, 사람이 고쳐 확정하고, 단계마다 따로 계획한다.
+// 사이드바의 큰 목표 목록과 큰 목표 창: 정찰벌이 단계로 나누고, 사람이 고쳐 확정하고, 단계마다 따로 계획한다.
 // 진행률은 데몬이 DB에서 센 값이라 토큰을 쓰지 않는다. 다음 단계를 저절로 시작하지 않는다.
 export function goalsDialog(planStage: (stage: number, title: string) => boolean, showRun: (id: number) => void) {
   // 적던 큰 목표와 고치던 단계는 닫거나 바뀌어도 들고 있다가 다시 열면 이어서 보여 준다.
   const pop = popup(byId<HTMLDialogElement>('goals-dialog'), { busy: () => busy, closed() { handed = undefined } })
-  const button = byId<HTMLButtonElement>('goals')
+  const button = byId<HTMLButtonElement>('goals') // 사이드바의 [새 큰 목표]
+  const list = byId('goal-list')
+  const listError = byId('goal-list-error')
+  const rows = new Map<number, ReturnType<typeof sideRow> & { bar: HTMLProgressElement }>()
   const pick = byId<HTMLSelectElement>('goals-pick')
   const body = byId('goals-body')
   const status = byId('goals-status')
@@ -25,6 +29,7 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
   const submit = byId<HTMLButtonElement>('goals-submit')
   const close = byId<HTMLButtonElement>('goals-close')
   let project = ''
+  let ready = false // 데몬에 연결됐는지
   let goals: daemon.GoalView[] = []
   let current = 0
   let mode: 'view' | 'new' | 'edit' = 'view'
@@ -58,9 +63,39 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
     close.textContent = mode === 'view' || !goals.length ? '닫기' : '뒤로'
     for (const b of [add, edit, archive, close]) b.disabled = busy
     pick.disabled = busy
-    button.disabled = !project
-    const active = goals.find(x => x.state === 'active')
-    button.textContent = active ? '큰 목표 ' + active.done + '/' + active.stages.length : '큰 목표'
+    button.disabled = !project || !ready
+    side()
+  }
+
+  // 사이드바 목록: 목표마다 진행 막대와 완료한 단계 수. 누르면 그 목표를 연다.
+  function side() {
+    for (const id of rows.keys()) if (!goals.some(g => g.id === id)) rows.delete(id)
+    arrange(list, goals.length ? goals.map(g => {
+      let row = rows.get(g.id)
+      if (!row) {
+        const made = sideRow()
+        const bar = element('progress')
+        bar.setAttribute('aria-label', '단계 진행률')
+        made.title.after(bar)
+        made.node.dataset.goal = String(g.id)
+        made.node.onclick = () => {
+          const resume = mode === 'edit' && current === g.id // 고치다가 닫았으면 이어서 고친다
+          if (!ready || !pop.open()) return
+          current = g.id
+          enter(resume ? 'edit' : 'view')
+          void refresh()
+        }
+        rows.set(g.id, row = { ...made, bar })
+      }
+      const waiting = g.stages.flatMap(s => s.runs).reduce((n, r) => n + r.waiting, 0)
+      row.node.disabled = !ready
+      row.node.title = row.title.textContent = g.title
+      row.bar.max = g.stages.length || 1
+      row.bar.value = g.done
+      row.status.textContent = g.state === 'draft' ? '초안 · ' + g.stages.length + '단계' : g.done + '/' + g.stages.length + ' 단계 완료'
+      row.need.textContent = waiting ? '확인 필요 ' + waiting : ''
+      return row.node
+    }) : [element('small', '없음')])
   }
 
   function small(label: string, run: () => void, style = '') {
@@ -315,25 +350,29 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
   }
   close.onclick = leave
 
-  function open(next: typeof mode) {
-    if (!project || !pop.open()) return false
+  function enter(next: typeof mode) {
     mode = next
     confirming = error.textContent = status.textContent = ''
     render()
+  }
+  // 새 목표를 적는다. 적다가 닫은 글은 그대로 남아 있다.
+  function compose() {
+    if (!project || !ready || !pop.open()) return false
+    enter('new')
     return true
   }
-  // 적거나 고치다가 닫았으면 그 화면으로 돌아간다.
-  button.onclick = () => { open(mode !== 'view' ? mode : goals.length ? 'view' : 'new'); void refresh() }
+  button.onclick = () => { if (compose()) text.focus() }
 
   async function refresh() {
     const path = project
-    if (!path) return
+    if (!path || !ready) return
     const request = ++generation
     try {
       const latest = await Goals(path) ?? []
       if (request !== generation || path !== project || busy) return
       const same = JSON.stringify(latest) === JSON.stringify(goals)
       goals = latest
+      listError.textContent = ''
       if (!goals.some(g => g.id === current)) {
         current = (goals.find(g => g.state === 'active') ?? goals[0])?.id ?? 0
         if (mode === 'edit') { // 고치던 목표가 목록에서 사라졌다
@@ -345,19 +384,23 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
       if (mode === 'view' && !same) render()
       else controls()
     } catch (e) {
-      if (request === generation && pop.isOpen()) error.textContent = errorText(e)
+      if (request !== generation) return
+      listError.textContent = '큰 목표 조회 실패 · ' + errorText(e)
+      if (pop.isOpen()) error.textContent = errorText(e)
     }
   }
 
   return {
-    project(value: string) {
-      if (value && value !== project) {
+    project(value: string, online: boolean) {
+      ready = online
+      if (value !== project) {
         goals = []
         docs = []
         current = 0
         mode = 'view'
         generation++
         drafts.clear()
+        listError.textContent = ''
         pop.close()
       }
       project = value
@@ -366,7 +409,7 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
     refresh: () => void refresh(),
     // 대화로 다듬은 목표를 단계 설계로 넘긴다.
     design(value: string, done: Done) {
-      if (!open('new')) return false
+      if (!compose()) return false
       // 따로 적어 둔 글이 있으면 지우지 않고 뒤에 남긴다.
       const own = text.value.trim()
       text.value = own && own !== given && own !== value ? value + '\n\n' + own : value

@@ -2,7 +2,7 @@ import type { daemon } from '../wailsjs/go/models'
 import { sameProject, type HcTerminal } from './bridge'
 import type { BlockedWorker } from './blocked'
 
-/** 사이드바 터미널 목록에서 고르는 작업자나 터미널 */
+/** 설정의 터미널 목록에서 고르는 작업자나 터미널 */
 export interface Recipient {
   project: string
   task?: number

@@ -54,7 +54,7 @@ export function landDialog(refresh: () => Promise<void>) {
           ...(p.dirty ?? []).map(path => '커밋 안 된 파일: ' + path),
         )
         if (!sync.hidden) lines.push('→ "main 받아와 충돌 풀기"를 누르면 Claude 작업자가 실행 worktree에서 충돌을 풉니다. main은 건드리지 않습니다.')
-        if (p.resolving) lines.push('해결 작업자 터미널은 사이드바 터미널 목록의 "충돌 해결 #' + run + '"입니다. 작업자가 물으면 대화에 카드로 보입니다.')
+        if (p.resolving) lines.push('해결 작업자 터미널은 설정의 터미널 목록에 있는 "충돌 해결 #' + run + '"입니다. 작업자가 물으면 대화에 카드로 보입니다.')
       }
       error.textContent = lines.join('\n')
     } catch (e) {

@@ -8,20 +8,26 @@ import { byId, element } from './ui'
 
 interface SettingsView { settings: engine.WorkerSettings, inventory: claudeinv.Inventory, connector_error?: string }
 
-// 작업자 설정창: auto mode, 도구, 스킬·플러그인·MCP를 체크박스로 켜고 끈다.
-// 기본은 모두 꺼서 작업자를 가볍게 띄운다. 저장하면 다음에 띄우는 작업자부터 적용된다.
+// 설정 팝업. 작업자·스킬·터미널·앱 상태를 구역으로 나눈다. 터미널(terminal.ts), 환경 점검(setup.ts),
+// 토큰(cost.ts), hc(bridge.ts)는 각자 자기 칸을 채우고, 여기서는 구역 전환과 저장하는 작업자 설정을 맡는다.
+// 작업자 설정은 기본을 모두 꺼서 가볍게 띄우고, 저장하면 다음에 띄우는 작업자부터 적용된다.
 // 동시 작업 수만 프로젝트마다 따로 저장한다.
 export function settingsDialog() {
   const pop = popup(byId<HTMLDialogElement>('settings-dialog'), { busy: () => close.disabled, closed: keep })
   const open = byId<HTMLButtonElement>('settings')
   const body = byId('settings-body')
+  const pick = document.querySelector<HTMLElement>('#settings-dialog [role=tablist]')!
   const status = byId('settings-status')
   const save = byId<HTMLButtonElement>('save-settings')
   const refresh = byId<HTMLButtonElement>('refresh-settings')
   const close = byId<HTMLButtonElement>('close-settings')
   const undo = byId<HTMLButtonElement>('undo-settings')
+  const tabs = Array.from(pick.querySelectorAll<HTMLButtonElement>('[data-pane]'))
+  const workers = byId('pane-workers')
+  const skills = byId('pane-skills')
   close.onclick = () => pop.close()
-  let view: SettingsView | undefined // 마지막으로 읽은 설정
+  let pane = 'workers' // 다시 열면 보던 구역을 보인다
+  let view:SettingsView | undefined // 마지막으로 읽은 설정
   let base = '' // 저장된 설정을 그렸을 때의 선택
   let kept: engine.WorkerSettings | undefined // 저장하지 않고 닫은 선택. 다시 열면 이어서 보여 준다.
   const keptCounts = new Map<string, string>() // 프로젝트마다 저장하지 않은 동시 작업 수
@@ -41,16 +47,17 @@ export function settingsDialog() {
   countError.setAttribute('role', 'alert')
   countBox.append(countError)
 
-  // Windows 알림: 바로 적용한다(저장 버튼과 무관). 처음 켤 때 Windows에 Cera 알림을 등록한다.
+  // OS 알림: 바로 적용한다(저장 버튼과 무관). 처음 켤 때 운영체제에 Cera 알림을 등록한다.
   const notifyBox = element('input')
   notifyBox.type = 'checkbox'
   const notifyRow = element('label')
   notifyRow.className = 'opt'
-  notifyRow.append(notifyBox, element('span', 'Windows 알림 받기'), element('small', '창을 보고 있지 않을 때, 작업자가 답을 기다리거나 확인이 필요하거나 실행이 끝나면 알려 줍니다. 처음 켜면 Windows에 Cera 알림을 등록합니다(현재 사용자 레지스트리).'))
+  notifyRow.append(notifyBox, element('span', 'OS 알림 받기'), element('small', '창을 보고 있지 않을 때, 작업자가 답을 기다리거나 확인이 필요하거나 실행이 끝나면 알려 줍니다. 처음 켜면 운영체제에 Cera 알림을 등록합니다(Windows는 현재 사용자 레지스트리).'))
   const notifyError = element('p')
   notifyError.setAttribute('role', 'alert')
   const notifyGroup = group('알림', '', [notifyRow])
   notifyGroup.append(notifyError)
+  byId('pane-app').prepend(notifyGroup)
   notifyBox.onchange = async () => {
     notifyError.textContent = ''
     notifyBox.disabled = true
@@ -75,7 +82,25 @@ export function settingsDialog() {
 
   const countChanged = () => saved !== undefined && count.value !== String(saved)
   const changed = () => !!current && JSON.stringify(collect()) !== base
-  const controls = () => { undo.hidden = !changed() && !countChanged() }
+  // 저장이 필요한 구역에만 저장 단추를 둔다. 나머지는 바로 적용된다.
+  const editing = () => pane === 'workers' || pane === 'skills'
+  function controls() {
+    save.hidden = status.hidden = !editing()
+    refresh.hidden = pane !== 'skills'
+    undo.hidden = !editing() || (!changed() && !countChanged())
+  }
+
+  function show(name: string) {
+    pane = name
+    for (const tab of tabs) {
+      const on = tab.dataset.pane === name
+      tab.setAttribute('aria-selected', String(on))
+      byId('pane-' + tab.dataset.pane).hidden = !on
+    }
+    body.scrollTop = 0
+    controls()
+  }
+  for (const tab of tabs) tab.onclick = () => show(tab.dataset.pane!)
 
   // 저장하지 않은 선택을 챙긴다. 아직 읽는 중이면 전에 챙긴 것을 그대로 둔다.
   function keep() {
@@ -179,13 +204,11 @@ export function settingsDialog() {
     const inv = view.inventory
     current = ws
     const has = (list: string[] | undefined, v: string) => (list ?? []).includes(v)
-    const skills = inv.skills ?? []
-    const mine = skills.filter(s => s.source !== 'synced')
-    const synced = skills.filter(s => s.source === 'synced')
+    const all = inv.skills ?? []
+    const mine = all.filter(s => s.source !== 'synced')
+    const synced = all.filter(s => s.source === 'synced')
     const mcp = inv.mcp ?? []
-    void notifyEnabled().then(on => { notifyBox.checked = on })
-    body.replaceChildren(
-      notifyGroup,
+    workers.replaceChildren(
       countBox,
       group('권한', '', [
         check('auto_mode', '1', 'auto mode', ws.auto_mode, '허락을 묻는 창을 Claude가 판단해 넘깁니다. 끄면 파일 편집과 미리 허용한 명령(검사·커밋·보고)만 묻지 않습니다.'),
@@ -203,6 +226,8 @@ export function settingsDialog() {
         check('all_tools', '1', '모든 도구', ws.all_tools, '웹 검색, 하위 에이전트, 할 일 목록 등. 끄면 파일 읽기·편집·셸만 줍니다(약 7k 토큰 절약).'),
         check('bundled_skills', '1', 'Claude Code 기본 스킬', ws.bundled_skills, '코드 리뷰, 간소화 등 Claude Code에 들어 있는 스킬.'),
       ]),
+    )
+    skills.replaceChildren(
       group('내 스킬', '~/.claude/skills와 프로젝트 .claude/skills', mine.map(s => check('skills', s.name, s.name, has(ws.skills, s.name), short(s.description), s.description))),
       skillBox.box,
       group('claude.ai 스킬', 'claude.ai 계정에서 동기화된 스킬', synced.map(s => {
@@ -254,8 +279,11 @@ export function settingsDialog() {
     opened++
     path = project
     current = undefined
-    undo.hidden = true
-    body.replaceChildren(countBox)
+    workers.replaceChildren(countBox)
+    skills.replaceChildren(skillBox.box)
+    void notifyEnabled().then(on => { notifyBox.checked = on })
+    showCount()
+    show(pane)
     void loadCount()
     void load(false)
     skillBox.load()
@@ -264,8 +292,8 @@ export function settingsDialog() {
   save.onclick = async () => {
     if (busy) return
     // 작업자 설정을 못 읽었으면 빈 화면을 저장해 기존 설정을 지우지 않는다.
-    const workers = current && collect()
-    if (!workers && saved === undefined) {
+    const chosen = current && collect()
+    if (!chosen && saved === undefined) {
       status.textContent = '설정을 읽지 못해 저장할 것이 없습니다.'
       return
     }
@@ -274,15 +302,16 @@ export function settingsDialog() {
     save.disabled = refresh.disabled = close.disabled = undo.disabled = true
     try {
       await saveCount()
-      if (workers) {
-        current = await SaveWorkerSettings(workers)
-        base = JSON.stringify(workers)
+      if (chosen) {
+        current = await SaveWorkerSettings(chosen)
+        base = JSON.stringify(chosen)
         kept = undefined
         if (view) view = { ...view, settings: current }
       }
-      status.textContent = workers ? '저장했습니다. 다음에 띄우는 작업자부터 적용됩니다.'
+      status.textContent = chosen ? '저장했습니다. 다음에 띄우는 작업자부터 적용됩니다.'
         : '동시 작업 수만 저장했습니다. 작업자 설정은 읽지 못해 그대로 두었습니다.'
-      if (workers) window.setTimeout(() => { if (request === opened && pop.isOpen() && !busy) pop.close() }, 700)
+      // 그 사이 다른 구역을 보거나 다시 고쳤으면 닫지 않는다.
+      if (chosen) window.setTimeout(() => { if (request === opened && pop.isOpen() && !busy && editing() && undo.hidden) pop.close() }, 700)
     } catch (e) {
       status.textContent = errorText(e)
     } finally {
@@ -292,8 +321,7 @@ export function settingsDialog() {
     }
   }
 
-  return (value: string) => {
-    project = value
-    open.disabled = false
-  }
+  // 데몬이 끊겨도 환경 점검과 연결 상태는 볼 수 있어야 하므로 앱 안에서는 늘 열 수 있다.
+  open.disabled = !('go' in window)
+  return (value: string) => { project = value }
 }

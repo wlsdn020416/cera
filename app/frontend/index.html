@@ -30,26 +30,17 @@
   </div>
   <main>
     <aside id="side" aria-label="사이드바" hidden>
-    <div class="side-tools">
-      <button id="goals" title="큰 목표를 단계로 나눠 추적합니다" disabled>큰 목표</button>
-      <button id="setup" title="필요한 프로그램의 설치·로그인 상태 확인">환경 점검</button>
-    </div>
-    <section class="past" aria-label="실행">
-      <select id="runs" aria-label="최근 실행" disabled><option>최근 실행 없음</option></select>
-      <div id="past-tasks" class="task-list" hidden></div>
-    </section>
-    <div class="gauges" aria-disabled="true">
-      <div title="작업 토큰"><b>꿀통 · 작업</b> 측정 준비 중</div>
-      <div title="조율 토큰"><b>밀랍통 · 조율</b> 측정 준비 중</div>
-    </div>
-    <section class="monitor" aria-label="터미널">
-      <span class="monitor-title"><span data-pixel="terminal"></span>터미널</span>
-      <label class="filter-plain"><input id="all" type="checkbox" />다른 터미널도 보기</label>
-      <select id="recipient" aria-label="작업자·터미널 고르기" disabled><option>작업자 선택</option></select>
-      <span id="watching"></span>
-      <button id="open-terminal" disabled title="터미널 창을 열어 이 터미널에 붙습니다. 창을 닫아도 에이전트는 계속 돕니다">↗ 터미널 열기</button>
-      <button id="close-session" hidden title="앱에서 띄운 이 터미널을 끝냅니다">터미널 닫기</button>
-    </section>
+      <section class="side-goals" aria-labelledby="side-goals-title">
+        <header><h2 id="side-goals-title">큰 목표</h2>
+          <button id="goals" class="icon" title="새 큰 목표" aria-label="새 큰 목표" disabled><span data-pixel="plus"></span></button>
+        </header>
+        <div id="goal-list" class="task-list"></div>
+        <p id="goal-list-error" role="alert"></p>
+      </section>
+      <section class="side-runs" aria-labelledby="side-runs-title">
+        <header><h2 id="side-runs-title">실행</h2></header>
+        <div id="runs" class="task-list"></div>
+      </section>
     </aside>
     <section id="center" aria-label="대화">
       <div id="no-project" hidden><button id="welcome-open"><span data-pixel="folder"></span>폴더 열기</button></div>
@@ -174,8 +165,35 @@
   </dialog>
 
   <dialog id="settings-dialog" class="wide" aria-labelledby="settings-title">
-    <header><span data-pixel="card"></span><h2 id="settings-title">작업자 설정</h2></header>
-    <div id="settings-body"></div>
+    <header><span data-pixel="gear"></span><h2 id="settings-title">설정</h2></header>
+    <div class="tabs" role="tablist" aria-label="설정 구역">
+      <button role="tab" id="pick-workers" data-pane="workers" aria-controls="pane-workers" aria-selected="true">작업자</button>
+      <button role="tab" id="pick-skills" data-pane="skills" aria-controls="pane-skills" aria-selected="false">스킬·MCP</button>
+      <button role="tab" id="pick-terminals" data-pane="terminals" aria-controls="pane-terminals" aria-selected="false">터미널</button>
+      <button role="tab" id="pick-app" data-pane="app" aria-controls="pane-app" aria-selected="false">앱 상태·알림</button>
+    </div>
+    <div id="settings-body">
+      <div id="pane-workers" role="tabpanel" aria-labelledby="pick-workers"></div>
+      <div id="pane-skills" role="tabpanel" aria-labelledby="pick-skills" hidden></div>
+      <div id="pane-terminals" role="tabpanel" aria-labelledby="pick-terminals" hidden>
+        <fieldset class="monitor">
+          <legend>터미널</legend>
+          <label><input id="all" type="checkbox" />모든 터미널 보기</label>
+          <select id="recipient" aria-label="작업자·터미널 고르기" disabled><option>작업자 선택</option></select>
+          <p id="watching"></p>
+          <p id="terminal-error" role="alert"></p>
+          <div>
+            <button id="close-session" hidden title="앱에서 띄운 이 터미널을 끝냅니다">터미널 닫기</button>
+            <button id="open-terminal" disabled title="터미널 창을 열어 이 터미널에 붙습니다. 창을 닫아도 에이전트는 계속 돕니다">↗ 터미널 열기</button>
+          </div>
+        </fieldset>
+      </div>
+      <div id="pane-app" role="tabpanel" aria-labelledby="pick-app" hidden>
+        <fieldset class="status-row"><legend>hc 연결</legend><span id="hc-state">확인 중</span></fieldset>
+        <fieldset class="status-row"><legend>환경 점검</legend><span id="setup-state">확인 중</span><button id="setup" title="필요한 프로그램의 설치·로그인 상태 확인">환경 점검</button></fieldset>
+        <fieldset><legend>토큰 사용량</legend><p id="cost-run"></p><div class="gauges" aria-disabled="true"><div></div><div></div></div></fieldset>
+      </div>
+    </div>
     <footer><p id="settings-status" role="status"></p><button id="undo-settings" hidden>되돌리기</button><button id="refresh-settings">MCP 다시 확인</button><button id="close-settings">닫기</button><button class="cyan" id="save-settings">저장</button></footer>
   </dialog>
   <dialog id="setup-dialog" class="wide" aria-labelledby="setup-title">

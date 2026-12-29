@@ -333,14 +333,148 @@ test('다른 실행을 보고 있어도 확인 필요가 보인다', async () =>
   const other = run({ id: 2, goal: '지난 일', state: 'done', landed_commit: 'abcdef123456', tasks: [task(9, { run_id: 2, state: 'merged' })] })
   await serve(other, active(task(1, { state: 'waiting_user' })))
   assert.equal(card('run2'), null) // 끝난 실행은 직접 골라야 보인다
-  $('runs').value = '2'
-  $('runs').dispatchEvent(new window.Event('change'))
+  const row = id => $('runs').querySelector('[data-run="' + id + '"]')
+  assert.match(row(1).textContent, /#1 · 실행 중확인 필요 1/)
+  assert.doesNotMatch(row(2).textContent, /확인 필요/)
+  $('toggle-side').click()
+  row(2).click()
+  assert.equal(row(2).getAttribute('aria-current'), 'true')
   assert.equal($('rail-need').textContent, '확인 필요 1')
   assert.match(card('run2').textContent, /main에 합침 · abcdef12/)
   assert.ok(card('task1'))
-  $('past-tasks').querySelector('button').click()
+  const past = $('runs').querySelector('.side-tasks button')
+  past.click()
   assert.match($('context').textContent, /#9/)
   esc('review')
+  assert.equal(window.document.activeElement, past)
+  assert.equal(JSON.parse(window.localStorage.getItem('cera:panels')).side, true)
+  $('toggle-side').click()
+})
+
+const goal = more => ({ id: 7, title: '반품 서비스', goal: '', summary: '', state: 'active', done: 1, token_sum: 10, stages: [
+  { id: 1, seq: 1, title: '사진', goal: 'g', done_when: '', depends_on: [], done_ms: 1, ready: true, runs: [] },
+  { id: 2, seq: 2, title: '판별', goal: 'g', done_when: '', depends_on: [1], done_ms: 0, ready: true, runs: [{ id: 1, state: 'running', merged: 0, tasks: 2, waiting: 1, landed: false }] },
+], ...more })
+
+test('사이드바에 큰 목표의 진행이 보이고, 누르면 그 목표의 팝업이 열린다', async () => {
+  app.Goals = async () => [goal(), goal({ id: 8, title: '둘째 목표', done: 0 })]
+  await serve(active(task(1, { state: 'waiting_user' })))
+  await until(() => $('goal-list').children.length === 2)
+  $('toggle-side').click()
+  const [first, second] = $('goal-list').children
+  assert.match(first.textContent, /반품 서비스1\/2 단계 완료확인 필요 1/)
+  assert.equal(first.querySelector('progress').value, 1)
+  second.click()
+  assert.deepEqual(opened(), ['goals-dialog'])
+  assert.match($('goals-body').textContent, /둘째 목표/)
+  // 고치다가 닫은 내용은 그 목표를 다시 열면 이어진다.
+  $('goals-edit').click()
+  window.document.querySelector('#goals-body > input').value = '고친 이름'
+  esc('goals-dialog')
+  assert.equal(window.document.activeElement, second)
+  first.click()
+  assert.match($('goals-body').textContent, /반품 서비스/)
+  esc('goals-dialog')
+  second.click()
+  $('goals-edit').click()
+  assert.equal(window.document.querySelector('#goals-body > input').value, '고친 이름')
+  esc('goals-dialog')
+  app.Goals = async () => { throw new Error('목표 오류') }
+  await serve(active(task(1, { state: 'waiting_user' })))
+  await until(() => /목표 오류/.test($('goal-list-error').textContent))
+  app.Goals = async () => []
+  $('toggle-side').click()
+})
+
+test('좁은 창에서는 사이드바와 작업 패널 가운데 하나만 열리고, 확인 필요는 늘 보인다', async () => {
+  const shown = () => ['side', 'work'].filter(id => !$(id).hidden)
+  const needs = () => ['need', 'rail-need', 'focus-waiting'].filter(id => !$(id).closest('[hidden]'))
+  app.Runs = async () => [active(task(1, { state: 'waiting_user' }))]
+  $('toggle-side').click()
+  $('toggle-work').click()
+  assert.deepEqual(shown(), ['side', 'work'])
+  ui.narrow(true)
+  assert.deepEqual(shown(), ['work'])
+  assert.deepEqual(needs(), ['focus-waiting'])
+  ui.narrow(false)
+  assert.deepEqual(shown(), ['side', 'work']) // 넓히면 열어 둔 대로 돌아온다
+  ui.narrow(true)
+  $('toggle-side').click()
+  assert.deepEqual(shown(), ['side'])
+  assert.deepEqual(needs(), ['need']) // 진행 줄은 사이드바가 덮는다
+  assert.equal($('toggle-work').getAttribute('aria-expanded'), 'false')
+  $('toggle-work').click()
+  assert.deepEqual(shown(), ['work'])
+  key(window.document.body, 'Escape')
+  assert.deepEqual(shown(), [])
+  assert.equal(window.document.activeElement.id, 'toggle-work')
+  assert.deepEqual(needs(), ['rail-need'])
+  $('toggle-side').click()
+  $('chat').click()
+  assert.deepEqual(shown(), [])
+  ui.narrow(false)
+  assert.deepEqual(shown(), [])
+})
+
+const pane = name => window.document.querySelector('[data-pane=' + name + ']').click()
+
+test('설정 팝업에서 터미널을 열고 닫으며, 실패하면 팝업과 메인에 모두 보인다', async () => {
+  app.State = async () => ({ seq: 1, hc: { connected: true, version: '1.2' }, workers: [worker({ address: 's1', status: 'idle', msg: '', labels: { 'cera.project': '/p/one', 'cera.session': '1', 'cera.title': '셸' } })] })
+  await serve()
+  $('settings').click()
+  pane('terminals')
+  assert.equal($('save-settings').hidden, true)
+  assert.equal($('pane-workers').hidden, true)
+  $('recipient').value = [...$('recipient').options].find(o => /셸/.test(o.textContent)).value
+  $('recipient').dispatchEvent(new window.Event('change'))
+  app.OpenTerminal = async () => { throw new Error('창 없음') }
+  $('open-terminal').click()
+  await until(() => /창 없음/.test($('terminal-error').textContent))
+  assert.match($('connection').textContent, /창 없음/)
+  assert.equal($('close-session').hidden, false)
+  app.StopSession = async () => {}
+  $('close-session').click()
+  await until(() => count('StopSession') === 1)
+  assert.equal(calls.findLast(c => c[0] === 'StopSession')[1], 's1')
+  const before = count('State')
+  $('all').click()
+  await until(() => count('State') > before)
+  assert.equal(calls.findLast(c => c[0] === 'State')[2], true)
+  $('all').click()
+  esc('settings-dialog')
+  app.State = async () => ({ seq: 1, hc: { connected: true, version: '1.2' }, workers: [] })
+})
+
+test('설정 팝업의 앱 상태에서 hc 연결·토큰·알림을 보고, 환경 점검으로 바꿔 연다', async () => {
+  const tokens = total => ({ total, input: 1, output: 2, cache_read: 3, cache_write: 4, calls: 1 })
+  app.Cost = async () => ({ run: { run_id: 1, honey: tokens(75000), wax: tokens(25000) } })
+  await serve(run({ id: 21 }))
+  $('settings').click()
+  pane('app')
+  assert.equal($('hc-state').textContent, 'hc 연결됨 · 1.2')
+  assert.equal($('setup-state').textContent, '모두 준비됨')
+  await until(() => /75k tok · 75\.0%/.test(window.document.querySelector('.gauges').textContent))
+  const box = window.document.querySelector('#pane-app input[type=checkbox]')
+  app.SetNotifications = async () => {}
+  box.click()
+  await until(() => count('SetNotifications') === 1)
+  assert.equal(calls.findLast(c => c[0] === 'SetNotifications')[1], true)
+  // 저장하지 않은 작업자 설정은 환경 점검으로 바꿨다 돌아와도 남는다.
+  pane('workers')
+  await until(() => $('settings-body').querySelector('input[name=auto_mode]') && !$('save-settings').disabled)
+  $('settings-body').querySelector('input[name=auto_mode]').click()
+  pane('app')
+  $('setup').click()
+  assert.deepEqual(opened(), ['setup-dialog'])
+  await until(() => !$('setup-later').disabled)
+  esc('setup-dialog')
+  assert.equal(window.document.activeElement.id, 'settings')
+  $('settings').click()
+  assert.equal($('pane-app').hidden, false) // 보던 구역이 다시 보인다
+  pane('workers')
+  await until(() => $('settings-body').querySelector('input[name=auto_mode]')?.checked)
+  $('undo-settings').click()
+  esc('settings-dialog')
 })
 
 test('모두 마친 실행은 카드에서 합치고, 합치면 결과만 남는다', async () => {
@@ -388,8 +522,23 @@ test('실행 조회 오류, hc 끊김, 필수 프로그램 누락을 메인에 �
   $('setup').click()
   await until(() => !$('setup-alert').hidden)
   assert.match($('setup-alert').textContent, /git/)
+  assert.match($('setup-state').textContent, /필수 준비 필요 · git/)
   esc('setup-dialog')
   assert.equal($('setup-alert').hidden, false)
+})
+
+test('데몬이 끊겨도 메인에 알리고, 설정을 열어 상태를 볼 수 있다', async () => {
+  app.Connect = async () => { throw new Error('소켓 없음') }
+  reload()
+  await until(() => /데몬 연결 끊김/.test($('connection').textContent))
+  assert.equal($('connection').hidden, false)
+  assert.equal($('settings').disabled, false)
+  $('settings').click()
+  assert.equal($('hc-state').textContent, 'hc 확인 불가')
+  esc('settings-dialog')
+  app.Connect = async () => ({ daemon_version: '1', projects: ['/p/one', '/p/two'], project: '/p/one' })
+  reload()
+  await until(() => $('connection').hidden)
 })
 
 test('프로젝트 메뉴에 폴더 열기와 빼기가 있고, 팝업을 닫으면 메뉴 버튼으로 돌아간다', async () => {

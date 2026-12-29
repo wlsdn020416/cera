@@ -1,4 +1,4 @@
-import { Retry, Runs, StartRun, StopRun, StopSession } from '../wailsjs/go/main/App'
+import { Retry, Runs, StartRun, StopRun } from '../wailsjs/go/main/App'
 import { useCost } from './cost'
 import type { daemon, store } from '../wailsjs/go/models'
 import { questions } from './blocked'
@@ -17,24 +17,18 @@ import { reviewDialog } from './review'
 import { sessionNotices } from './session'
 import { settingsDialog } from './settings'
 import { shortcuts } from './shortcuts'
-import { attention, beePlace, cards, isLive, panelRun, type Action, type Attention, type CardModel } from './state'
+import { runList } from './side'
+import { attention, beePlace, cards, isLive, panelRun, runStatus, type Action, type Attention, type CardModel } from './state'
 import { terminalBar } from './terminal'
-import { byId, element, statusText } from './ui'
+import { byId } from './ui'
 import { workerList, type Recipient } from './workers'
 
-const runStates = new Map(Object.entries({
-  draft: '초안', queued: '대기', paused: '멈춤', running: '실행 중', done: '완료', cancelled: '취소',
-}))
-
 export function workspace() {
-  const dropdown = byId<HTMLSelectElement>('runs')
   const recipient = byId<HTMLSelectElement>('recipient')
   const start = byId<HTMLButtonElement>('start')
   const stop = byId<HTMLButtonElement>('stop')
   const land = byId<HTMLButtonElement>('land')
   const bar = byId<HTMLProgressElement>('run-bar')
-  const past = byId('past-tasks')
-  const closeSession = byId<HTMLButtonElement>('close-session')
 
   let project = ''
   let runs: daemon.RunView[] = []
@@ -43,7 +37,6 @@ export function workspace() {
   let task: store.TaskRow | undefined // 터미널 목록에서 고른 작업
   let other: string | undefined
   let targets: Recipient[] = []
-  let last: Recipient | undefined
   let online = false
   let busy = false
   let generation = 0
@@ -86,19 +79,14 @@ export function workspace() {
   folderOpener()
   projectRemover()
 
-  closeSession.onclick = async () => {
-    const t = last
-    if (!t?.session || !t.address) return
-    closeSession.disabled = true
-    window.dispatchEvent(new CustomEvent('cera:session-closing', { detail: t.address }))
-    try {
-      await StopSession(t.address)
-    } catch (e) {
-      window.dispatchEvent(new CustomEvent('cera:notice', { detail: '터미널 닫기 실패 · ' + errorText(e) }))
-    } finally {
-      closeSession.disabled = false
-    }
-  }
+  // 사이드바에서 실행을 고른다.
+  const list = runList(next => {
+    if (busy) return
+    pendingFocus = undefined
+    picked = next.id
+    show(next, true)
+    remember()
+  }, t => { reviewTask(t) })
 
   // 결정 직후 받은 작업을 목록을 다시 읽기 전에 먼저 보인다.
   function adoptTask(updated?: store.TaskRow) {
@@ -156,6 +144,7 @@ export function workspace() {
     const next = list[(list.findIndex(a => a.task?.id === now && now !== undefined) + 1) % list.length]
     if (!next) return false
     if (next.task) return reviewTask(next.task)
+    layout.reveal()
     asks.focus(next.question!)
     return true
   }
@@ -171,6 +160,9 @@ export function workspace() {
     for (const m of models) if (m.actions.length) shown.add(m.key)
     chat.place([...views.render(models), ...asks.cards(project)])
     const target = panelRun(runs, run)
+    const needs = new Map<number, number>()
+    for (const a of waiting) if (a.run) needs.set(a.run.id, (needs.get(a.run.id) ?? 0) + 1)
+    list.render(runs, run?.id, target?.id, needs)
     layout.update(target && {
       agents: target.tasks.filter(t => beePlace(t) === 'fly').map(t => t.agent),
       merged: target.tasks.filter(t => t.state === 'merged').length, total: target.tasks.length,
@@ -196,11 +188,10 @@ export function workspace() {
     land.hidden = state !== 'done'
     land.disabled = !online || busy
     land.textContent = base + '에 합치기'
-    byId('run-state').textContent = target ? '#' + target.id + ' ' + (runStates.get(state) || state) : ''
+    byId('run-state').textContent = target ? '#' + target.id + ' ' + runStatus(target) : ''
     byId('run-progress').textContent = '합침 ' + merged + '/' + tasks.length + (target?.auto_merge ? ' · 조건부 자동' : '')
     bar.max = tasks.length || 1
     bar.value = merged
-    dropdown.disabled = !runs.length || busy
     plan.project(online ? project : '')
     chat.project(project)
     chat.ready(online)
@@ -210,8 +201,8 @@ export function workspace() {
     const none = online && !project
     byId('no-project').hidden = !none
     byId('chat').hidden = none
-    milestones.project(online ? project : '')
-    if (online) settings(project)
+    milestones.project(project, online)
+    settings(project)
     byId('run-error').textContent = failure
   }
 
@@ -273,30 +264,12 @@ export function workspace() {
     recipient.value = target ? String(index) : ''
     recipient.title = target?.label || ''
     recipient.disabled = !targets.length
-    terminal.select(target?.address, target?.label, merged ? '병합이 끝나 작업자 터미널을 정리했습니다. 작업 기록은 검토 팝업의 기록 탭에 있습니다.' : undefined)
-    closeSession.hidden = !target?.session
-    last = target
-  }
-
-  // 작업 패널에 없는 실행(초안, 지난 실행)을 골랐으면 그 작업을 사이드바에서 열어 볼 수 있게 한다.
-  function pastTasks(target?: daemon.RunView) {
-    const list = run && run.id !== target?.id ? run.tasks : []
-    past.hidden = !list.length
-    past.replaceChildren(...list.map(t => {
-      const row = element('button', t.title)
-      row.title = t.title
-      row.append(element('span', statusText(t.state, t.depends_on), 'badge'))
-      row.dataset.state = t.state
-      row.onclick = () => { reviewTask(t) }
-      return row
-    }))
+    terminal.select(target?.address, target?.label, merged ? '병합이 끝나 작업자 터미널을 정리했습니다. 작업 기록은 검토 팝업의 기록 탭에 있습니다.' : undefined, target?.session)
   }
 
   function render() {
     recipients() // 기다리던 터미널이 나타나면 task가 바뀌므로 먼저 한다
-    const target = panelRun(runs, run)
-    canvas.render(target?.tasks ?? [])
-    pastTasks(target)
+    canvas.render(panelRun(runs, run)?.tasks ?? [])
     controls()
     lay()
   }
@@ -315,10 +288,6 @@ export function workspace() {
     }
     run = next
     if (!other) task = run?.tasks.find(t => t.id === task?.id) ?? run?.tasks[0]
-    dropdown.replaceChildren(...runs.map(r => new Option('#' + r.id + ' · ' + r.goal, String(r.id))))
-    if (!run) dropdown.add(new Option('최근 실행 없음', ''))
-    dropdown.value = run ? String(run.id) : ''
-    dropdown.title = run?.goal || ''
     useCost(project, run?.id ?? 0)
     render()
   }
@@ -396,12 +365,6 @@ export function workspace() {
   land.onclick = () => {
     const target = panelRun(runs, run)
     if (target) void openLand(project, target.id)
-  }
-  dropdown.onchange = () => {
-    pendingFocus = undefined
-    picked = Number(dropdown.value)
-    show(runs.find(r => r.id === picked), true)
-    remember()
   }
   recipient.onchange = () => {
     if (!recipient.value) return

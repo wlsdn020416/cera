@@ -50,7 +50,8 @@ interface View {
 export function startBridge(view: View) {
   const project = document.querySelector<HTMLSelectElement>('#project')!
   const all = document.querySelector<HTMLInputElement>('#all')!
-  const hc = document.querySelector<HTMLElement>('#hc')!
+  const hc = document.querySelector<HTMLElement>('#hc')! // 끊겼을 때 메인에 보인다
+  const hcState = document.querySelector<HTMLElement>('#hc-state')! // 설정에 늘 보인다
   const notice = document.querySelector<HTMLElement>('#connection')!
   let retry: number | undefined
   let debounce: number | undefined
@@ -63,6 +64,8 @@ export function startBridge(view: View) {
     hc.dataset.connected = String(!!status?.connected)
     hc.textContent = !status ? 'hc 확인 불가' : status.connected ? 'hc 연결됨' : 'hc 끊김'
     hc.title = status?.error || status?.version || ''
+    hcState.dataset.connected = hc.dataset.connected
+    hcState.textContent = [hc.textContent, hc.title].filter(Boolean).join(' · ')
   }
 
   function disconnected(error: unknown) {

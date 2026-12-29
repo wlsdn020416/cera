@@ -16,7 +16,8 @@ export function setupDialog() {
     // 넘긴 항목을 기억한다. 확인에 실패해 목록이 비었으면 지난 기억을 지우지 않는다.
     closed() { if (items.length) saveSetupSeen(pending().map(seenKey)) },
   })
-  const open = byId<HTMLButtonElement>('setup')
+  const open = byId<HTMLButtonElement>('setup') // 설정의 [환경 점검]. 설정 팝업과 바꿔 연다
+  const state = byId('setup-state')
   const alert = byId<HTMLButtonElement>('setup-alert') // 메인에 계속 보이는 필수 프로그램 누락 표시
   const list = byId('setup-list')
   const status = byId('setup-status')
@@ -75,7 +76,9 @@ export function setupDialog() {
     status.textContent = text || (!left.length ? '모두 준비되었습니다.'
       : left.some(i => i.required) ? '필수 항목이 준비되어야 작업을 맡길 수 있습니다.' : '필수 항목은 모두 준비되었습니다.')
     const required = left.filter(i => i.required)
-    open.dataset.attention = String(!!required.length)
+    state.textContent = unread ? '확인하지 못했습니다' : !left.length ? '모두 준비됨'
+      : (required.length ? '필수 준비 필요 · ' : '선택 항목 준비 안 됨 · ') + (required.length ? required : left).map(i => i.name).join(', ')
+    state.dataset.attention = String(!!required.length || unread)
     alert.hidden = !required.length && !unread
     alert.textContent = required.length ? '필수 프로그램 준비 필요 · ' + required.map(i => i.name).join(', ') : '환경 점검 실패 · 다시 확인'
     controls()
