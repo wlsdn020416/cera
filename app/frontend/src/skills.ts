@@ -1,30 +1,29 @@
 import { Skills, SyncSkills } from '../wailsjs/go/main/App'
 import type { skillshare } from '../wailsjs/go/models'
 import { errorText } from './bridge'
+import { lookup, say, worded, type Words } from './i18n'
 import { element } from './ui'
 
 const tools = [['claude', 'Claude'], ['codex', 'Codex'], ['opencode', 'OpenCode']] as const
-const states = new Map([['shared', '공유'], ['local', '직접'], ['plugin', '플러그인']])
-const actions = new Map([['add', '추가'], ['update', '갱신'], ['remove', '삭제'], ['keep', '그대로 둠']])
 
 // 도구별 스킬 표와 skillshare 동기화. 바뀔 내용을 먼저 보여 주고, 확인하면 그 내용만 동기화한다.
 export function skillsSection(synced: () => void) {
   const box = element('fieldset')
   box.className = 'skill-share'
-  const hint = element('p', 'claude.ai 계정 스킬은 제외됩니다.')
+  const hint = worded('p', m => m.skills.hint)
   const table = element('div')
   const plan = element('div')
   const message = element('p')
   message.setAttribute('role', 'status')
-  const review = element('button', '바뀔 내용 확인')
-  const apply = element('button', '이대로 동기화')
-  const cancel = element('button', '취소')
+  const review = worded('button', m => m.skills.review)
+  const apply = worded('button', m => m.skills.apply)
+  const cancel = worded('button', m => m.skills.cancel)
   review.type = apply.type = cancel.type = 'button'
   apply.className = 'cyan'
   const buttons = element('div')
   buttons.className = 'skill-buttons'
   buttons.append(review, cancel, apply)
-  box.append(element('legend', '스킬 공유'), hint, table, plan, message, buttons)
+  box.append(worded('legend', m => m.skills.title), hint, table, plan, message, buttons)
 
   let view: skillshare.View | undefined
   let request = 0
@@ -35,13 +34,13 @@ export function skillsSection(synced: () => void) {
   function showTable() {
     const skills = view?.skills ?? []
     if (!skills.length) {
-      table.replaceChildren(element('p', '설치된 스킬이 없습니다.'))
+      table.replaceChildren(worded('p', m => m.skills.empty))
       return
     }
     const grid = element('table')
     const head = element('tr')
-    for (const text of ['스킬', ...tools.map(t => t[1])]) {
-      const th = element('th', text)
+    for (const text of [(m => m.skills.skill) as Words, ...tools.map(t => t[1])]) {
+      const th = worded('th', text)
       th.scope = 'col'
       head.append(th)
     }
@@ -53,7 +52,7 @@ export function skillsSection(synced: () => void) {
       row.append(name)
       for (const [id] of tools) {
         const state = skill.in[id]
-        const cell = element('td', states.get(state) ?? '없음')
+        const cell = worded('td', m => lookup(m.skills.states, state) ?? m.none)
         cell.dataset.state = state || 'none'
         row.append(cell)
       }
@@ -63,7 +62,7 @@ export function skillsSection(synced: () => void) {
   }
 
   // reviewing이면 바뀔 내용과 [이대로 동기화]를 보여 준다.
-  function show(reviewing: boolean, text = '') {
+  function show(reviewing: boolean, text?: Words) {
     plan.replaceChildren()
     const changes = view?.changes ?? []
     const real = changes.filter(c => c.action !== 'keep')
@@ -83,27 +82,27 @@ export function skillsSection(synced: () => void) {
       }
       const order = ['remove', 'update', 'add', 'keep']
       for (const g of [...groups.values()].sort((a, b) => order.indexOf(a.action) - order.indexOf(b.action))) {
-        const item = element('li', `${actions.get(g.action) ?? g.action} · ${g.name} → ${g.targets.join(', ')}`)
+        const item = worded('li', m => `${lookup(m.skills.actions, g.action) ?? g.action} · ${g.name} → ${g.targets.join(', ')}`)
         item.dataset.action = g.action
         list.append(item)
       }
       if (changes.length) plan.append(list)
     }
-    if (text) message.textContent = text
-    else if (!view) message.textContent = ''
-    else if (view.error) message.textContent = 'skillshare를 읽지 못했습니다 · ' + view.error
-    else if (!view.installed) message.textContent = '동기화하려면 [앱 상태·알림]의 [환경 점검]에서 skillshare를 설정하세요.'
-    else if (!view.configured) message.textContent = '동기화하려면 [앱 상태·알림]의 [환경 점검]에서 skillshare를 초기화하세요.'
-    else if (reviewing && !real.length) message.textContent = '바뀔 내용이 없습니다.'
-    else if (reviewing) message.textContent = '이 컴퓨터의 모든 프로젝트에 적용됩니다. 직접 둔 폴더는 덮어쓰지 않습니다.'
-    else message.textContent = real.length ? `동기화할 내용이 ${real.length}건 있습니다.` : '모두 동기화되어 있습니다.'
+    const now = view
+    say(message, text ?? (!now ? '' : m => {
+      if (now.error) return m.skills.shareUnread(now.error)
+      if (!now.installed) return m.skills.install
+      if (!now.configured) return m.skills.init
+      if (reviewing) return real.length ? m.skills.scope : m.skills.noChanges
+      return real.length ? m.skills.changes(real.length) : m.skills.synced
+    }))
   }
 
   async function load(reviewing = false) {
     if (syncing) return
     const mine = ++request
     review.disabled = apply.disabled = true
-    message.textContent = '스킬을 확인하는 중…'
+    say(message, m => m.skills.checking)
     try {
       const next = await Skills()
       if (mine !== request) return
@@ -111,7 +110,7 @@ export function skillsSection(synced: () => void) {
       showTable()
       show(reviewing && next.configured && !next.error)
     } catch (e) {
-      if (mine === request) show(false, '스킬을 읽지 못했습니다 · ' + errorText(e))
+      if (mine === request) show(false, m => m.skills.unread(errorText(e)))
     }
   }
 
@@ -121,18 +120,18 @@ export function skillsSection(synced: () => void) {
     if (!view || syncing) return
     const mine = ++request
     syncing = true
-    show(true, '동기화하는 중…')
+    show(true, m => m.skills.syncing)
     try {
       const next = await SyncSkills(view.key)
       syncing = false
       if (mine !== request) return
       view = next
       showTable()
-      show(false, next.warnings.length ? '동기화했습니다. 확인할 내용: ' + next.warnings.join(' / ') : '동기화했습니다.')
+      show(false, m => next.warnings.length ? m.skills.doneWith(next.warnings.join(' / ')) : m.skills.done)
       synced()
     } catch (e) {
       syncing = false
-      if (mine === request) show(false, '동기화하지 못했습니다 · ' + errorText(e))
+      if (mine === request) show(false, m => m.skills.failed(errorText(e)))
     }
   }
 

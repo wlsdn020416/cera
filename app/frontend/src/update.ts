@@ -3,13 +3,11 @@ import type { update } from '../wailsjs/go/models'
 import { BrowserOpenURL } from '../wailsjs/runtime/runtime'
 import { errorText, onEvent } from './bridge'
 import { chatAnswer } from './chatAnswer'
+import { lookup, say, type Words } from './i18n'
 import { popup } from './popup'
 import { saveUpdateSeen, savedUpdateSeen } from './remember'
 import { byId } from './ui'
 
-const phases: Record<string, string> = {
-  downloading: '내려받는 중…', verifying: '검증 중…', installing: '설치 준비 중…', restarting: '다시 시작하는 중…',
-}
 const megabytes = (n: number) => (n / 1_000_000).toFixed(1)
 
 // 업데이트: 새 버전과 설치 실패는 위쪽 줄에, 확인 실패는 설정에만 보인다.
@@ -42,8 +40,8 @@ export function updateDialog() {
   let checkedBefore = 0 // 화면을 띄웠을 때의 마지막 확인 시각
   let asking = false // 설치를 시작할 수 있는지 묻는 중
   let canceling = false
-  let refused = '' // 설치를 시작하지 못한 이유
-  let settingError = ''
+  let refused: Words | '' = '' // 설치를 시작하지 못한 이유
+  let settingError: Words | '' = ''
   let drawnNotes: string | undefined
   let seenError = '' // 팝업에서 본 이번 설치 오류
   let seenLast = savedUpdateSeen() // 팝업에서 본 지난 설치 실패의 시각
@@ -58,7 +56,7 @@ export function updateDialog() {
 
   function render() {
     if (!status) return
-    const { release } = status
+    const { release, phase: step, current, dev, checking, checked_ms: checked } = status
     const active = !!status.phase
     const last = lastFailure()
     if (!active) canceling = false
@@ -70,8 +68,8 @@ export function updateDialog() {
     const failed = !!status.error && status.error !== seenError || !status.error && !!last && last.at_ms !== seenLast
     const percent = release?.size ? Math.floor(status.received * 100 / release.size) : 0
     alert.hidden = !active && !failed && !release
-    alert.textContent = active ? '업데이트 ' + (status.phase === 'downloading' ? percent + '%' : '중')
-      : failed ? '업데이트 실패' : '새 버전 ' + release?.version
+    say(alert, m => active ? step === 'downloading' ? m.update.alertPercent(percent) : m.update.alertActive
+      : failed ? m.update.alertFailed : release ? m.update.found(release.version) : '')
     alert.dataset.failed = String(failed && !active)
 
     version.textContent = status.current + (release ? ' → ' + release.version + (release.size ? ' · ' + megabytes(release.size) + 'MB' : '') : '')
@@ -82,32 +80,33 @@ export function updateDialog() {
     }
     notes.hidden = !text
     progress.hidden = !active
-    phase.textContent = phases[status.phase] ?? ''
+    say(phase, m => lookup(m.update.phases, step) ?? '')
     const downloading = status.phase === 'downloading' && !!release?.size
     if (downloading) bar.value = percent
     else bar.removeAttribute('value')
     size.textContent = downloading ? megabytes(status.received) + '/' + megabytes(release!.size) + 'MB' : ''
-    error.textContent = active ? '' : refused || status.error || (last ? '지난 설치 실패 · ' + (last.error ?? '') : '')
-      || (release && !release.installable ? release.reason || '앱에서 설치할 수 없습니다' : '')
+    const problem: Words | string = active ? '' : refused || status.error || (last ? m => m.update.lastFailed(last.error ?? '') : '')
+      || (release && !release.installable ? release.reason || (m => m.update.notInstallable) : '')
+    say(error, problem)
     warning.hidden = !release?.installable
-    page.hidden = active || (!!release?.installable && !error.textContent)
+    page.hidden = active || (!!release?.installable && !problem)
     cancel.hidden = !active || status.phase === 'restarting'
     cancel.disabled = canceling
     install.hidden = active || !release?.installable
     install.disabled = asking
-    install.textContent = asking ? '확인 중…' : '업데이트'
+    say(install, asking ? m => m.checking : m => m.update.install)
     // 누른 버튼이 사라져도 초점이 팝업에 남게 한다.
     if (pop.isOpen() && document.activeElement?.closest('[hidden]')) close.focus()
 
-    state.textContent = status.current + ' · ' + (status.dev ? '개발 빌드는 확인하지 않습니다' : phases[status.phase]
-      ?? (status.checking ? '확인 중…' : release ? '새 버전 ' + release.version
-        : !status.checked_ms ? '확인 전' : status.checked_ms !== checkedBefore ? '최신 버전'
-          : '마지막 확인 ' + new Date(status.checked_ms).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })))
+    const fresh = checked !== checkedBefore
+    say(state, m => current + ' · ' + (dev ? m.update.dev : lookup(m.update.phases, step)
+      ?? (checking ? m.checking : release ? m.update.found(release.version)
+        : !checked ? m.update.never : fresh ? m.update.latest : m.update.lastCheck(m.dateTime(checked)))))
     auto.checked = status.auto_check
     auto.disabled = status.dev
     check.disabled = status.dev || status.checking || active
     show.hidden = alert.hidden && !last
-    checkError.textContent = settingError || status.check_error || ''
+    say(checkError, settingError || status.check_error || '')
   }
 
   function receive(next: update.Status) {
@@ -131,7 +130,7 @@ export function updateDialog() {
     try {
       await InstallUpdate()
     } catch (e) {
-      refused = errorText(e)
+      refused = () => errorText(e)
     } finally {
       asking = false
       render()
@@ -145,7 +144,7 @@ export function updateDialog() {
   // 결과는 이벤트로 온다.
   check.onclick = () => {
     settingError = ''
-    void CheckUpdate().catch(e => { settingError = errorText(e); render() })
+    void CheckUpdate().catch(e => { settingError = () => errorText(e); render() })
   }
   auto.onchange = async () => {
     settingError = ''
@@ -153,7 +152,7 @@ export function updateDialog() {
     try {
       await SetAutoUpdateCheck(auto.checked)
     } catch (e) {
-      settingError = '저장하지 못했습니다 · ' + errorText(e)
+      settingError = m => m.update.unsaved(errorText(e))
     }
     render()
   }
@@ -164,5 +163,5 @@ export function updateDialog() {
     checkedBefore = first.checked_ms
     if (!heard) receive(first)
     else render()
-  }).catch(e => { state.textContent = errorText(e) })
+  }).catch(e => { say(state, () => errorText(e)) })
 }

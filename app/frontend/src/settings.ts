@@ -1,6 +1,7 @@
 import { Concurrency, SaveWorkerSettings, SetConcurrency, WorkerSettings } from '../wailsjs/go/main/App'
 import type { claudeinv, engine } from '../wailsjs/go/models'
 import { errorText } from './bridge'
+import { say, worded, WordsError, type Words } from './i18n'
 import { notifyEnabled, setNotifyEnabled } from './notify'
 import { skillsSection } from './skills'
 import { popup } from './popup'
@@ -39,10 +40,10 @@ export function settingsDialog() {
   let saved: number | undefined // 저장된 동시 작업 수. 아직 못 읽었으면 undefined
 
   const count = element('select')
-  for (const n of ['1', '2', '3', '4']) count.add(new Option(n + '개', n))
-  const countLabel = element('label', '최대', 'count')
-  countLabel.append(count)
-  const countBox = group('동시 작업 수', '이 프로젝트에만 적용됩니다(기본 2개). 줄여도 진행 중인 작업은 계속됩니다.', [countLabel])
+  for (const n of [1, 2, 3, 4]) count.add(say(new Option('', String(n)), m => m.settings.count(n)))
+  const countLabel = element('label', undefined, 'count')
+  countLabel.append(say(document.createTextNode(''), m => m.settings.max), count)
+  const countBox = group(m => m.settings.parallel, m => m.settings.parallelHint, [countLabel])
   const countError = element('p')
   countError.setAttribute('role', 'alert')
   countBox.append(countError)
@@ -52,20 +53,20 @@ export function settingsDialog() {
   notifyBox.type = 'checkbox'
   const notifyRow = element('label')
   notifyRow.className = 'opt'
-  notifyRow.append(notifyBox, element('span', 'OS 알림 받기'), element('small', '창을 보고 있지 않을 때 답변·확인이 필요하거나 작업이 실패하거나 실행이 끝나면 알립니다. 처음 켜면 운영체제에 Cera 알림을 등록합니다(Windows는 현재 사용자 레지스트리).'))
+  notifyRow.append(notifyBox, worded('span', m => m.settings.notifyOn), worded('small', m => m.settings.notifyHint))
   const notifyError = element('p')
   notifyError.setAttribute('role', 'alert')
-  const notifyGroup = group('알림', '', [notifyRow])
+  const notifyGroup = group(m => m.settings.notify, '', [notifyRow])
   notifyGroup.append(notifyError)
   byId('pane-app').prepend(notifyGroup)
   notifyBox.onchange = async () => {
-    notifyError.textContent = ''
+    say(notifyError, '')
     notifyBox.disabled = true
     try {
       await setNotifyEnabled(notifyBox.checked)
     } catch (e) {
       notifyBox.checked = false
-      notifyError.textContent = '알림을 켜지 못했습니다 · ' + errorText(e)
+      say(notifyError, m => m.settings.notifyFailed(errorText(e)))
     } finally {
       notifyBox.disabled = false
     }
@@ -121,7 +122,7 @@ export function settingsDialog() {
       const removed = before.filter(rule => !kept!.allow?.includes(rule))
       const allow = (next.settings.allow ?? []).filter(rule => !removed.includes(rule))
       render({ ...next, settings: { ...kept, allow, known_connectors: next.settings.known_connectors } as engine.WorkerSettings })
-      if (changed()) status.textContent = '저장하지 않은 변경이 있습니다.'
+      if (changed()) say(status, m => m.settings.unsaved)
     }
     controls()
   }
@@ -144,7 +145,7 @@ export function settingsDialog() {
   async function loadCount() {
     const request = opened
     showCount()
-    countError.textContent = ''
+    say(countError, '')
     try {
       const value = await Concurrency(path)
       if (request !== opened) return
@@ -152,13 +153,13 @@ export function settingsDialog() {
       count.value = keptCounts.get(path) ?? count.value
       controls()
     } catch (e) {
-      if (request === opened) countError.textContent = '동시 작업 수를 읽지 못했습니다 · ' + errorText(e)
+      if (request === opened) say(countError, m => m.settings.parallelUnread(errorText(e)))
     }
   }
 
   // 바꿨을 때만 저장한다. 실패하면 저장된 값으로 되돌린다.
   async function saveCount() {
-    countError.textContent = ''
+    say(countError, '')
     if (saved === undefined || count.value === String(saved)) return
     const before = saved
     count.disabled = true
@@ -166,15 +167,15 @@ export function settingsDialog() {
       showCount(await SetConcurrency(path, Number(count.value)))
     } catch (e) {
       showCount(await Concurrency(path).catch(() => before))
-      countError.textContent = '동시 작업 수를 저장하지 못했습니다 · ' + errorText(e)
+      say(countError, m => m.settings.parallelUnsaved(errorText(e)))
       countBox.scrollIntoView({ block: 'nearest' })
-      throw new Error('저장하지 못했습니다. 동시 작업 수를 확인하세요.')
+      throw new WordsError(m => m.settings.parallelCheck)
     }
   }
 
   const short = (s = '') => s.length > 90 ? s.slice(0, 88) + '…' : s
 
-  function check(name: string, value: string, label: string, on: boolean, note?: string, title?: string) {
+  function check(name: string, value: string, label: Words | string, on: boolean, note?: Words | string, title?: Words | string) {
     const row = element('label')
     row.className = 'opt'
     const box = element('input')
@@ -182,19 +183,17 @@ export function settingsDialog() {
     box.name = name
     box.value = value
     box.checked = on
-    const text = element('span', label)
-    row.append(box, text)
-    if (note) row.append(element('small', note))
-    if (title) row.title = title
+    row.append(box, worded('span', label))
+    if (note) row.append(worded('small', note))
+    if (title) say(row, title, 'title')
     return row
   }
 
-  function group(title: string, hint: string, rows: HTMLElement[]) {
+  function group(title: Words, hint: Words | '', rows: HTMLElement[]) {
     const box = element('fieldset')
-    const legend = element('legend', title)
-    box.append(legend)
-    if (hint) box.append(element('p', hint))
-    if (!rows.length) box.append(element('p', '없음'))
+    box.append(worded('legend', title))
+    if (hint) box.append(worded('p', hint))
+    if (!rows.length) box.append(worded('p', m => m.none))
     box.append(...rows)
     return box
   }
@@ -208,38 +207,40 @@ export function settingsDialog() {
     const mine = all.filter(s => s.source !== 'synced')
     const synced = all.filter(s => s.source === 'synced')
     const mcp = inv.mcp ?? []
+    const connectorError = view.connector_error
     workers.replaceChildren(
       countBox,
-      group('권한', '', [
-        check('auto_mode', '1', 'auto mode', ws.auto_mode, '권한 요청을 Claude가 판단합니다. 끄면 파일 편집과 미리 허용한 명령(검사·커밋·보고)만 묻지 않습니다.'),
+      group(m => m.settings.permission, '', [
+        check('auto_mode', '1', 'auto mode', ws.auto_mode, m => m.settings.autoHint),
       ]),
-      group('항상 허용한 명령', '모든 프로젝트의 Claude 작업자에 적용됩니다.', (ws.allow ?? []).map(rule => {
+      group(m => m.settings.allowed, m => m.settings.allowedHint, (ws.allow ?? []).map(rule => {
         const row = element('div')
         row.dataset.rule = rule
-        const remove = element('button', '지우기')
+        const remove = worded('button', m => m.settings.remove)
         remove.type = 'button'
         remove.onclick = () => { row.remove(); controls() }
         row.append(rule + ' ', remove)
         return row
       })),
-      group('도구', '', [
-        check('all_tools', '1', '모든 도구', ws.all_tools, '웹 검색, 하위 에이전트, 할 일 목록 등. 끄면 파일 읽기·편집·셸만 씁니다(약 7k 토큰 절약).'),
-        check('bundled_skills', '1', 'Claude Code 기본 스킬', ws.bundled_skills, '코드 리뷰, 간소화 등'),
+      group(m => m.settings.tools, '', [
+        check('all_tools', '1', m => m.settings.allTools, ws.all_tools, m => m.settings.allToolsHint),
+        check('bundled_skills', '1', m => m.settings.bundled, ws.bundled_skills, m => m.settings.bundledHint),
       ]),
     )
     skills.replaceChildren(
-      group('내 스킬', '~/.claude/skills와 프로젝트 .claude/skills', mine.map(s => check('skills', s.name, s.name, has(ws.skills, s.name), short(s.description), s.description))),
+      group(m => m.settings.mySkills, m => m.settings.mySkillsHint, mine.map(s => check('skills', s.name, s.name, has(ws.skills, s.name), short(s.description), s.description))),
       skillBox.box,
-      group('claude.ai 스킬', '', synced.map(s => {
+      group(m => m.settings.claudeSkills, '', synced.map(s => {
         const name = s.name.replace(/^anthropic-skills:/, '')
         return check('skills', s.name, name, has(ws.skills, s.name), short(s.description), s.description)
       })),
-      group('플러그인', '', (inv.plugins ?? []).map(p =>
-        check('plugins', p.id, p.id, has(ws.plugins, p.id), (p.skills ?? []).length ? '스킬: ' + p.skills.join(', ') : '스킬 없음', p.enabled ? '' : '내 Claude 설정에서는 꺼져 있습니다'))),
-      group('MCP 서버', view.connector_error ? 'claude.ai 커넥터 목록을 못 읽었습니다: ' + view.connector_error : '', mcp.map(m =>
-        check('mcp', m.name, m.name, has(ws.mcp, m.name), m.connector ? 'claude.ai 커넥터' : m.source === 'project' ? '프로젝트 서버' : '내 서버'))),
+      group(m => m.settings.plugins, '', (inv.plugins ?? []).map(p =>
+        check('plugins', p.id, p.id, has(ws.plugins, p.id), m => (p.skills ?? []).length ? m.settings.pluginSkills(p.skills.join(', ')) : m.settings.noSkills,
+          p.enabled ? '' : m => m.settings.pluginOff))),
+      group(m => m.settings.mcp, connectorError ? m => m.settings.connectorsUnread(connectorError) : '', mcp.map(s =>
+        check('mcp', s.name, s.name, has(ws.mcp, s.name), m => s.connector ? m.settings.connector : s.source === 'project' ? m.settings.projectServer : m.settings.myServer))),
     )
-    status.textContent = '작업마다 드는 기본 토큰: 모두 끄면 약 12k, 모두 켜면 약 30k'
+    say(status, m => m.settings.tokens)
   }
 
   function collect(): engine.WorkerSettings {
@@ -260,12 +261,12 @@ export function settingsDialog() {
     const request = opened
     busy = true
     save.disabled = refresh.disabled = true
-    status.textContent = fresh ? 'MCP 서버 확인 중…' : '불러오는 중…'
+    say(status, m => fresh ? m.settings.checkingMcp : m.settings.loading)
     try {
       const next = await WorkerSettings(path, fresh)
       if (request === opened) fill(next)
     } catch (e) {
-      if (request === opened) status.textContent = errorText(e)
+      if (request === opened) say(status, () => errorText(e))
     } finally {
       if (request === opened) {
         busy = false
@@ -294,7 +295,7 @@ export function settingsDialog() {
     // 작업자 설정을 못 읽었으면 빈 화면을 저장해 기존 설정을 지우지 않는다.
     const chosen = current && collect()
     if (!chosen && saved === undefined) {
-      status.textContent = '설정을 읽지 못해 저장할 것이 없습니다.'
+      say(status, m => m.settings.nothingToSave)
       return
     }
     const request = opened
@@ -308,12 +309,11 @@ export function settingsDialog() {
         kept = undefined
         if (view) view = { ...view, settings: current }
       }
-      status.textContent = chosen ? '저장했습니다. 다음 작업부터 적용됩니다.'
-        : '동시 작업 수만 저장했습니다. 작업자 설정은 읽지 못해 그대로 두었습니다.'
+      say(status, m => chosen ? m.settings.saved : m.settings.savedParallelOnly)
       // 그 사이 다른 구역을 보거나 다시 고쳤으면 닫지 않는다.
       if (chosen) window.setTimeout(() => { if (request === opened && pop.isOpen() && !busy && editing() && undo.hidden) pop.close() }, 700)
     } catch (e) {
-      status.textContent = errorText(e)
+      say(status, () => errorText(e))
     } finally {
       busy = false
       save.disabled = refresh.disabled = close.disabled = undo.disabled = false

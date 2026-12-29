@@ -1,6 +1,7 @@
 import { permissionRule } from './permission'
 import { Answer, WorkerSettings, SaveWorkerSettings, OpenTerminal, TerminalAnswer } from '../wailsjs/go/main/App'
 import { errorText } from './bridge'
+import { lookup, say, worded, words, WordsError, type Messages, type Words } from './i18n'
 import { notify } from './notify'
 import { element } from './ui'
 
@@ -14,12 +15,9 @@ export interface BlockedWorker {
   msg: string
 }
 
-const kinds: Record<string, string> = {
-  permission: '실행 승인을 기다립니다', question: '질문에 대한 답을 기다립니다', auth: '인증을 기다립니다', trust: '폴더 신뢰 여부를 묻고 있습니다',
-}
+const kindText = (m: Messages, kind: string) => lookup(m.blocked.kinds, kind) ?? m.blocked.other
 
-type Reply = 'yes' | 'no' | 'always'
-const replies: Record<Reply, string> = { yes: '예를 보냈습니다', no: '아니오를 보냈습니다', always: '항상 허용하고 예를 보냈습니다' }
+type Reply = keyof Messages['blocked']['replies']
 
 interface Asked {
   id: string
@@ -27,7 +25,7 @@ interface Asked {
   worker: BlockedWorker
   busy: boolean
   reply?: Reply // 방금 보낸 답
-  error: string
+  error: Words | ''
   views: Set<() => void>
 }
 
@@ -59,9 +57,9 @@ export function questions() {
         const { settings } = await WorkerSettings(w.project, false)
         settings.allow = [...new Set([...(settings.allow ?? []), rule])]
         const saved = await SaveWorkerSettings(settings)
-        if (!saved.allow?.includes(rule)) throw new Error('규칙을 저장하지 못했습니다. Cera 데몬 버전을 확인하세요.')
+        if (!saved.allow?.includes(rule)) throw new WordsError(m => m.blocked.ruleUnsaved)
         // 규칙을 저장하는 사이 다른 질문으로 바뀌었으면 그 질문에 답하지 않는다.
-        if (!list.includes(q)) throw new Error('규칙은 저장했지만 질문이 이미 바뀌었습니다.')
+        if (!list.includes(q)) throw new WordsError(m => m.blocked.changed)
       }
       const value = reply === 'no' ? 'no' : 'yes'
       if (w.task) await Answer(w.project, w.task, value, crypto.randomUUID())
@@ -70,7 +68,7 @@ export function questions() {
       // 답이 먹지 않아 같은 질문이 그대로 남아 있으면 다시 답할 수 있게 한다.
       window.setTimeout(() => { if (list.includes(q)) { q.reply = undefined; refresh(q) } }, 5000)
     } catch (e) {
-      q.error = errorText(e)
+      q.error = () => errorText(e)
     } finally {
       q.busy = false
       refresh(q)
@@ -81,27 +79,27 @@ export function questions() {
     const w = q.worker
     const node = element('section', undefined, 'card question')
     node.tabIndex = -1
-    const title = element('h3', w.label)
+    const title = worded('h3', () => w.label)
     const status = element('p', undefined, 'card-status')
     const original = element('pre', w.msg)
     original.tabIndex = 0
-    original.setAttribute('aria-label', '질문 원문')
+    say(original, m => m.blocked.original, 'aria-label')
     const error = element('p', undefined, 'card-error')
     error.setAttribute('role', 'alert')
     const buttons = element('div', undefined, 'card-actions')
-    const open = element('button', '터미널 열기')
+    const open = worded('button', m => m.openTerminal)
     open.onclick = async () => {
       q.error = ''
-      try { await OpenTerminal(w.address, w.label) } catch (e) { q.error = errorText(e) }
+      try { await OpenTerminal(w.address, w.label) } catch (e) { q.error = () => errorText(e) }
       refresh(q)
     }
-    const no = element('button', '아니오')
+    const no = worded('button', m => m.blocked.no)
     no.onclick = () => void answer(q, 'no')
-    const always = element('button', '항상 허용')
+    const always = worded('button', m => m.blocked.always)
     const rule = permissionRule(w)
-    always.title = rule ? '모든 프로젝트의 다음 Claude 작업자부터 허용 · ' + rule : ''
+    if (rule) say(always, m => m.blocked.alwaysHint(rule), 'title')
     always.onclick = () => void answer(q, 'always')
-    const yes = element('button', '예', 'cyan')
+    const yes = worded('button', m => m.blocked.yes, 'cyan')
     yes.onclick = () => void answer(q, 'yes')
     const readable = !!w.msg.trim()
     original.hidden = !readable
@@ -119,9 +117,10 @@ export function questions() {
       const live = list.includes(q)
       const focused = node.contains(document.activeElement)
       node.dataset.state = live ? 'blocked' : 'answered'
-      status.textContent = q.reply ? replies[q.reply] : q.busy ? '보내는 중…'
-        : (kinds[w.kind] || '확인을 기다립니다') + (readable ? '' : ' · 원문은 터미널에서 확인하세요')
-      error.textContent = q.error
+      const { reply, busy } = q
+      say(status, m => reply ? m.blocked.replies[reply] : busy ? m.blocked.sending
+        : readable ? kindText(m, w.kind) : m.blocked.unreadable(kindText(m, w.kind)))
+      say(error, q.error)
       buttons.hidden = !live
       for (const b of [no, always, yes]) b.disabled = !ready || q.busy || !!q.reply
       // 누른 버튼이 꺼지거나 사라져도 초점이 카드에 남게 한다.
@@ -146,7 +145,7 @@ export function questions() {
         const old = before.find(q => q.project === project && same(q.worker, w))
         if (old) return old
         const q: Asked = { id: 'ask' + ++serial, project, worker: w, busy: false, error: '', views: new Set() }
-        notify('blocked:' + q.id, '답변 필요 · ' + w.label, (kinds[w.kind] || '확인을 기다립니다') + (w.msg ? '\n' + w.msg : ''))
+        notify('blocked:' + q.id, words().blocked.notice(w.label), kindText(words(), w.kind) + (w.msg ? '\n' + w.msg : ''))
         return q
       })
       for (const q of before) {

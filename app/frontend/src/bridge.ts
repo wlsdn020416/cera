@@ -1,6 +1,7 @@
 import { Connect, State } from '../wailsjs/go/main/App'
 import { costChanged } from './cost'
 import type { daemon } from '../wailsjs/go/models'
+import { say, type Words } from './i18n'
 import { saveAll, savedAll, savedProject, saveProject } from './remember'
 import { EventsOn } from '../wailsjs/runtime/runtime'
 
@@ -59,13 +60,21 @@ export function startBridge(view: View) {
   let seq = 0
   let connected = false
   let pending: LiveEvent[] | undefined
+  let noticed = 0 // 알림 줄에 마지막으로 쓴 글의 번호
+
+  function tell(text: Words | string) {
+    say(notice, text)
+    return ++noticed
+  }
 
   function showHc(status?: daemon.HCStatus) {
+    const state: Words = m => !status ? m.bridge.hcUnknown : status.connected ? m.bridge.hcOn : m.bridge.hcOff
+    const detail = status?.error || status?.version || ''
     hc.dataset.connected = String(!!status?.connected)
-    hc.textContent = !status ? 'hc 확인 불가' : status.connected ? 'hc 연결됨' : 'hc 끊김'
-    hc.title = status?.error || status?.version || ''
+    say(hc, state)
+    hc.title = detail
     hcState.dataset.connected = hc.dataset.connected
-    hcState.textContent = [hc.textContent, hc.title].filter(Boolean).join(' · ')
+    say(hcState, m => [state(m), detail].filter(Boolean).join(' · '))
   }
 
   function disconnected(error: unknown) {
@@ -76,7 +85,7 @@ export function startBridge(view: View) {
     view.ready(false)
     showHc()
     notice.hidden = false
-    notice.textContent = '데몬 연결 끊김 · 3초 후 다시 연결합니다.'
+    tell(m => m.bridge.lost)
     notice.title = errorText(error)
     window.clearTimeout(retry)
     retry = window.setTimeout(connect, 3000)
@@ -84,7 +93,7 @@ export function startBridge(view: View) {
 
   async function connect() {
     const request = ++generation
-    notice.textContent = '데몬에 연결하는 중…'
+    tell(m => m.bridge.connecting)
     try {
       const info = await Connect()
       if (request !== generation) return
@@ -99,7 +108,7 @@ export function startBridge(view: View) {
         option.title = path
         return option
       }))
-      if (!info.projects.length) project.add(new Option('프로젝트 없음', ''))
+      if (!info.projects.length) project.add(say(new Option('', ''), m => m.bridge.noProject))
       project.value = info.projects.includes(previous) ? previous : info.project
       project.disabled = !info.projects.length
       connected = true
@@ -169,7 +178,7 @@ export function startBridge(view: View) {
 
   if (!('go' in window)) {
     showHc()
-    notice.textContent = '브라우저 미리보기 · Cera 앱에서 열어야 연결됩니다.'
+    tell(m => m.bridge.preview)
     return
   }
   all.checked = savedAll()
@@ -194,11 +203,12 @@ export function startBridge(view: View) {
     }
   })
   window.addEventListener('cera:notice', event => {
-    const detail = (event as CustomEvent<string | { text: string, ms?: number }>).detail
-    const text = typeof detail === 'string' ? detail : detail.text
+    // 문자열로 온 글은 그대로 보이고, 함수로 온 글은 언어를 바꾸면 함께 바뀐다.
+    const detail = (event as CustomEvent<string | Words | { text: string | Words, ms?: number }>).detail
+    const { text, ms = 6000 } = typeof detail === 'object' ? detail : { text: detail }
     notice.hidden = false
-    notice.textContent = text
-    window.setTimeout(() => { if (connected && notice.textContent === text) notice.hidden = true }, typeof detail === 'string' ? 6000 : detail.ms ?? 6000)
+    const mine = tell(text)
+    window.setTimeout(() => { if (connected && noticed === mine) notice.hidden = true }, ms)
   })
   onEvent('cera:event', receive)
   onEvent('cera:connection', (event: { connected: boolean; error?: string }) => {
