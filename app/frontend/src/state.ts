@@ -15,6 +15,13 @@ export const canRetry = (t: store.TaskRow) => stopped.includes(t.state) || t.sta
 /** 시작했고 아직 시작 브랜치에 합치지 않은 실행인지 */
 export const isLive = (r: daemon.RunView) => ['queued', 'running', 'paused'].includes(r.state) || (r.state === 'done' && !r.landed_commit)
 
+const runStates = new Map(Object.entries({
+  draft: '초안', queued: '대기', paused: '멈춤', running: '실행 중', done: '완료', cancelled: '취소',
+}))
+
+/** 실행 상태를 한두 낱말로 */
+export const runStatus = (r: daemon.RunView) => r.landed_commit ? '합침' : runStates.get(r.state) ?? r.state
+
 const isActive = (r: daemon.RunView) => r.state === 'running' || r.state === 'paused'
 
 /** 작업 패널에 보일 실행. 고른 실행이 끝났거나 초안이면 진행 중인 실행을 먼저 보인다. */

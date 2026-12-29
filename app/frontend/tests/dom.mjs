@@ -34,6 +34,8 @@ export async function page(html, app) {
   window.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() {} })
   window.Element.prototype.scrollIntoView = () => {}
   window.ResizeObserver = class { observe() {} }
+  const narrow = Object.assign(new window.EventTarget(), { matches: false })
+  window.matchMedia = () => narrow
   if (app) window.go = { main: { App: app } }
   for (const name of ['window', 'document', 'HTMLElement', 'Element', 'Node', 'Event', 'CustomEvent', 'Option', 'MutationObserver', 'ResizeObserver', 'localStorage', 'getComputedStyle']) {
     Object.defineProperty(globalThis, name, { value: name === 'window' ? window : window[name], configurable: true, writable: true })
@@ -47,6 +49,8 @@ export async function page(html, app) {
   const $ = id => window.document.getElementById(id)
   return {
     window, $,
+    /** 창 폭이 760px 이하인지 바꾼다. */
+    narrow(on) { narrow.matches = on; narrow.dispatchEvent(new window.Event('change')) },
     load: path => server.ssrLoadModule(path),
     opened: () => [...window.document.querySelectorAll('dialog[open]')].map(d => d.id),
     esc: id => $(id).dispatchEvent(new window.Event('cancel', { cancelable: true })),

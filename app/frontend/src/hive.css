@@ -91,7 +91,7 @@
 .flight [data-bee] { position: absolute; left: 0; top: 4px; animation: fly 2.6s linear infinite; }
 .flight [data-bee]::before { content: ''; position: absolute; top: 15px; left: -8px; width: 4px; height: 4px; background: var(--scout); box-shadow: -10px 4px #5ce1e688, -22px 2px #5ce1e644; }
 
-/* 작업 목록: 작업 패널과 사이드바의 지난 실행이 함께 쓴다. */
+/* 작업 패널의 작업 목록과 사이드바의 큰 목표·실행 목록이 함께 쓴다. */
 .task-list { overflow: auto; padding: 4px 8px; }
 #tasks { flex: 1; min-height: 0; }
 .task-list button {
