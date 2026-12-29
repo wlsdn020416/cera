@@ -8,7 +8,7 @@ import { byId, element } from './ui'
 
 const editable = (run: daemon.RunView) => run.state === 'draft' && run.tasks.every(t => t.state === 'planned')
 
-// 정찰벌 창: 계획을 세우고, 초안을 고치고, 실행한다.
+// 계획 창: 계획을 세우고, 초안을 고치고, 실행한다.
 // 초안은 고칠 때마다 바로 저장한다. 저장은 한 번에 하나씩 보내고, 실행·닫기는 저장이 모두 끝난 뒤에 한다.
 export function planner(
   useRun: (path: string, run: daemon.RunView) => void,
@@ -70,8 +70,8 @@ export function planner(
     if (draft && !editable(draft)) auto.checked = draft.auto_merge
     const candidates = draft?.tasks.filter(t => t.check?.trim() && t.scope?.length).length ?? 0
     info.textContent = auto.checked
-      ? '후보 ' + candidates + '/' + cards.length + '개 · 범위 밖 변경과 리뷰 지적은 직접 확인합니다. 최종 병합은 별도입니다.'
-      : '작업별 변경 내역을 직접 확인하고 승인합니다.'
+      ? '대상 ' + candidates + '/' + cards.length + '개 · 범위 밖 변경과 리뷰 지적은 직접 확인합니다. 최종 병합은 별도입니다.'
+      : '작업마다 직접 승인합니다.'
     for (const card of cards) card.lock(locked)
   }
 
@@ -108,8 +108,8 @@ export function planner(
     if (cards.length !== known.length || cards.some((c, i) => c !== known[i])) list.replaceChildren(...cards.map(c => c.node))
     for (const card of cards) card.update(run.tasks, force || !known.includes(card))
     if (!list.isConnected) proposal.replaceChildren(element('p', run.summary), list)
-    progress.textContent = editable(run) ? '고치면 바로 저장됩니다. 확인한 뒤 실행하세요. 닫으면 초안으로 남습니다.'
-      : '이미 확정된 계획이라 더 고칠 수 없습니다.'
+    progress.textContent = editable(run) ? '고치면 바로 저장되고, 닫으면 초안으로 남습니다.'
+      : '확정된 계획은 고칠 수 없습니다.'
     render()
   }
 
@@ -130,7 +130,7 @@ export function planner(
       const result = await EditPlan(path, run.id, edit)
       settle()
       adopt(result, force)
-      progress.textContent = '저장했습니다. 확인한 뒤 실행하세요.'
+      progress.textContent = '저장했습니다.'
       edited(path, result)
       return true
     } catch (e) {
@@ -175,7 +175,7 @@ export function planner(
   async function makePlan() {
     busy = true
     error.textContent = ''
-    progress.textContent = '정찰벌이 계획을 세우고 있습니다. 수십 초 정도 걸릴 수 있습니다.'
+    progress.textContent = '계획을 세우는 중… (수십 초 소요)'
     render()
     try {
       const run = stage ? await PlanStage(path, stage, crypto.randomUUID()) : await Plan(path, goal.value.trim(), crypto.randomUUID(), chat)
@@ -264,7 +264,7 @@ export function planner(
       project = value
       render()
     },
-    // 아래 입력창에서 맡긴 일: 정찰벌 창을 열고 바로 계획을 세운다.
+    // 아래 입력창에서 맡긴 일: 계획 창을 열고 바로 계획을 세운다.
     start(text: string, from = '', of = 0, tell?: Done) {
       if (!project || busy || saving || !open(text, undefined, from, of)) return false
       done = tell

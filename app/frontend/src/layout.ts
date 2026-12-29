@@ -10,6 +10,7 @@ export interface Progress { agents: string[], merged: number, total: number }
 // 좁은 창에서는 둘 다 본문 위에 겹치므로 한 번에 하나만 연다.
 export function panels(review: () => void) {
   const narrow = window.matchMedia('(max-width: 760px)') // style.css의 겹침 조건과 같다
+  const overlaid = window.matchMedia('(max-width: 1000px)')
   const sideButton = byId<HTMLButtonElement>('toggle-side')
   const workButton = byId<HTMLButtonElement>('toggle-work')
   const side = byId('side')
@@ -82,12 +83,16 @@ export function panels(review: () => void) {
         const key = next.agents.join()
         if (key !== flying) byId('rail-bees').replaceChildren(...next.agents.slice(0, 4).map(agent => bee(agent)))
         flying = key
-        byId('rail-text').textContent = (next.agents.length ? '일하는 꿀벌 ' + next.agents.length : '일하는 꿀벌 없음') + ' · 합침 ' + next.merged + '/' + next.total
+        byId('rail-text').textContent = '진행 중 ' + next.agents.length + ' · 합침 ' + next.merged + '/' + next.total
       }
       render()
     },
     /** 좁은 창에서 대화를 가린 패널을 닫는다. */
     reveal: dismiss,
+    /** 대화를 가린 패널을 모두 닫는다. 중간 폭에서는 둘 다 열렸을 때만 사이드바가 대화를 덮는다. */
+    home() {
+      if (!dismiss() && overlaid.matches && !side.hidden && !work.hidden) set('side', false)
+    },
     showSide() { if (side.hidden) set('side', true) },
     showWork() { if (work.hidden) set('work', true) },
   }

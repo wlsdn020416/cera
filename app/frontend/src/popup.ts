@@ -65,6 +65,16 @@ function leave(entry: Entry) {
   })
 }
 
+/** 떠 있는 팝업을 Esc처럼 닫고 초점을 입력창으로 보낸다. 처리 중이라 닫을 수 없으면 false. */
+export function dismissPopup() {
+  if (!current) return true
+  if (current.options.busy?.()) return false
+  current.opener = document.getElementById('prompt') ?? undefined
+  if (current.options.escape) current.options.escape()
+  else leave(current)
+  return true
+}
+
 export function popup(dialog: HTMLDialogElement, options: PopupOptions = {}): Popup {
   const entry: Entry = { dialog, options }
 

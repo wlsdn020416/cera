@@ -46,12 +46,12 @@ export function planCard(id: number, on: { changed(): void, remove(): void, merg
   check.rows = 1
   check.className = 'check-cmd'
   check.spellcheck = false
-  check.placeholder = '검사 없음 · 자동 병합 대상에서 제외됩니다'
+  check.placeholder = '검사 없음 · 자동 병합 제외'
   const scope = element('small')
   const other = element('select')
   other.setAttribute('aria-label', '합칠 작업')
   const merge = element('button', '합치기')
-  merge.title = '고른 작업을 이 작업에 합칩니다. 작업자와 크기는 이 작업의 것을 씁니다'
+  merge.title = '작업자와 크기는 이 작업의 값을 씁니다'
   const remove = element('button', '작업 빼기', 'remove')
   const row = element('div', undefined, 'plan-row')
   row.append(labeled('크기', size), labeled('작업자', agent))

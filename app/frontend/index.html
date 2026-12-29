@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Cera · 벌집 작업실</title>
+  <title>Cera</title>
 </head>
 <body>
   <header class="hud">
     <button id="toggle-side" class="icon" title="사이드바" aria-label="사이드바" aria-controls="side" aria-expanded="false"><span data-pixel="side"></span></button>
-    <h1><span data-bee></span>Cera</h1>
+    <h1><button id="home" class="home" title="메인 대화" aria-label="Cera 메인 대화"><span data-bee></span>Cera</button></h1>
     <div class="project-pick">
       <label class="project"><span data-pixel="folder"></span>
         <select id="project" aria-label="프로젝트" disabled><option value="">프로젝트 없음</option></select>
@@ -16,9 +16,10 @@
       <button id="project-menu" class="icon" title="프로젝트 메뉴" aria-label="프로젝트 메뉴" aria-controls="project-menu-list" aria-expanded="false"><span data-pixel="more"></span></button>
       <div id="project-menu-list" class="menu" hidden>
         <button id="open-folder">폴더 열기</button>
-        <button id="remove-project" title="폴더와 기록은 남깁니다" disabled>목록에서 빼기</button>
+        <button id="remove-project" disabled>목록에서 빼기</button>
       </div>
     </div>
+    <button id="update-alert" hidden></button>
     <button id="need" class="need" hidden></button>
     <button id="toggle-work" class="icon" title="작업 패널" aria-label="작업 패널" aria-controls="work" aria-expanded="false" hidden><span data-pixel="card"></span></button>
     <button id="settings" class="icon" title="설정" aria-label="설정" disabled><span data-pixel="gear"></span></button>
@@ -51,7 +52,7 @@
         <div id="chat-draft" hidden>
           <label for="chat-goal">목표</label>
           <textarea id="chat-goal" rows="7" spellcheck="false"></textarea>
-          <div><button id="chat-stages" title="여러 번에 나눠 할 큰 일이면 단계로 나눕니다">단계로 나누기</button><button class="cyan" id="chat-send">계획 세우기</button></div>
+          <div><button id="chat-stages" title="한 번에 하기 큰 목표일 때">단계로 나누기</button><button class="cyan" id="chat-send">계획 세우기</button></div>
         </div>
       </div>
       <div id="dock">
@@ -64,13 +65,13 @@
         <div class="composer">
           <button id="chat-reset" class="icon" title="새 대화" aria-label="새 대화" hidden><span data-pixel="plus"></span></button>
           <textarea id="prompt" rows="1" aria-label="할 말" spellcheck="false" disabled></textarea>
-          <button id="direct-plan" title="대화 없이 적은 글로 계획을 세웁니다" disabled>바로 계획</button>
+          <button id="direct-plan" title="대화 없이 계획 세우기" disabled>바로 계획</button>
           <button id="send" class="icon" title="보내기" aria-label="보내기" disabled><span data-pixel="arrow"></span></button>
         </div>
       </div>
     </section>
     <aside id="work" aria-label="작업 패널" hidden>
-      <header><span data-pixel="hive"></span><h2>벌집</h2><span id="run-state"></span>
+      <header><span data-pixel="hive"></span><h2>실행</h2><span id="run-state"></span>
         <button id="focus-waiting" class="need" hidden></button>
         <button id="close-work" class="icon" title="작업 패널 닫기" aria-label="작업 패널 닫기"><span data-pixel="close"></span></button>
       </header>
@@ -84,7 +85,7 @@
       <header class="list-head"><h2>작업 목록</h2><span id="count"></span></header>
       <div id="tasks" class="task-list"></div>
       <footer>
-        <button id="stop" title="새 작업 배정을 멈춥니다. 돌고 있는 작업자는 계속합니다" hidden>Ⅱ 멈춤</button>
+        <button id="stop" title="진행 중인 작업은 계속됩니다" hidden>Ⅱ 멈춤</button>
         <button id="start" hidden>▶ 실행 시작</button>
         <button id="land" class="cyan" hidden></button>
       </footer>
@@ -127,7 +128,7 @@
     </div>
   </dialog>
   <dialog id="planner" class="wide" aria-labelledby="plan-title">
-    <header><span data-bee="scout"></span><h2 id="plan-title">정찰벌 계획</h2></header>
+    <header><span data-bee="scout"></span><h2 id="plan-title">계획</h2></header>
     <div id="plan-body">
       <label for="goal">새 목표</label>
       <textarea id="goal" autofocus rows="4" placeholder="어떤 작업을 맡길까요?"></textarea>
@@ -135,7 +136,7 @@
       <div id="proposal"></div>
     </div>
     <div id="plan-policy" hidden>
-      <label><input type="checkbox" id="auto-merge"> 이번 실행에서 검사와 리뷰를 통과한 작업 자동 병합</label>
+      <label><input type="checkbox" id="auto-merge"> 검사와 리뷰를 통과한 작업 자동 병합</label>
       <small id="policy-info"></small>
     </div>
     <div id="plan-status">
@@ -161,7 +162,7 @@
       <p id="land-error" role="alert"></p>
       <label><input type="checkbox" id="land-cleanup" checked> 합친 뒤 실행 worktree와 브랜치 정리</label>
     </div>
-    <footer><button id="abort-sync" hidden>받아오기 취소</button><button id="sync-land" hidden title="main의 최신 내용을 실행 브랜치로 받아오고, 충돌은 Claude 작업자가 실행 worktree에서 풉니다. main은 건드리지 않습니다.">main 받아와 충돌 풀기</button><button id="close-land">닫기</button><button id="confirm-land" disabled>합치기</button></footer>
+    <footer><button id="abort-sync" hidden>받아오기 취소</button><button id="sync-land" hidden>main 받아와 충돌 풀기</button><button id="close-land">닫기</button><button id="confirm-land" disabled>합치기</button></footer>
   </dialog>
 
   <dialog id="settings-dialog" class="wide" aria-labelledby="settings-title">
@@ -183,14 +184,18 @@
           <p id="watching"></p>
           <p id="terminal-error" role="alert"></p>
           <div>
-            <button id="close-session" hidden title="앱에서 띄운 이 터미널을 끝냅니다">터미널 닫기</button>
-            <button id="open-terminal" disabled title="터미널 창을 열어 이 터미널에 붙습니다. 창을 닫아도 에이전트는 계속 돕니다">↗ 터미널 열기</button>
+            <button id="close-session" hidden title="이 터미널을 종료합니다">터미널 닫기</button>
+            <button id="open-terminal" disabled title="창을 닫아도 작업은 계속됩니다">↗ 터미널 열기</button>
           </div>
         </fieldset>
       </div>
       <div id="pane-app" role="tabpanel" aria-labelledby="pick-app" hidden>
+        <fieldset class="status-row"><legend>업데이트</legend><span id="update-state">확인 중</span><button id="update-check">지금 확인</button><button id="update-show" hidden>자세히</button>
+          <label class="opt"><input type="checkbox" id="update-auto"><span>자동 확인</span><small>앱을 켤 때와 24시간마다</small></label>
+          <p id="update-check-error" role="alert"></p>
+        </fieldset>
         <fieldset class="status-row"><legend>hc 연결</legend><span id="hc-state">확인 중</span></fieldset>
-        <fieldset class="status-row"><legend>환경 점검</legend><span id="setup-state">확인 중</span><button id="setup" title="필요한 프로그램의 설치·로그인 상태 확인">환경 점검</button></fieldset>
+        <fieldset class="status-row"><legend>환경 점검</legend><span id="setup-state">확인 중</span><button id="setup">환경 점검</button></fieldset>
         <fieldset><legend>토큰 사용량</legend><p id="cost-run"></p><div class="gauges" aria-disabled="true"><div></div><div></div></div></fieldset>
       </div>
     </div>
@@ -202,14 +207,25 @@
     <p id="setup-error" role="alert"></p>
     <footer><p id="setup-status" role="status"></p><button id="setup-again">다시 확인</button><button id="setup-later">나중에</button><button class="cyan" id="setup-apply">선택한 항목 설정</button></footer>
   </dialog>
+  <dialog id="update-dialog" aria-labelledby="update-title">
+    <header><span data-pixel="gear"></span><h2 id="update-title">업데이트</h2></header>
+    <div class="form-body">
+      <p id="update-version"></p>
+      <div id="update-notes" tabindex="0" aria-label="바뀐 내용"></div>
+      <div id="update-progress" hidden><span id="update-phase" role="status"></span><span id="update-size"></span><progress id="update-bar" max="100" aria-label="내려받기 진행률"></progress></div>
+      <p id="update-error" role="alert"></p>
+      <p id="update-warning">설치하면 앱이 다시 켜지고, 현재 대화와 입력 중인 글은 사라집니다.</p>
+    </div>
+    <footer><button id="update-page">다운로드 페이지</button><button id="update-cancel" hidden>설치 취소</button><button id="update-close">닫기</button><button id="update-install">업데이트</button></footer>
+  </dialog>
   <dialog id="remove-dialog" aria-labelledby="remove-title">
     <header><span data-pixel="folder"></span><h2 id="remove-title">목록에서 빼기</h2></header>
-    <div class="form-body"><p id="remove-text"></p><p class="hint">폴더와 파일, .cera 기록(실행·작업 이력)은 지우지 않습니다. 다시 폴더 열기로 등록하면 이력이 돌아옵니다.</p><p id="remove-error" role="alert"></p></div>
+    <div class="form-body"><p id="remove-text"></p><p class="hint">폴더와 .cera 기록은 지우지 않습니다. 폴더를 다시 열면 이력이 돌아옵니다.</p><p id="remove-error" role="alert"></p></div>
     <footer><button id="remove-cancel">취소</button><button class="cyan" id="remove-confirm">목록에서 빼기</button></footer>
   </dialog>
   <dialog id="folder-dialog" aria-labelledby="folder-title">
     <header><span data-pixel="folder"></span><h2 id="folder-title">폴더 열기</h2></header>
-    <div class="form-body"><p id="folder-text"></p><p class="hint">git 저장소가 없어도 터미널은 쓸 수 있지만, 계획·실행(작업 나누기)은 git 저장소에서만 됩니다.</p><p id="folder-error" role="alert"></p></div>
+    <div class="form-body"><p id="folder-text"></p><p class="hint">git 저장소가 없으면 계획과 실행을 쓸 수 없습니다.</p><p id="folder-error" role="alert"></p></div>
     <footer><button id="folder-cancel">취소</button><button id="folder-skip">그냥 열기</button><button class="cyan" id="folder-git-init">git 저장소 만들고 열기</button></footer>
   </dialog>
   <script type="module" src="./src/main.ts"></script>

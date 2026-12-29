@@ -179,7 +179,7 @@ test('작업 패널을 닫으면 진행 줄이 보이고, 닫은 상태를 기�
   $('close-work').click()
   assert.equal($('work').hidden, true)
   assert.equal($('rail').hidden, false)
-  assert.equal($('rail-text').textContent, '일하는 꿀벌 1 · 합침 0/2')
+  assert.equal($('rail-text').textContent, '진행 중 1 · 합침 0/2')
   assert.equal($('rail-need').hidden, true)
   assert.equal(JSON.parse(window.localStorage.getItem('cera:panels')).work, false)
   await serve(active(task(1, { state: 'working' }), task(2)))
@@ -456,6 +456,7 @@ test('설정 팝업의 앱 상태에서 hc 연결·토큰·알림을 보고, 환
   assert.equal($('hc-state').textContent, 'hc 연결됨 · 1.2')
   assert.equal($('setup-state').textContent, '모두 준비됨')
   await until(() => /75k tok · 75\.0%/.test(window.document.querySelector('.gauges').textContent))
+  assert.match(window.document.querySelector('.gauges').textContent, /^작업.*판단/s)
   const box = window.document.querySelector('#pane-app input[type=checkbox]')
   app.SetNotifications = async () => {}
   box.click()
@@ -540,6 +541,128 @@ test('단계로 나누기에서 돌아와 다른 큰 목표를 만들면 대화�
   esc('goals-dialog')
   app.Goals = async () => []
   await serve()
+})
+
+test('로고는 팝업과 겹친 패널을 닫고 메인 대화로 가며, 처리 중인 팝업은 닫지 않는다', async () => {
+  const logo = id => window.document.querySelector('#' + id + ' > .home')
+  assert.equal($('home').tagName, 'BUTTON')
+  for (const dialog of window.document.querySelectorAll('dialog')) assert.ok(logo(dialog.id), dialog.id)
+  $('settings').click()
+  logo('settings-dialog').click()
+  assert.deepEqual(opened(), [])
+  assert.equal(window.document.activeElement.id, 'prompt')
+  ui.narrow(true)
+  $('toggle-side').click()
+  $('home').click()
+  assert.equal($('side').hidden, true)
+  assert.equal(window.document.activeElement.id, 'prompt')
+  ui.narrow(false)
+  // 계획을 세우는 동안에는 Esc처럼 닫히지 않는다. 끝나면 초안을 남기고 닫힌다.
+  let made
+  app.Plan = () => new Promise(resolve => { made = () => resolve(run({ id: 31 })) })
+  app.Runs = async () => [run({ id: 31 })]
+  type('prompt', '할 일')
+  $('direct-plan').click()
+  await until(() => made)
+  logo('planner').click()
+  assert.deepEqual(opened(), ['planner'])
+  made()
+  await until(() => $('submit-plan').textContent === '이대로 실행')
+  logo('planner').click()
+  await until(() => !opened().length)
+  assert.equal(window.document.activeElement.id, 'prompt')
+})
+
+const release = more => ({ version: '0.4.0', notes: '## 바뀐 점\n<img src=x onerror=alert(1)>[글](https://example.com/)', size: 20_000_000, page_url: '', installable: true, ...more })
+const update = more => ui.emit('cera:update', { current: '0.3.0', dev: false, auto_check: true, checking: false, checked_ms: 5, phase: '', received: 0, release: release(), ...more })
+
+test('업데이트 확인 실패는 설정에만 보인다', () => {
+  update({ release: undefined, check_error: '확인 실패: 연결 없음' })
+  assert.equal($('update-alert').hidden, true)
+  assert.equal($('connection').hidden, true)
+  assert.equal($('update-check-error').textContent, '확인 실패: 연결 없음')
+  assert.ok($('update-check-error').closest('#pane-app'))
+})
+
+test('새 버전은 위쪽 줄에 알리고, 버튼을 눌러야만 설치하며, 진행을 보이고 취소할 수 있다', async () => {
+  update()
+  assert.equal($('update-alert').textContent, '새 버전 0.4.0')
+  assert.deepEqual(opened(), []) // 저절로 뜨지 않는다
+  $('update-alert').click()
+  assert.deepEqual(opened(), ['update-dialog'])
+  assert.match($('update-version').textContent, /0\.3\.0 → 0\.4\.0 · 20\.0MB/)
+  assert.equal($('update-notes').querySelector('img'), null)
+  $('update-notes').querySelector('a').click()
+  assert.deepEqual(ui.urls, ['https://example.com/'])
+  assert.equal(count('InstallUpdate'), 0)
+
+  app.InstallUpdate = async () => { throw new Error('작업 3 진행 중. 끝난 뒤 설치하세요') }
+  $('update-install').click()
+  await until(() => /작업 3 진행 중/.test($('update-error').textContent))
+  app.InstallUpdate = async () => update({ phase: 'downloading' })
+  $('update-install').click()
+  await until(() => !$('update-progress').hidden)
+  assert.equal(count('InstallUpdate'), 2)
+  assert.equal($('update-error').textContent, '')
+  update({ phase: 'downloading', received: 5_000_000 })
+  assert.equal($('update-bar').value, 25)
+  assert.equal($('update-size').textContent, '5.0/20.0MB')
+  assert.equal($('update-install').hidden, true)
+  app.CancelUpdate = async () => {}
+  $('update-cancel').click()
+  assert.equal(count('CancelUpdate'), 1)
+  esc('update-dialog') // 닫아도 진행은 위쪽 줄에 보인다
+  assert.equal($('update-alert').textContent, '업데이트 25%')
+  update({ phase: 'restarting' })
+  assert.equal($('update-cancel').hidden, true)
+})
+
+test('검증·설치 실패는 위쪽 줄과 팝업에 보이고, 본 뒤에는 새 버전 알림으로 돌아간다', () => {
+  update({ error: '검증 실패: 받은 파일의 체크섬이 다릅니다' })
+  assert.equal($('update-alert').textContent, '업데이트 실패')
+  $('update-alert').click()
+  assert.equal($('update-error').textContent, '검증 실패: 받은 파일의 체크섬이 다릅니다')
+  assert.equal($('update-install').hidden, false)
+  assert.equal($('update-page').hidden, false)
+  esc('update-dialog')
+  assert.equal($('update-alert').textContent, '새 버전 0.4.0')
+  // 다시 켠 뒤 알게 된 실패. 새 버전을 아직 확인하지 못했어도 보인다.
+  const last = { from: '0.3.0', version: '0.4.0', ok: false, error: '앱을 교체하지 못했습니다', at_ms: 9 }
+  update({ release: undefined, last })
+  assert.equal($('update-alert').textContent, '업데이트 실패')
+  $('update-alert').click()
+  assert.match($('update-error').textContent, /앱을 교체하지 못했습니다/)
+  assert.equal($('update-install').hidden, true)
+  esc('update-dialog')
+  assert.equal($('update-alert').hidden, true)
+  assert.equal(window.localStorage.getItem('cera:update-seen'), '9')
+})
+
+test('앱에서 설치할 수 없는 버전은 이유와 다운로드 페이지를 보인다', async () => {
+  update({ release: release({ installable: false, reason: '서명되지 않은 릴리스입니다' }) })
+  $('update-alert').click()
+  assert.equal($('update-error').textContent, '서명되지 않은 릴리스입니다')
+  assert.equal($('update-install').hidden, true)
+  app.OpenUpdatePage = async () => {}
+  $('update-page').click()
+  assert.equal(count('OpenUpdatePage'), 1)
+  esc('update-dialog')
+})
+
+test('설정에서 지금 확인하고 자동 확인을 끈다', async () => {
+  app.CheckUpdate = async () => update({ release: undefined, checked_ms: 77 })
+  $('update-check').click()
+  await until(() => $('update-state').textContent === '0.3.0 · 최신 버전')
+  app.SetAutoUpdateCheck = async () => { throw new Error('디스크') }
+  $('update-auto').click()
+  await until(() => /디스크/.test($('update-check-error').textContent))
+  assert.equal($('update-auto').checked, true)
+  app.SetAutoUpdateCheck = async on => update({ release: undefined, auto_check: on })
+  $('update-auto').click()
+  await until(() => count('SetAutoUpdateCheck') === 2)
+  await tick()
+  assert.equal($('update-auto').checked, false)
+  assert.equal($('update-check-error').textContent, '')
 })
 
 test('실행 조회 오류, hc 끊김, 필수 프로그램 누락을 메인에 계속 보여 준다', async () => {

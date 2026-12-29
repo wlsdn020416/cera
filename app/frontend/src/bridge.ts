@@ -169,7 +169,7 @@ export function startBridge(view: View) {
 
   if (!('go' in window)) {
     showHc()
-    notice.textContent = '브라우저 미리보기 · 프로젝트와 터미널을 연결하려면 Cera 데스크톱 앱에서 열어 주세요.'
+    notice.textContent = '브라우저 미리보기 · Cera 앱에서 열어야 연결됩니다.'
     return
   }
   all.checked = savedAll()

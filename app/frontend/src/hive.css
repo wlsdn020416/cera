@@ -85,7 +85,7 @@
 #meadow i:nth-child(3n) { height: 8px; color: var(--claude); }
 #meadow i::before { content: ''; position: absolute; width: 3px; height: 3px; background: var(--wax); box-shadow: 3px 0, 0 3px, -3px 0, 0 -3px, 3px 7px #578744; }
 
-/* 정찰벌(계획 창, 리뷰 중인 벌집) */
+/* 계획·리뷰 중에 날아가는 벌 */
 .flight { position: relative; height: 40px; pointer-events: none; overflow: hidden; container-type: inline-size; }
 #landscape .flight { position: absolute; inset: 4px 0 auto; z-index: 2; }
 .flight [data-bee] { position: absolute; left: 0; top: 4px; animation: fly 2.6s linear infinite; }

@@ -27,7 +27,7 @@ interface Session {
 
 const fresh = (): Session => ({ id: crypto.randomUUID(), messages: [], goal: '', written: '', tokens: 0, busy: false, error: '', marks: new Map() })
 
-// 메인 대화: 말로 주고받으며 정찰벌에게 줄 목표를 쓰고, 이후 실행의 카드도 같은 자리에 차례로 놓는다.
+// 메인 대화: 말로 주고받으며 계획에 쓸 목표를 정하고, 이후 실행의 카드도 같은 자리에 차례로 놓는다.
 // 대화는 프로젝트마다 하나씩 이 화면이 들고 있고, 말할 때마다 짧은 호출 한 번만 한다(띄워 두는 세션이 없다).
 export function goalChat(plan: (goal: string, chat: string, done: Done) => boolean, design: (goal: string, done: Done) => boolean) {
   const scroller = byId('chat')
@@ -234,6 +234,11 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
       draw()
     },
     ready(value: boolean) { ready = value; render() },
+    /** 대화의 맨 아래와 입력창으로 간다. */
+    home() {
+      scroller.scrollTop = scroller.scrollHeight
+      input.focus()
+    },
     /** 실행·작업·질문 카드를 대화에 놓는다. 지난 말을 읽는 중이면 화면을 움직이지 않는다. */
     place(cards: Placed[]) {
       const bottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60

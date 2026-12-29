@@ -73,7 +73,7 @@ export function hive(choose: (task: store.TaskRow) => void) {
       byId('count').textContent = String(tasks.length)
       const old = previous
       previous = tasks
-      scout.hidden = !tasks.some(t => t.state === 'tested' || t.state === 'review') // 리뷰는 정찰벌이 한다
+      scout.hidden = !tasks.some(t => t.state === 'tested' || t.state === 'review') // 리뷰 중에만 보인다
       if (!tasks.length) {
         comb.replaceChildren(...Array.from({ length: 8 }, (_, i) => cell(undefined, i + 1)))
         list.replaceChildren()

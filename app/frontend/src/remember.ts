@@ -45,3 +45,10 @@ export const savedSetupSeen = (): string[] => {
   return Array.isArray(value) ? value.filter(v => typeof v === 'string') : []
 }
 export const saveSetupSeen = (items: string[]) => save('setup-seen', items)
+
+// 업데이트 창에서 이미 본 지난 설치 실패의 시각
+export const savedUpdateSeen = () => {
+  const value = load('update-seen')
+  return typeof value === 'number' ? value : 0
+}
+export const saveUpdateSeen = (ms: number) => save('update-seen', ms)
