@@ -36,7 +36,8 @@ type Terminal struct {
 	Agent    string            `json:"agent"`
 	State    string            `json:"state"` // live, finished
 	Status   *Status           `json:"status"`
-	Turn     uint64            `json:"turn"`
+	StatusMs int64             `json:"status_ms"` // 지금 상태가 된 시각
+	Turn     uint64            `json:"turn"`      // 상태가 working에서 벗어날 때마다 오른다
 	Cwd      string            `json:"cwd"`
 	Labels   map[string]string `json:"labels"`
 	Cols     int               `json:"cols"`

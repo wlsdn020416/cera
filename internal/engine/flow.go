@@ -486,18 +486,37 @@ func (e *Engine) OnWorker(ctx context.Context, w Worker) {
 	e.workerState(ctx, t, w)
 }
 
-// reportNote는 작업자가 직접 보고한 사유 앞에 붙는다. 승인 대기 같은 터미널 상태의 막힘과 구분하는 데도 쓴다.
-const reportNote = "작업자 보고: "
+const (
+	reportNote = store.ReportNote
+	idleNote   = "작업자가 멈췄지만 아직 보고가 없음"
+)
 
-func reportedBlock(t store.TaskRow) bool {
-	return t.State == StBlocked && strings.HasPrefix(t.Note, reportNote)
+// reportedBlock은 화면의 "다시 시도" 버튼과 같은 판정을 쓴다(reported_block 필드).
+func reportedBlock(t store.TaskRow) bool { return t.ReportedBlock }
+
+// afterReport는 막힘을 보고한 작업자가 그 뒤 새 차례를 시작했거나 이미 끝냈는지 본다.
+// 일하는 중이면 그 상태가 된 시각을 보고 시각과 비교한다. 보고할 때 차례를 조회하지 못했어도 구분할 수 있다.
+// 끝났으면 차례 번호로 본다. 보고한 차례가 끝나며 1 오르므로, 그보다 크면 중간의 working 소식을 놓쳤어도 새 차례가 끝난 것이다.
+func afterReport(t store.TaskRow, w Worker) bool {
+	if w.Status != "working" {
+		return w.Turn > t.StartTurn+1
+	}
+	if w.StatusMs > 0 {
+		return w.StatusMs > t.Updated
+	}
+	return w.Turn > t.StartTurn
 }
 
 func (e *Engine) workerState(ctx context.Context, t store.TaskRow, w Worker) {
+	// 일하는 차례를 기억해 두면 보고할 때 조회가 실패해도 그 차례의 끝을 알아본다.
+	newer := w.Live && w.Status == "working" && w.Turn > t.StartTurn
 	var c *store.Change
 	switch {
-	case reportedBlock(t) && !(w.Live && w.Status == "working" && w.Turn > t.StartTurn):
-		// 막힘을 보고한 차례의 남은 소식과 종료는 사유를 덮지 않는다. 답을 받아 새 차례를 시작했을 때만 다시 작업 중이 된다.
+	case reportedBlock(t) && !afterReport(t, w):
+		// 막힘을 보고한 차례의 남은 소식과 종료는 사유를 덮지 않는다.
+		if newer {
+			c = &store.Change{From: []string{StBlocked}, Set: map[string]any{}}
+		}
 	case !w.Live || w.Status == "error":
 		if in(t.State, StDispatched, StWorking, StBlocked, StSendFailed) {
 			c = &store.Change{From: []string{t.State}, To: StFailed, Set: map[string]any{"note": "작업자 터미널이 보고 없이 끝남"}}
@@ -509,7 +528,7 @@ func (e *Engine) workerState(ctx context.Context, t store.TaskRow, w Worker) {
 			}
 		}
 	case w.Status == "blocked":
-		if in(t.State, StDispatched, StWorking, StSendFailed) {
+		if in(t.State, StDispatched, StWorking, StSendFailed) || reportedBlock(t) {
 			c = &store.Change{From: []string{t.State}, To: StBlocked, Set: map[string]any{"note": "작업자가 답을 기다림(" + kindWord(w.Kind) + ")"}}
 		}
 	case w.Status == "done":
@@ -519,14 +538,22 @@ func (e *Engine) workerState(ctx context.Context, t store.TaskRow, w Worker) {
 	case w.Status == "working" || w.Turn > t.StartTurn:
 		if in(t.State, StDispatched, StBlocked, StSendFailed) {
 			c = &store.Change{From: []string{StDispatched, StBlocked, StSendFailed}, To: StWorking, Set: map[string]any{"note": "", "work_started_ms": e.now().UnixMilli()}}
+			if w.Status == "idle" && reportedBlock(t) { // 새 차례가 이미 멈췄다
+				c.Set["note"] = idleNote
+			}
+		} else if newer && t.State == StWorking {
+			c = &store.Change{From: []string{StWorking}, Set: map[string]any{}}
 		}
 	case w.Status == "idle" && t.State == StWorking:
 		if t.Note == "" {
-			c = &store.Change{From: []string{StWorking}, Set: map[string]any{"note": "작업자가 멈췄지만 아직 보고가 없음"}}
+			c = &store.Change{From: []string{StWorking}, Set: map[string]any{"note": idleNote}}
 		}
 	}
 	if c == nil {
 		return
+	}
+	if newer {
+		c.Set["start_turn"] = w.Turn
 	}
 	if _, err := e.st.UpdateTask(ctx, t.ID, *c); err == nil {
 		e.notify()

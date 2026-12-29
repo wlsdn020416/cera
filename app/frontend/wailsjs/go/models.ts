@@ -1163,6 +1163,7 @@ export namespace store {
 	    start_turn: number;
 	    note?: string;
 	    updated_ms: number;
+	    reported_block?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new TaskRow(source);
@@ -1192,6 +1193,7 @@ export namespace store {
 	        this.start_turn = source["start_turn"];
 	        this.note = source["note"];
 	        this.updated_ms = source["updated_ms"];
+	        this.reported_block = source["reported_block"];
 	    }
 	}
 

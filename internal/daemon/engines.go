@@ -138,7 +138,7 @@ func (d *Daemon) workerChanged(t hc.Terminal, live bool) {
 }
 
 func toEngineWorker(t hc.Terminal) engine.Worker {
-	w := engine.Worker{Address: t.Address, Live: t.State == "live", Lost: t.Lost(), Turn: t.Turn, Labels: t.Labels}
+	w := engine.Worker{Address: t.Address, Live: t.State == "live", Lost: t.Lost(), Turn: t.Turn, StatusMs: t.StatusMs, Labels: t.Labels}
 	if t.Status != nil {
 		w.Status, w.Kind = t.Status.State, t.Status.Kind
 	}

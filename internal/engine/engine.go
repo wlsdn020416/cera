@@ -45,13 +45,14 @@ type StartSpec struct {
 
 // Worker는 작업자의 현재 모습이다.
 type Worker struct {
-	Address string
-	Live    bool
-	Lost    bool   // 살아 있지 않을 때: 프로그램이 스스로 끝난 게 아니라 재부팅 등으로 사라짐
-	Status  string // idle, working, done, blocked, error, ""(보고 안 함)
-	Kind    string // blocked일 때 permission, question, auth
-	Turn    uint64
-	Labels  map[string]string
+	Address  string
+	Live     bool
+	Lost     bool   // 살아 있지 않을 때: 프로그램이 스스로 끝난 게 아니라 재부팅 등으로 사라짐
+	Status   string // idle, working, done, blocked, error, ""(보고 안 함)
+	Kind     string // blocked일 때 permission, question, auth
+	StatusMs int64  // 지금 상태가 된 시각(모르면 0)
+	Turn     uint64 // working에서 벗어날 때마다 오른다
+	Labels   map[string]string
 }
 
 // SendOutcome은 전송 결과다.
