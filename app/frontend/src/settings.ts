@@ -1,7 +1,8 @@
 import { Concurrency, SaveWorkerSettings, SetConcurrency, WorkerSettings } from '../wailsjs/go/main/App'
 import type { claudeinv, engine } from '../wailsjs/go/models'
 import { errorText } from './bridge'
-import { say, worded, WordsError, type Words } from './i18n'
+import { onLanguage, say, worded, WordsError, type Words } from './i18n'
+import { chooseLanguage, languageChoice, type Choice } from './language'
 import { notifyEnabled, setNotifyEnabled } from './notify'
 import { skillsSection } from './skills'
 import { popup } from './popup'
@@ -58,7 +59,28 @@ export function settingsDialog() {
   notifyError.setAttribute('role', 'alert')
   const notifyGroup = group(m => m.settings.notify, '', [notifyRow])
   notifyGroup.append(notifyError)
-  byId('pane-app').prepend(notifyGroup)
+
+  // 언어: 고르면 바로 바꾸고 저장한다. 언어 이름은 어느 언어에서도 알아보게 그 언어로 쓴다.
+  const languages = element('select')
+  languages.id = 'language'
+  languages.append(say(new Option('', 'system'), m => m.settings.languageSystem), new Option('한국어', 'ko'), new Option('English', 'en'))
+  say(languages, m => m.settings.language, 'aria-label')
+  const languageError = element('p')
+  languageError.setAttribute('role', 'alert')
+  const languageGroup = group(m => m.settings.language, '', [languages])
+  languageGroup.append(languageError)
+  byId('pane-app').prepend(languageGroup, notifyGroup)
+  const showLanguage = () => { languages.value = languageChoice() }
+  onLanguage(showLanguage)
+  languages.onchange = async () => {
+    say(languageError, '')
+    try {
+      await chooseLanguage(languages.value as Choice)
+    } catch (e) {
+      showLanguage()
+      say(languageError, m => m.settings.languageUnsaved(errorText(e)))
+    }
+  }
   notifyBox.onchange = async () => {
     say(notifyError, '')
     notifyBox.disabled = true
@@ -282,6 +304,8 @@ export function settingsDialog() {
     current = undefined
     workers.replaceChildren(countBox)
     skills.replaceChildren(skillBox.box)
+    showLanguage()
+    say(languageError, '')
     void notifyEnabled().then(on => { notifyBox.checked = on })
     showCount()
     show(pane)

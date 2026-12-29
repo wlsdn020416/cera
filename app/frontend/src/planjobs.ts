@@ -2,11 +2,9 @@ import { Plan, PlanStage } from '../wailsjs/go/main/App'
 import type { daemon } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import type { Placed } from './cards'
+import { say, worded, type Words } from './i18n'
 import { bee } from './sprites'
 import { element } from './ui'
-
-/** 계획을 세우는 동안 꺼 둔 시작 버튼에 보일 이유 */
-export const planningNote = '계획을 세우는 중입니다'
 
 /** 계획으로 넘긴 글. 시작할 때의 프로젝트와 대화에 묶여 있고, 넘긴 뒤에는 바뀌지 않는다. */
 export interface Order {
@@ -51,23 +49,23 @@ export function planJobs(
     const alert = element('p', undefined, 'card-error')
     alert.setAttribute('role', 'alert')
     const actions = element('div', undefined, 'card-actions')
-    const fix = element('button', '목표 고치기')
-    const retry = element('button', '다시 시도', 'cyan')
+    const fix = worded('button', m => m.plan.editGoal)
+    const retry = worded('button', m => m.retry, 'cyan')
     actions.append(fix, retry)
     node.append(title, goal, flying, alert, actions)
     const job = { placed: { id, node, live: true }, busy: false, draw, run }
-    let error = ''
+    let error: Words | '' = ''
 
     function draw() {
       const active = node.contains(document.activeElement)
       node.dataset.state = job.busy ? 'planning' : 'failed'
-      title.textContent = job.busy ? '계획 세우는 중' : '계획을 세우지 못했습니다'
+      say(title, job.busy ? m => m.plan.planning : m => m.plan.failed)
       flying.hidden = !job.busy
-      alert.textContent = error
+      say(alert, error)
       actions.hidden = job.busy
       const waiting = planning(path)
       retry.disabled = !ready || waiting
-      retry.title = waiting ? planningNote : ''
+      say(retry, waiting ? m => m.goals.planning : '', 'title')
       fix.disabled = !ready && !!order.stage // 큰 목표 팝업은 연결돼 있어야 열린다
       // 누른 버튼이 꺼지거나 사라져도 초점이 카드에 남게 한다.
       const now = document.activeElement
@@ -84,7 +82,7 @@ export function planJobs(
         made = order.stage ? await PlanStage(path, order.stage, key) : await Plan(path, order.goal, key, order.chat ?? '')
       } catch (e) {
         job.busy = false
-        error = errorText(e)
+        error = () => errorText(e)
         changed(path)
         return
       }

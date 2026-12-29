@@ -10,7 +10,9 @@ import { folderOpener, projectRemover } from './folder'
 import { goalsDialog } from './goals'
 import { hive } from './hive'
 import { homeButton } from './home'
+import { say, words, type Words } from './i18n'
 import { landDialog } from './land'
+import { retryLanguage } from './language'
 import { menu, panels } from './layout'
 import { notify } from './notify'
 import { planner } from './plan'
@@ -21,7 +23,7 @@ import { sessionNotices } from './session'
 import { settingsDialog } from './settings'
 import { shortcuts } from './shortcuts'
 import { runList } from './side'
-import { attention, beePlace, cards, into, isLive, panelRun, runStatus, targetBranch, type Action, type Attention, type CardModel } from './state'
+import { attention, beePlace, cards, isLive, landLabel, panelRun, runStatus, targetBranch, type Action, type Attention, type CardModel } from './state'
 import { terminalBar } from './terminal'
 import { branchButton, byId } from './ui'
 import { updateDialog } from './update'
@@ -44,7 +46,7 @@ export function workspace() {
   let online = false
   let busy = false
   let generation = 0
-  let failure = ''
+  let failure: Words | '' = ''
   let pendingFocus: string | undefined // 새로 띄웠거나 다시 나타날 터미널: 목록에 나타나면 고른다
   let restored = false // 이 프로젝트의 지난 선택을 되살렸는지
   let waiting: Attention[] = []
@@ -268,12 +270,13 @@ export function workspace() {
     stop.disabled = !online || busy
     land.hidden = state !== 'done'
     land.disabled = !online || busy
-    branchButton(land, into(base, '합치기'), base)
+    branchButton(land, landLabel, base)
     const place = byId('run-target')
     place.hidden = !base
-    place.textContent = place.title = '합칠 브랜치 · ' + base
-    byId('run-state').textContent = target ? '#' + target.id + ' ' + runStatus(target) : ''
-    byId('run-progress').textContent = '합침 ' + merged + '/' + tasks.length + (target?.auto_merge ? ' · 조건부 자동' : '')
+    say(place, m => m.branch.target(base))
+    say(place, m => m.branch.target(base), 'title')
+    say(byId('run-state'), target ? () => '#' + target.id + ' ' + runStatus(target) : '')
+    say(byId('run-progress'), m => m.runs.mergedOf(merged, tasks.length) + (target?.auto_merge ? ' · ' + m.runs.auto : ''))
     bar.max = tasks.length || 1
     bar.value = merged
     plan.project(online ? project : '')
@@ -288,17 +291,19 @@ export function workspace() {
     byId('chat').hidden = none
     milestones.project(project, online)
     settings(project)
-    byId('run-error').textContent = failure
+    say(byId('run-error'), failure)
   }
 
   // OS 알림(켜져 있고 창을 안 보고 있을 때). 확인할 것은 처음 본 것도 알리고, 완료·실패는 바뀔 때만 알린다.
   const seen = new Map<string, string>()
   function announce(latest: daemon.RunView[]) {
+    const text = words().notify
     for (const r of latest) {
       const rk = project + '|run|' + r.id
       const before = seen.get(rk)
       if (before !== undefined && before !== r.state && r.state === 'done') {
-        notify('done:' + rk, '실행 #' + r.id + ' 완료', into(targetBranch(r), '합칠 수 있습니다.'))
+        const branch = targetBranch(r)
+        notify('done:' + rk, text.done(r.id), branch ? text.canMergeInto(branch) : text.canMerge)
       }
       seen.set(rk, r.state)
       const active = r.state === 'running' || r.state === 'paused'
@@ -307,15 +312,15 @@ export function workspace() {
         const tk = project + '|task|' + t.id + '|' + t.attempt
         const was = seen.get(tk)
         if (was !== undefined && was !== t.state && t.state === 'failed') {
-          notify('failed:' + tk, '작업 #' + t.id + ' 실패', t.title + (t.note ? ' · ' + t.note : ''))
+          notify('failed:' + tk, text.failed(t.id), t.title + (t.note ? ' · ' + t.note : ''))
         }
         if (active && was !== t.state && t.state === 'waiting_user') {
-          notify('approval:' + tk, '확인이 필요합니다', '#' + t.id + ' ' + t.title + ' · ' + [t.agent, t.check?.trim() ? '검사 통과' : '검사 없음', t.note || '직접 확인'].join(' · '))
+          notify('approval:' + tk, text.needsYou, '#' + t.id + ' ' + t.title + ' · ' + [t.agent, t.check?.trim() ? text.checkPassed : text.noCheck, t.note || text.checkYourself].join(' · '))
         }
         if (active && was !== t.state && t.state === 'interrupted') stopped.push(tk)
         seen.set(tk, t.state)
       }
-      if (stopped.length) notify('resume:' + stopped[0], '중단된 작업이 있습니다', stopped.length + '개를 이어서 할 수 있습니다.')
+      if (stopped.length) notify('resume:' + stopped[0], text.interrupted, text.canContinue(stopped.length))
     }
   }
 
@@ -327,7 +332,8 @@ export function workspace() {
     tasks.forEach((t, i) => {
       if (t.terminal) known.add(t.terminal)
       if (t.state === 'merged') return
-      targets.push({ project, task: t.id, address: t.terminal, label: '작업 ' + (i + 1) + ' · ' + t.agent + ' · ' + t.title })
+      // 읽을 때마다 지금 언어로 만든다.
+      targets.push({ project, task: t.id, address: t.terminal, get label() { return words().plan.task(i + 1) + ' · ' + t.agent + ' · ' + t.title } })
     })
     const merged = !other && task?.state === 'merged'
     targets.push(...workers.others(project, known))
@@ -344,12 +350,13 @@ export function workspace() {
     }
     const index = other ? targets.findIndex(t => t.address === other) : targets.findIndex(t => t.task !== undefined && t.task === task?.id)
     const target: Recipient | undefined = targets[index]
-    recipient.replaceChildren(...targets.map((t, i) => new Option(t.label, String(i))))
-    if (!target) recipient.add(new Option('작업자 선택', ''), 0)
+    recipient.replaceChildren(...targets.map((t, i) => say(new Option('', String(i)), () => t.label)))
+    if (!target) recipient.add(say(new Option('', ''), m => m.page.pickWorker), 0)
     recipient.value = target ? String(index) : ''
-    recipient.title = target?.label || ''
+    const label = () => target?.label ?? ''
+    say(recipient, label, 'title')
     recipient.disabled = !targets.length
-    terminal.select(target?.address, target?.label, merged ? '병합 후 터미널을 정리했습니다. 기록은 작업의 [기록] 탭에 있습니다.' : undefined, target?.session)
+    terminal.select(target?.address, label, merged ? m => m.runs.terminalClosed : '', target?.session)
   }
 
   function render() {
@@ -396,7 +403,7 @@ export function workspace() {
       milestones.refresh()
     } catch (e) {
       if (request !== generation) return
-      failure = '실행 조회 실패 · ' + errorText(e)
+      failure = m => m.runs.unread(errorText(e))
       controls()
     }
   }
@@ -458,7 +465,7 @@ export function workspace() {
       show(run?.id === target.id ? result : run)
       void refresh()
     } catch (e) {
-      if (path === project) failure = errorText(e)
+      if (path === project) failure = () => errorText(e)
       // 고른 브랜치가 없어져 초안으로 돌아가면 작업 패널이 사라지고 목록을 다시 읽으므로 이유를 따로 남긴다.
       if (target.state === 'queued') window.dispatchEvent(new CustomEvent('cera:notice', { detail: { text: errorText(e), ms: 20000 } }))
     } finally {
@@ -523,6 +530,7 @@ export function workspace() {
       review.ready(value)
       controls()
       if (value) {
+        retryLanguage()
         branches.expire(project)
         void refresh()
         void readArchived()

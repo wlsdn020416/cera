@@ -5,78 +5,79 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Cera</title>
 </head>
-<body>
+<!-- 글은 i18n.ts에 있고 data-say가 가리킨다. 저장된 언어를 알기 전까지 main.ts가 화면을 가려 둔다. -->
+<body style="visibility: hidden">
   <header class="hud">
-    <button id="toggle-side" class="icon" title="사이드바" aria-label="사이드바" aria-controls="side" aria-expanded="false"><span data-pixel="side"></span></button>
-    <h1><button id="home" class="home" title="메인 대화" aria-label="Cera 메인 대화"><span data-bee></span>Cera</button></h1>
+    <button id="toggle-side" class="icon" data-say-title="page.sidebar" data-say-label="page.sidebar" aria-controls="side" aria-expanded="false"><span data-pixel="side"></span></button>
+    <h1><button id="home" class="home" data-say-title="page.home" data-say-label="page.homeLabel"><span data-bee></span>Cera</button></h1>
     <div class="project-pick">
       <label class="project"><span data-pixel="folder"></span>
-        <select id="project" aria-label="프로젝트" disabled><option value="">프로젝트 없음</option></select>
+        <select id="project" data-say-label="page.project" disabled><option value="" data-say="bridge.noProject"></option></select>
       </label>
-      <button id="project-menu" class="icon" title="프로젝트 메뉴" aria-label="프로젝트 메뉴" aria-controls="project-menu-list" aria-expanded="false"><span data-pixel="more"></span></button>
+      <button id="project-menu" class="icon" data-say-title="page.projectMenu" data-say-label="page.projectMenu" aria-controls="project-menu-list" aria-expanded="false"><span data-pixel="more"></span></button>
       <div id="project-menu-list" class="menu" hidden>
-        <button id="open-folder">폴더 열기</button>
-        <button id="remove-project" disabled>목록에서 빼기</button>
+        <button id="open-folder" data-say="page.openFolder"></button>
+        <button id="remove-project" data-say="page.removeProject" disabled></button>
       </div>
     </div>
     <button id="update-alert" hidden></button>
     <button id="need" class="need" hidden></button>
-    <button id="toggle-work" class="icon" title="작업 패널" aria-label="작업 패널" aria-controls="work" aria-expanded="false" hidden><span data-pixel="card"></span></button>
-    <button id="settings" class="icon" title="설정" aria-label="설정" disabled><span data-pixel="gear"></span></button>
+    <button id="toggle-work" class="icon" data-say-title="page.work" data-say-label="page.work" aria-controls="work" aria-expanded="false" hidden><span data-pixel="card"></span></button>
+    <button id="settings" class="icon" data-say-title="page.settings" data-say-label="page.settings" disabled><span data-pixel="gear"></span></button>
   </header>
   <div id="notices">
-    <span id="connection" role="status">데몬에 연결하는 중…</span>
-    <span id="hc" role="status">hc 확인 중</span>
+    <span id="connection" role="status" data-say="bridge.connecting"></span>
+    <span id="hc" role="status" data-say="page.hcChecking"></span>
     <button id="setup-alert" hidden></button>
   </div>
   <main>
-    <aside id="side" aria-label="사이드바" hidden>
+    <aside id="side" data-say-label="page.sidebar" hidden>
       <section class="side-goals" aria-labelledby="side-goals-title">
-        <header><h2 id="side-goals-title">큰 목표</h2>
-          <button id="goals" class="icon" title="새 큰 목표" aria-label="새 큰 목표" disabled><span data-pixel="plus"></span></button>
+        <header><h2 id="side-goals-title" data-say="page.milestones"></h2>
+          <button id="goals" class="icon" data-say-title="page.newMilestone" data-say-label="page.newMilestone" disabled><span data-pixel="plus"></span></button>
         </header>
         <div id="goal-list" class="task-list"></div>
         <p id="goal-list-error" role="alert"></p>
       </section>
       <section class="side-runs" aria-labelledby="side-runs-title">
-        <header><h2 id="side-runs-title">실행</h2><button id="runs-tidy" title="합치거나 취소한 실행을 목록에서 치웁니다" hidden>끝난 실행 치우기</button></header>
+        <header><h2 id="side-runs-title" data-say="page.runs"></h2><button id="runs-tidy" data-say="page.tidy" data-say-title="page.tidyHint" hidden></button></header>
         <div id="runs" class="task-list"></div>
         <p id="runs-error" role="alert"></p>
         <button id="runs-archived" aria-expanded="false" aria-controls="archived" hidden></button>
         <div id="archived" class="task-list" hidden></div>
       </section>
     </aside>
-    <section id="center" aria-label="대화">
-      <div id="no-project" hidden><button id="welcome-open"><span data-pixel="folder"></span>폴더 열기</button></div>
+    <section id="center" data-say-label="page.chat">
+      <div id="no-project" hidden><button id="welcome-open"><span data-pixel="folder"></span><span data-say="page.openFolder"></span></button></div>
       <div id="chat">
-        <div id="chat-empty"><picture><source media="(prefers-reduced-motion: reduce)" srcset="/src/assets/hero-still.png"><img src="/src/assets/hero.gif" alt="" width="960" height="240"></picture><h2>무엇을 만들까요?</h2></div>
+        <div id="chat-empty"><picture><source media="(prefers-reduced-motion: reduce)" srcset="/src/assets/hero-still.png"><img src="/src/assets/hero.gif" alt="" width="960" height="240"></picture><h2 data-say="page.ask"></h2></div>
         <div id="chat-log" role="log" aria-live="polite"></div>
-        <div id="chat-status" class="message" role="status" hidden><span data-bee></span><p>답을 쓰는 중…</p></div>
+        <div id="chat-status" class="message" role="status" hidden><span data-bee></span><p data-say="page.answering"></p></div>
         <div id="chat-draft" hidden>
-          <label for="chat-goal">목표</label>
+          <label for="chat-goal" data-say="page.goal"></label>
           <textarea id="chat-goal" rows="7" spellcheck="false"></textarea>
-          <div><button id="chat-stages" title="한 번에 하기 큰 목표일 때">단계로 나누기</button><button class="cyan" id="chat-send">계획 세우기</button></div>
+          <div><button id="chat-stages" data-say="page.split" data-say-title="page.splitHint"></button><button class="cyan" id="chat-send" data-say="page.makePlan"></button></div>
         </div>
       </div>
       <div id="dock">
         <div id="rail" hidden>
-          <button id="rail-open" title="작업 패널 열기"><span id="rail-bees"></span><span id="rail-text"></span></button>
+          <button id="rail-open" data-say-title="page.openWork"><span id="rail-bees"></span><span id="rail-text"></span></button>
           <button id="rail-need" class="need" hidden></button>
         </div>
         <p id="run-error" role="alert"></p>
         <p id="chat-error" role="alert"></p>
         <div class="composer">
-          <button id="chat-reset" class="icon" title="새 대화" aria-label="새 대화" hidden><span data-pixel="plus"></span></button>
-          <textarea id="prompt" rows="1" aria-label="할 말" spellcheck="false" disabled></textarea>
-          <button id="direct-plan" title="대화 없이 계획 세우기" disabled>바로 계획</button>
-          <button id="send" class="icon" title="보내기" aria-label="보내기" disabled><span data-pixel="arrow"></span></button>
+          <button id="chat-reset" class="icon" data-say-title="page.newChat" data-say-label="page.newChat" hidden><span data-pixel="plus"></span></button>
+          <textarea id="prompt" rows="1" data-say-label="page.message" spellcheck="false" disabled></textarea>
+          <button id="direct-plan" data-say="page.direct" data-say-title="page.directHint" disabled></button>
+          <button id="send" class="icon" data-say-title="page.send" data-say-label="page.send" disabled><span data-pixel="arrow"></span></button>
         </div>
       </div>
     </section>
-    <aside id="work" aria-label="작업 패널" hidden>
-      <header><span data-pixel="hive"></span><h2>실행</h2><span id="run-state"></span>
+    <aside id="work" data-say-label="page.work" hidden>
+      <header><span data-pixel="hive"></span><h2 data-say="page.run"></h2><span id="run-state"></span>
         <button id="focus-waiting" class="need" hidden></button>
-        <button id="close-work" class="icon" title="작업 패널 닫기" aria-label="작업 패널 닫기"><span data-pixel="close"></span></button>
+        <button id="close-work" class="icon" data-say-title="page.closeWork" data-say-label="page.closeWork"><span data-pixel="close"></span></button>
       </header>
       <div id="landscape">
         <div id="comb" aria-hidden="true"></div>
@@ -84,13 +85,13 @@
         <div class="flight" hidden><span data-bee="scout"></span></div>
         <div id="meadow" aria-hidden="true"></div>
       </div>
-      <div id="run-meter"><span id="run-progress"></span><progress id="run-bar" aria-label="실행 브랜치 병합 진행률"></progress></div>
+      <div id="run-meter"><span id="run-progress"></span><progress id="run-bar" data-say-label="page.mergeProgress"></progress></div>
       <p id="run-target" hidden></p>
-      <header class="list-head"><h2>작업 목록</h2><span id="count"></span></header>
+      <header class="list-head"><h2 data-say="page.taskList"></h2><span id="count"></span></header>
       <div id="tasks" class="task-list"></div>
       <footer>
-        <button id="stop" title="진행 중인 작업은 계속됩니다" hidden>Ⅱ 멈춤</button>
-        <button id="start" hidden>▶ 실행 시작</button>
+        <button id="stop" data-say="page.stop" data-say-title="page.stopHint" hidden></button>
+        <button id="start" data-say="page.start" hidden></button>
         <button id="land" class="cyan" hidden></button>
       </footer>
     </aside>
@@ -98,65 +99,65 @@
   <dialog id="review" aria-labelledby="context">
     <header><h2 id="context"></h2><span id="badge" class="badge"></span>
       <button id="review-next" class="need" hidden></button>
-      <button id="review-terminal">터미널 열기</button>
-      <button id="review-close" class="icon" title="닫기" aria-label="닫기"><span data-pixel="close"></span></button>
+      <button id="review-terminal" data-say="openTerminal"></button>
+      <button id="review-close" class="icon" data-say-title="close" data-say-label="close"><span data-pixel="close"></span></button>
     </header>
     <div id="review-body">
       <section class="editor">
-        <div class="tabs" role="tablist" aria-label="작업 내용">
-          <button role="tab" data-tab="diff" aria-selected="true">변경</button>
-          <button role="tab" data-tab="report" aria-selected="false">보고</button>
-          <button role="tab" data-tab="spec" aria-selected="false">지시</button>
-          <button role="tab" data-tab="history" aria-selected="false">기록</button>
+        <div class="tabs" role="tablist" data-say-label="page.taskContent">
+          <button role="tab" data-tab="diff" aria-selected="true" data-say="page.changes"></button>
+          <button role="tab" data-tab="report" aria-selected="false" data-say="page.report"></button>
+          <button role="tab" data-tab="spec" aria-selected="false" data-say="page.spec"></button>
+          <button role="tab" data-tab="history" aria-selected="false" data-say="page.history"></button>
         </div>
         <div id="content" role="tabpanel" tabindex="0"></div>
       </section>
-      <section class="info" aria-label="작업 정보">
+      <section class="info" data-say-label="page.taskInfo">
         <div id="details"></div>
         <div id="review-question"></div>
-        <div id="review-findings" tabindex="0" aria-label="리뷰 결과"></div>
+        <div id="review-findings" tabindex="0" data-say-label="review.result"></div>
         <p id="decision-error" role="alert"></p>
         <div id="decision" hidden>
           <div id="actions">
-            <button id="resolve" hidden>충돌 풀기</button>
-            <button id="approve">승인 ✓</button>
-            <button id="reject">반려</button>
-            <button id="retry-task" hidden>↻ 다시 시도</button>
+            <button id="resolve" data-say="page.resolve" hidden></button>
+            <button id="approve" data-say="review.approve"></button>
+            <button id="reject" data-say="page.reject"></button>
+            <button id="retry-task" data-say="review.retry" hidden></button>
           </div>
           <div id="rejection" hidden>
-            <textarea id="comment" rows="4" aria-label="고칠 점" placeholder="고칠 점"></textarea>
-            <div><button id="cancel">취소</button><button id="send-reject" class="cyan">보내기</button></div>
+            <textarea id="comment" rows="4" data-say-label="page.toFix" data-say-placeholder="page.toFix"></textarea>
+            <div><button id="cancel" data-say="page.cancel"></button><button id="send-reject" class="cyan" data-say="page.send"></button></div>
           </div>
         </div>
       </section>
     </div>
   </dialog>
   <dialog id="planner" class="wide" aria-labelledby="plan-title">
-    <header><span data-bee="scout"></span><h2 id="plan-title">계획</h2></header>
+    <header><span data-bee="scout"></span><h2 id="plan-title" data-say="page.plan"></h2></header>
     <div id="plan-body">
-      <label for="goal">목표</label>
+      <label for="goal" data-say="page.goal"></label>
       <textarea id="goal" autofocus rows="4" readonly></textarea>
       <div id="proposal"></div>
     </div>
     <div id="plan-policy" hidden>
-      <label><input type="checkbox" id="auto-merge"> 검사와 리뷰를 통과한 작업 자동 병합</label>
+      <label><input type="checkbox" id="auto-merge"><span data-say="page.autoMerge"></span></label>
       <small id="policy-info"></small>
     </div>
     <div id="plan-status">
       <p id="progress" role="status"></p>
       <p id="plan-error" role="alert"></p>
     </div>
-    <footer><button id="close">닫기</button><button class="cyan" id="submit-plan">이대로 실행</button></footer>
+    <footer><button id="close" data-say="close"></button><button class="cyan" id="submit-plan" data-say="page.runPlan"></button></footer>
   </dialog>
   <dialog id="goals-dialog" class="wide" aria-labelledby="goals-title">
-    <header><span data-bee="scout"></span><h2 id="goals-title">큰 목표</h2><select id="goals-pick" aria-label="큰 목표 고르기" hidden></select></header>
+    <header><span data-bee="scout"></span><h2 id="goals-title" data-say="page.milestones"></h2><select id="goals-pick" data-say-label="page.pickMilestone" hidden></select></header>
     <div id="goals-body"></div>
     <p id="goals-status" role="status"></p>
     <p id="goals-error" role="alert"></p>
-    <footer><button id="goals-archive" hidden>목록에서 빼기</button><button id="goals-edit" hidden>단계 고치기</button><button id="goals-new">새 큰 목표</button><button id="goals-close">닫기</button><button class="cyan" id="goals-submit" hidden>단계 나누기</button></footer>
+    <footer><button id="goals-archive" data-say="goals.archive" hidden></button><button id="goals-edit" data-say="page.editStages" hidden></button><button id="goals-new" data-say="page.newMilestone"></button><button id="goals-close" data-say="close"></button><button class="cyan" id="goals-submit" data-say="goals.split" hidden></button></footer>
   </dialog>
   <dialog id="land-dialog" class="wide" aria-labelledby="land-title">
-    <header><span data-pixel="hive"></span><h2 id="land-title">합치기</h2></header>
+    <header><span data-pixel="hive"></span><h2 id="land-title" data-say="land.merge"></h2></header>
     <div id="land-body">
       <p id="land-summary" role="status"></p>
       <p id="land-folder"></p>
@@ -164,73 +165,73 @@
       <p id="land-files"></p>
       <pre id="land-stat"></pre>
       <p id="land-error" role="alert"></p>
-      <label><input type="checkbox" id="land-cleanup" checked> 합친 뒤 실행 worktree와 브랜치 정리</label>
+      <label><input type="checkbox" id="land-cleanup" checked><span data-say="page.cleanup"></span></label>
     </div>
-    <footer><button id="abort-sync" hidden>받아오기 취소</button><button id="sync-land" hidden>받아와 충돌 풀기</button><button id="close-land">닫기</button><button id="confirm-land" disabled>합치기</button></footer>
+    <footer><button id="abort-sync" data-say="page.abortSync" hidden></button><button id="sync-land" hidden></button><button id="close-land" data-say="close"></button><button id="confirm-land" data-say="land.merge" disabled></button></footer>
   </dialog>
 
   <dialog id="settings-dialog" class="wide" aria-labelledby="settings-title">
-    <header><span data-pixel="gear"></span><h2 id="settings-title">설정</h2></header>
-    <div class="tabs" role="tablist" aria-label="설정 구역">
-      <button role="tab" id="pick-workers" data-pane="workers" aria-controls="pane-workers" aria-selected="true">작업자</button>
-      <button role="tab" id="pick-skills" data-pane="skills" aria-controls="pane-skills" aria-selected="false">스킬·MCP</button>
-      <button role="tab" id="pick-terminals" data-pane="terminals" aria-controls="pane-terminals" aria-selected="false">터미널</button>
-      <button role="tab" id="pick-app" data-pane="app" aria-controls="pane-app" aria-selected="false">앱 상태·알림</button>
+    <header><span data-pixel="gear"></span><h2 id="settings-title" data-say="page.settings"></h2></header>
+    <div class="tabs" role="tablist" data-say-label="page.settingsTabs">
+      <button role="tab" id="pick-workers" data-pane="workers" aria-controls="pane-workers" aria-selected="true" data-say="page.workers"></button>
+      <button role="tab" id="pick-skills" data-pane="skills" aria-controls="pane-skills" aria-selected="false" data-say="page.skills"></button>
+      <button role="tab" id="pick-terminals" data-pane="terminals" aria-controls="pane-terminals" aria-selected="false" data-say="page.terminals"></button>
+      <button role="tab" id="pick-app" data-pane="app" aria-controls="pane-app" aria-selected="false" data-say="page.appStatus"></button>
     </div>
     <div id="settings-body">
       <div id="pane-workers" role="tabpanel" aria-labelledby="pick-workers"></div>
       <div id="pane-skills" role="tabpanel" aria-labelledby="pick-skills" hidden></div>
       <div id="pane-terminals" role="tabpanel" aria-labelledby="pick-terminals" hidden>
         <fieldset class="monitor">
-          <legend>터미널</legend>
-          <label><input id="all" type="checkbox" />모든 터미널 보기</label>
-          <select id="recipient" aria-label="작업자·터미널 고르기" disabled><option>작업자 선택</option></select>
+          <legend data-say="page.terminals"></legend>
+          <label><input id="all" type="checkbox" /><span data-say="page.allTerminals"></span></label>
+          <select id="recipient" data-say-label="page.pickTerminal" disabled><option data-say="page.pickWorker"></option></select>
           <p id="watching"></p>
           <p id="terminal-error" role="alert"></p>
           <div>
-            <button id="close-session" hidden title="이 터미널을 종료합니다">터미널 닫기</button>
-            <button id="open-terminal" disabled title="창을 닫아도 작업은 계속됩니다">↗ 터미널 열기</button>
+            <button id="close-session" data-say="page.closeTerminal" data-say-title="page.closeTerminalHint" hidden></button>
+            <button id="open-terminal" data-say="page.openTerminal" data-say-title="page.openTerminalHint" disabled></button>
           </div>
         </fieldset>
       </div>
       <div id="pane-app" role="tabpanel" aria-labelledby="pick-app" hidden>
-        <fieldset class="status-row"><legend>업데이트</legend><span id="update-state">확인 중</span><button id="update-check">지금 확인</button><button id="update-show" hidden>자세히</button>
-          <label class="opt"><input type="checkbox" id="update-auto"><span>자동 확인</span><small>앱을 켤 때와 24시간마다</small></label>
+        <fieldset class="status-row"><legend data-say="page.update"></legend><span id="update-state" data-say="page.checking"></span><button id="update-check" data-say="page.checkNow"></button><button id="update-show" data-say="details" hidden></button>
+          <label class="opt"><input type="checkbox" id="update-auto"><span data-say="page.autoCheck"></span><small data-say="page.autoCheckHint"></small></label>
           <p id="update-check-error" role="alert"></p>
         </fieldset>
-        <fieldset class="status-row"><legend>hc 연결</legend><span id="hc-state">확인 중</span></fieldset>
-        <fieldset class="status-row"><legend>환경 점검</legend><span id="setup-state">확인 중</span><button id="setup">환경 점검</button></fieldset>
-        <fieldset><legend>토큰 사용량</legend><p id="cost-run"></p><div class="gauges" aria-disabled="true"><div></div><div></div></div></fieldset>
+        <fieldset class="status-row"><legend data-say="page.hc"></legend><span id="hc-state" data-say="page.checking"></span></fieldset>
+        <fieldset class="status-row"><legend data-say="page.setup"></legend><span id="setup-state" data-say="page.checking"></span><button id="setup" data-say="page.setup"></button></fieldset>
+        <fieldset><legend data-say="page.tokens"></legend><p id="cost-run"></p><div class="gauges" aria-disabled="true"><div></div><div></div></div></fieldset>
       </div>
     </div>
-    <footer><p id="settings-status" role="status"></p><button id="undo-settings" hidden>되돌리기</button><button id="refresh-settings">MCP 다시 확인</button><button id="close-settings">닫기</button><button class="cyan" id="save-settings">저장</button></footer>
+    <footer><p id="settings-status" role="status"></p><button id="undo-settings" data-say="page.undo" hidden></button><button id="refresh-settings" data-say="page.checkMcp"></button><button id="close-settings" data-say="close"></button><button class="cyan" id="save-settings" data-say="page.save"></button></footer>
   </dialog>
   <dialog id="setup-dialog" class="wide" aria-labelledby="setup-title">
-    <header><span data-pixel="card"></span><h2 id="setup-title">환경 점검</h2></header>
+    <header><span data-pixel="card"></span><h2 id="setup-title" data-say="page.setup"></h2></header>
     <ul id="setup-list"></ul>
     <p id="setup-error" role="alert"></p>
-    <footer><p id="setup-status" role="status"></p><button id="setup-again">다시 확인</button><button id="setup-later">나중에</button><button class="cyan" id="setup-apply">선택한 항목 설정</button></footer>
+    <footer><p id="setup-status" role="status"></p><button id="setup-again" data-say="page.checkAgain"></button><button id="setup-later" data-say="setup.later"></button><button class="cyan" id="setup-apply" data-say="page.setUpChosen"></button></footer>
   </dialog>
   <dialog id="update-dialog" aria-labelledby="update-title">
-    <header><span data-pixel="gear"></span><h2 id="update-title">업데이트</h2></header>
+    <header><span data-pixel="gear"></span><h2 id="update-title" data-say="page.update"></h2></header>
     <div class="form-body">
       <p id="update-version"></p>
-      <div id="update-notes" tabindex="0" aria-label="바뀐 내용"></div>
-      <div id="update-progress" hidden><span id="update-phase" role="status"></span><span id="update-size"></span><progress id="update-bar" max="100" aria-label="내려받기 진행률"></progress></div>
+      <div id="update-notes" tabindex="0" data-say-label="page.releaseNotes"></div>
+      <div id="update-progress" hidden><span id="update-phase" role="status"></span><span id="update-size"></span><progress id="update-bar" max="100" data-say-label="page.downloadProgress"></progress></div>
       <p id="update-error" role="alert"></p>
-      <p id="update-warning">설치하면 앱이 다시 켜지고, 현재 대화와 입력 중인 글은 사라집니다.</p>
+      <p id="update-warning" data-say="page.updateWarning"></p>
     </div>
-    <footer><button id="update-page">다운로드 페이지</button><button id="update-cancel" hidden>설치 취소</button><button id="update-close">닫기</button><button id="update-install">업데이트</button></footer>
+    <footer><button id="update-page" data-say="page.downloadPage"></button><button id="update-cancel" data-say="page.cancelInstall" hidden></button><button id="update-close" data-say="close"></button><button id="update-install" data-say="update.install"></button></footer>
   </dialog>
   <dialog id="remove-dialog" aria-labelledby="remove-title">
-    <header><span data-pixel="folder"></span><h2 id="remove-title">목록에서 빼기</h2></header>
-    <div class="form-body"><p id="remove-text"></p><p class="hint">폴더와 .cera 기록은 지우지 않습니다. 폴더를 다시 열면 이력이 돌아옵니다.</p><p id="remove-error" role="alert"></p></div>
-    <footer><button id="remove-cancel">취소</button><button class="cyan" id="remove-confirm">목록에서 빼기</button></footer>
+    <header><span data-pixel="folder"></span><h2 id="remove-title" data-say="page.removeProject"></h2></header>
+    <div class="form-body"><p id="remove-text"></p><p class="hint" data-say="page.removeHint"></p><p id="remove-error" role="alert"></p></div>
+    <footer><button id="remove-cancel" data-say="page.cancel"></button><button class="cyan" id="remove-confirm" data-say="page.removeProject"></button></footer>
   </dialog>
   <dialog id="folder-dialog" aria-labelledby="folder-title">
-    <header><span data-pixel="folder"></span><h2 id="folder-title">폴더 열기</h2></header>
-    <div class="form-body"><p id="folder-text"></p><p class="hint">git 저장소가 없으면 계획과 실행을 쓸 수 없습니다.</p><p id="folder-error" role="alert"></p></div>
-    <footer><button id="folder-cancel">취소</button><button id="folder-skip">그냥 열기</button><button class="cyan" id="folder-git-init">git 저장소 만들고 열기</button></footer>
+    <header><span data-pixel="folder"></span><h2 id="folder-title" data-say="page.openFolder"></h2></header>
+    <div class="form-body"><p id="folder-text"></p><p class="hint" data-say="page.folderHint"></p><p id="folder-error" role="alert"></p></div>
+    <footer><button id="folder-cancel" data-say="page.cancel"></button><button id="folder-skip" data-say="page.openAnyway"></button><button class="cyan" id="folder-git-init" data-say="page.initAndOpen"></button></footer>
   </dialog>
   <script type="module" src="./src/main.ts"></script>
 </body>

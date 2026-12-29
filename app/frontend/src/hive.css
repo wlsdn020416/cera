@@ -8,6 +8,7 @@
 #work > footer button { flex: 1; padding: 6px 10px; }
 #work > .list-head { min-height: 32px; }
 #run-state { margin-right: auto; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#focus-waiting { padding-inline: 7px; }
 #start:enabled { color: var(--honey); }
 #stop:enabled { color: var(--red); }
 #run-meter { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-size: 12px; color: var(--wax); border-bottom: 1px solid var(--line); }

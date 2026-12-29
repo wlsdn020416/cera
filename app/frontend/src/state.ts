@@ -1,8 +1,10 @@
 import type { daemon, store } from '../wailsjs/go/models'
 import type { BlockedWorker } from './blocked'
+import { lookup, words, type Messages, type Words } from './i18n'
 import { canDecide, statusText } from './ui'
 
 // 실행·작업 상태를 화면에 어떻게 보일지 정한다. DOM을 쓰지 않아 그대로 테스트한다.
+// 글은 읽을 때마다 지금 언어로 만든다. 화면에 남길 때는 say(node, () => card.status)처럼 읽는 일을 묶는다.
 
 const stopped = ['failed', 'send_failed', 'timed_out']
 
@@ -22,12 +24,8 @@ export const canArchive = (r: daemon.RunView) => ['draft', 'cancelled'].includes
 /** 합치거나 취소해 더 할 일이 없는 실행인지. 초안과 멈춘 실행은 한꺼번에 치우지 않는다. */
 export const isFinished = (r: daemon.RunView) => r.state === 'cancelled' || !!r.landed_commit
 
-const runStates = new Map(Object.entries({
-  draft: '초안', queued: '대기', paused: '멈춤', running: '실행 중', done: '완료', cancelled: '취소',
-}))
-
 /** 실행 상태를 한두 낱말로 */
-export const runStatus = (r: daemon.RunView) => r.landed_commit ? '합침' : runStates.get(r.state) ?? r.state
+export const runStatus = (r: daemon.RunView) => r.landed_commit ? words().runs.merged : lookup(words().runs.states, r.state) ?? r.state
 
 const isActive = (r: daemon.RunView) => r.state === 'running' || r.state === 'paused'
 
@@ -68,47 +66,62 @@ export const beeMark = (t: store.TaskRow) => beePlace(t) !== 'land' ? '' : t.sta
 
 export type Action = 'detail' | 'run' | 'start' | 'review' | 'retry' | 'resume-all' | 'land'
 
+export interface CardAction { name: Action, readonly label: string, main?: boolean }
+
 export interface CardModel {
   key: string
   kind: 'run' | 'task' | 'resume'
   state: string
-  title: string
-  status: string
-  actions: { name: Action, label: string, main?: boolean }[]
+  readonly title: string
+  readonly status: string
+  actions: CardAction[]
   run: daemon.RunView
   task?: store.TaskRow
 }
 
+const button = (name: Action, label: Words, main = false): CardAction => ({ name, main, get label() { return label(words()) } })
+
 const brief = (text: string) => text.trim().split('\n')[0]
 
 /** 데몬이 목표에서 만든 제목. 예전 데몬에 붙으면 제목이 없으므로 번호로 보인다. */
-export const runTitle = (run: daemon.RunView) => run.title || '실행 #' + run.id
+export const runTitle = (run: daemon.RunView) => run.title || words().cost.run(run.id)
 
 /** 결과를 합칠 브랜치. 초안과 분리된 HEAD에서 시작한 실행은 비어 있을 수 있다. */
 export const targetBranch = (run: daemon.RunView) => run.target_branch || run.landed_into || run.base_branch || ''
 
-/** "dev에 합치기"처럼 합칠 곳을 붙인 말. 모르면 말만 보인다. */
-export const into = (target: string, text: string) => target ? target + '에 ' + text : text
+/** "dev에 합치기"처럼 합칠 곳을 붙인 버튼 글. 모르면 할 일만 보인다. */
+export const landLabel = (m: Messages, target: string) => target ? m.land.into(target) : m.land.merge
 
 /** 계획부터 합치기까지 실행 하나의 카드. 할 일이 없으면 버튼 없이 상태만 남는다. */
 export function runCard(run: daemon.RunView, auto = false): CardModel {
   const target = targetBranch(run)
   const count = run.tasks.length
   const merged = run.tasks.filter(t => t.state === 'merged').length
-  const card: CardModel = { key: 'run' + run.id, kind: 'run', state: run.state, title: runTitle(run), status: '', actions: [], run }
+  let status: Words = () => run.state
+  const card: CardModel = {
+    key: 'run' + run.id, kind: 'run', state: run.state, actions: [], run,
+    get title() { return runTitle(run) },
+    get status() { return status(words()) },
+  }
   if (run.landed_commit) {
+    const commit = run.landed_commit.slice(0, 8)
+    const branch = run.landed_into || target
     card.state = 'landed'
-    card.status = '✓ ' + into(run.landed_into || target, '합침 · ') + run.landed_commit.slice(0, 8)
+    status = m => branch ? m.runs.landedInto(branch, commit) : m.runs.landed(commit)
   } else if (run.state === 'draft') {
-    card.status = '계획 · 작업 ' + count + '개' + (auto ? ' · 조건부 자동 병합' : '')
-    card.actions = [{ name: 'detail', label: '자세히' }, { name: 'run', label: '실행', main: true }]
-  } else if (run.state === 'queued' || run.state === 'paused') {
-    card.status = (run.state === 'queued' ? '시작 전' : '멈춤') + ' · 합침 ' + merged + '/' + count
-    card.actions = [{ name: 'start', label: run.state === 'queued' ? '실행' : '다시 시작', main: true }]
+    status = m => m.runs.planOf(count) + (auto ? ' · ' + m.runs.autoMerge : '')
+    card.actions = [button('detail', m => m.details), button('run', m => m.runs.run, true)]
+  } else if (run.state === 'queued') {
+    status = m => m.runs.notStarted + ' · ' + m.runs.mergedOf(merged, count)
+    card.actions = [button('start', m => m.runs.run, true)]
+  } else if (run.state === 'paused') {
+    status = m => m.runs.states.paused + ' · ' + m.runs.mergedOf(merged, count)
+    card.actions = [button('start', m => m.runs.resume, true)]
   } else if (run.state === 'done') {
-    card.status = '모두 마침 · 작업 ' + count + '개'
-    card.actions = [{ name: 'land', label: into(target, '합치기'), main: true }]
-  } else card.status = run.state === 'running' ? '실행 중 · 합침 ' + merged + '/' + count : run.state === 'cancelled' ? '취소됨' : run.state
+    status = m => m.runs.allDone(count)
+    card.actions = [button('land', m => landLabel(m, target), true)]
+  } else if (run.state === 'running') status = m => m.runs.states.running + ' · ' + m.runs.mergedOf(merged, count)
+  else if (run.state === 'cancelled') status = m => m.runs.cancelled
   return card
 }
 
@@ -116,13 +129,14 @@ export function runCard(run: daemon.RunView, auto = false): CardModel {
 export function taskCard(run: daemon.RunView, t: store.TaskRow): CardModel {
   const actions: CardModel['actions'] = []
   if (isActive(run) && needsUser(t)) {
-    if (canRetry(t)) actions.push({ name: 'review', label: '검토하기' }, { name: 'retry', label: t.state === 'interrupted' ? '이어서 하기' : '다시 시도', main: true })
-    else actions.push({ name: 'review', label: '검토하기', main: true })
+    if (canRetry(t)) actions.push(button('review', m => m.runs.review), button('retry', m => t.state === 'interrupted' ? m.runs.continue : m.retry, true))
+    else actions.push(button('review', m => m.runs.review, true))
   }
   const note = actions.length ? brief(t.note ?? '') : ''
   return {
     key: 'task' + t.id, kind: 'task', state: t.state, run, task: t, actions,
-    title: '#' + t.id + ' ' + t.title, status: statusText(t.state, t.depends_on) + (note ? ' · ' + note : ''),
+    title: '#' + t.id + ' ' + t.title,
+    get status() { return statusText(t.state, t.depends_on) + (note ? ' · ' + note : '') },
   }
 }
 
@@ -130,7 +144,11 @@ export function taskCard(run: daemon.RunView, t: store.TaskRow): CardModel {
 export function resumeCard(run: daemon.RunView): CardModel | undefined {
   const count = isActive(run) ? run.tasks.filter(t => t.state === 'interrupted').length : 0
   if (count < 2) return
-  return { key: 'resume' + run.id, kind: 'resume', state: 'interrupted', run, title: '중단된 작업 ' + count + '개', status: runTitle(run), actions: [{ name: 'resume-all', label: '모두 이어서 하기', main: true }] }
+  return {
+    key: 'resume' + run.id, kind: 'resume', state: 'interrupted', run, actions: [button('resume-all', m => m.runs.continueAll, true)],
+    get title() { return words().runs.interrupted(count) },
+    get status() { return runTitle(run) },
+  }
 }
 
 /**
