@@ -20,9 +20,9 @@
 
 ## 설치
 
-**macOS 13 이상** — [Cera.dmg 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.4.0/Cera.dmg) (v0.4.0)
+**macOS 13 이상** — [Cera.dmg 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.4.1/Cera.dmg) (v0.4.1)
 
-**Windows 10 이상** — [Cera-amd64-installer.exe 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.4.0/Cera-amd64-installer.exe) (v0.4.0)
+**Windows 10 이상** — [Cera-amd64-installer.exe 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.4.1/Cera-amd64-installer.exe) (v0.4.1)
 
 macOS에서는 `Cera.dmg`를 열어 Cera를 Applications로 옮긴 뒤 Applications에서 켭니다. Windows에서는 설치파일을 실행합니다. Go, Node.js, Wails는 필요 없습니다. 직접 만들려면 [설치파일 만들기](docs/manual.md#설치파일-만들기)를 보세요.
 
