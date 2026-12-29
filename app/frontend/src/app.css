@@ -378,3 +378,31 @@ dialog.wide { width: min(720px, 92vw); }
 #pane-agents .agent-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px; }
 #pane-agents select { min-width: 132px; }
 #pane-agents [role=status] { margin: 0; font-size: 12px; color: var(--muted); }
+
+/* Compact pixel chevron and the same honey selection mark in every picker. */
+select {
+  background-color: var(--surface);
+  border-radius: 5px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath fill='%23E6D3A7' d='M0 0h2v2h2v2h2V2h2V0h2v2H8v2H6v2H4V4H2V2H0z'/%3E%3C/svg%3E");
+}
+select[aria-expanded=true], select[aria-expanded=true]:hover {
+  border-color: var(--honey); background-color: #332917; color: var(--wax); outline: none;
+}
+.cera-options {
+  position: fixed; z-index: 1000; width: max-content; max-width: min(480px, 95vw);
+  overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  padding: 4px; background: #241f18; border: 1px solid #584931; border-radius: 7px;
+  box-shadow: 0 6px 18px #09070488, inset 0 1px #ffffff08;
+  font: 13px/30px var(--font-ui); color: var(--text); user-select: none;
+}
+.cera-options [role=option] {
+  position: relative; cursor: pointer; padding: 0 30px 0 10px;
+  border-radius: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.cera-options .current { background: #403426; }
+.cera-options [aria-selected=true] { color: var(--honey); font-weight: 600; }
+.cera-options [aria-selected=true]::after {
+  content: ''; position: absolute; right: 18px; top: 14px; width: 2px; height: 2px;
+  background: currentColor; box-shadow: 2px 2px, 4px 4px, 6px 2px, 8px 0, 10px -2px, 12px -4px;
+}
+.cera-options [aria-disabled] { color: var(--muted); cursor: default; }

@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { backend, openApp, until, tick } from './dom.mjs'
+
+test('AI 선택기에서 키보드 취소와 선택, 클릭 저장을 구분한다', async () => {
+  const { app, calls } = backend()
+  const { window, $ } = await openApp(app)
+  await until(() => !$('settings').disabled)
+  $('settings').click()
+  $('pick-agents').click()
+  const select = $('pane-agents').querySelector('select')
+  await until(() => !select.matches(':disabled'))
+  const key = key => select.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  select.click()
+  const menu = () => $('settings-dialog').querySelector('[role=listbox]')
+  assert.equal(menu().querySelector('[aria-selected=true]').textContent, 'Claude')
+  key('ArrowDown')
+  key('Escape')
+  assert.equal(menu(), null)
+  assert.equal(select.value, 'claude')
+  key('Enter')
+  key('End')
+  key('Enter')
+  await tick()
+  assert.equal(select.value, 'codex')
+  select.click()
+  menu().querySelector('[role=option]').click()
+  await tick()
+  assert.deepEqual(calls.filter(c => c[0] === 'SetAgentSettings').map(c => c[1].chat), ['codex', 'claude'])
+})
