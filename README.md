@@ -20,7 +20,9 @@
 
 ## 설치
 
-아직 배포된 설치파일이 없어 [직접 만들어야](#설치파일-만들기) 합니다. 만든 설치파일로 설치한 앱은 Go, Node.js, Wails 없이 실행됩니다.
+**macOS 13 이상** — [Cera.dmg 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.1.0/Cera.dmg) (v0.1.0 사전 릴리스)
+
+`Cera.dmg`를 열어 Cera를 Applications로 옮긴 뒤 Applications에서 켭니다. Go, Node.js, Wails는 필요 없습니다. Windows 설치파일은 시험 중이며 아직 배포하지 않습니다. 직접 만들려면 [설치파일 만들기](#설치파일-만들기)를 보세요.
 
 | | 필요한 것 |
 |---|---|
