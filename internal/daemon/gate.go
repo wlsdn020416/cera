@@ -19,6 +19,7 @@ var longCalls = map[string]string{
 	"run.sync_abort": "최신 내용 받아오기를 취소하는 중입니다",
 	"task.decide":    "승인·반려를 처리하는 중입니다",
 	"task.retry":     "작업을 다시 시작하는 중입니다",
+	"task.switch":    "에이전트를 전환하는 중입니다",
 }
 
 // Gate는 진행 중인 긴 요청을 세고, 업데이트를 설치하려고 끄기 직전에는 새 요청을 막는다.

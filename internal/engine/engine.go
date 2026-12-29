@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/wlsdn020416/cera/internal/agents"
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
@@ -50,6 +51,7 @@ type Worker struct {
 	Lost     bool   // 살아 있지 않을 때: 프로그램이 스스로 끝난 게 아니라 재부팅 등으로 사라짐
 	Status   string // idle, working, done, blocked, error, ""(보고 안 함)
 	Kind     string // blocked일 때 permission, question, auth
+	Message  string // hc가 전달한 에이전트의 상태 설명
 	StatusMs int64  // 지금 상태가 된 시각(모르면 0)
 	Turn     uint64 // working에서 벗어날 때마다 오른다
 	Labels   map[string]string
@@ -133,13 +135,14 @@ type Finding struct {
 
 // Config는 프로젝트별 엔진 설정이다(.cera/config.json에서 덮어쓴다).
 type Config struct {
-	AutoMergeChecked bool                `json:"-"`
-	Root             string              `json:"-"`
-	CeraExe          string              `json:"-"` // 작업자가 cera report에 쓸 실행 파일 경로
-	Concurrency      int                 `json:"concurrency"`
-	MaxAttempts      int                 `json:"max_attempts"`
-	Agents           map[string][]string `json:"agents"` // 에이전트 이름 → 실행 명령(첫 지시는 끝에 붙는다)
-	DefaultAgent     string              `json:"default_agent"`
+	AgentSettings    func() agents.Settings `json:"-"`
+	AutoMergeChecked bool                   `json:"-"`
+	Root             string                 `json:"-"`
+	CeraExe          string                 `json:"-"` // 작업자가 cera report에 쓸 실행 파일 경로
+	Concurrency      int                    `json:"concurrency"`
+	MaxAttempts      int                    `json:"max_attempts"`
+	Agents           map[string][]string    `json:"agents"` // 에이전트 이름 → 실행 명령(첫 지시는 끝에 붙는다)
+	DefaultAgent     string                 `json:"default_agent"`
 	// Sizes는 에이전트별·작업 크기별로 실행 명령에 덧붙일 옵션이다(모델 고르기). 예: claude.small = ["--model","haiku"].
 	Sizes           map[string]map[string][]string `json:"sizes"`
 	WorkTimeoutMin  int                            `json:"work_timeout_min"`
@@ -371,7 +374,11 @@ func (e *Engine) CreatePlanFor(ctx context.Context, goal, brief string) (store.R
 	if len(draft.Tasks) == 0 {
 		return store.Run{}, nil, errors.New("plan: judge returned no tasks")
 	}
+	worker := e.preferences().Worker
 	for i := range draft.Tasks {
+		if worker != "auto" {
+			draft.Tasks[i].Agent = worker
+		}
 		if _, ok := e.cfg.Agents[draft.Tasks[i].Agent]; !ok {
 			draft.Tasks[i].Agent = e.cfg.DefaultAgent
 		}

@@ -6,7 +6,7 @@ import { canDecide, statusText } from './ui'
 // 실행·작업 상태를 화면에 어떻게 보일지 정한다. DOM을 쓰지 않아 그대로 테스트한다.
 // 글은 읽을 때마다 지금 언어로 만든다. 화면에 남길 때는 say(node, () => card.status)처럼 읽는 일을 묶는다.
 
-const stopped = ['failed', 'send_failed', 'timed_out']
+const stopped = ['usage_limit', 'failed', 'send_failed', 'timed_out']
 
 /** 사람이 봐야 하는 작업인지 */
 export const needsUser = (t: store.TaskRow) => canDecide(t.state) || t.state === 'blocked' || t.state === 'interrupted' || stopped.includes(t.state)
@@ -64,7 +64,7 @@ export function beePlace(t: store.TaskRow): Place {
 /** 내려앉은 벌 위의 표시 */
 export const beeMark = (t: store.TaskRow) => beePlace(t) !== 'land' ? '' : t.state === 'waiting_user' ? '✓' : t.state === 'interrupted' ? 'Ⅱ' : '!'
 
-export type Action = 'detail' | 'run' | 'start' | 'review' | 'retry' | 'resume-all' | 'land'
+export type Action = 'detail' | 'run' | 'start' | 'review' | 'retry' | 'switch' | 'resume-all' | 'land'
 
 export interface CardAction { name: Action, readonly label: string, main?: boolean }
 
@@ -129,14 +129,17 @@ export function runCard(run: daemon.RunView, auto = false): CardModel {
 export function taskCard(run: daemon.RunView, t: store.TaskRow): CardModel {
   const actions: CardModel['actions'] = []
   if (isActive(run) && needsUser(t)) {
-    if (canRetry(t)) actions.push(button('review', m => m.runs.review), button('retry', m => t.state === 'interrupted' ? m.runs.continue : m.retry, true))
+    if (t.state === 'usage_limit') {
+      const next = t.agent === 'claude' ? 'Codex' : 'Claude'
+      actions.push(button('review', m => m.runs.review), button('retry', m => m.retry), button('switch', m => m.handoff(next), true))
+    } else if (canRetry(t)) actions.push(button('review', m => m.runs.review), button('retry', m => t.state === 'interrupted' ? m.runs.continue : m.retry, true))
     else actions.push(button('review', m => m.runs.review, true))
   }
   const note = actions.length ? brief(t.note ?? '') : ''
   return {
     key: 'task' + t.id, kind: 'task', state: t.state, run, task: t, actions,
     title: '#' + t.id + ' ' + t.title,
-    get status() { return statusText(t.state, t.depends_on) + (note ? ' · ' + note : '') },
+    get status() { return statusText(t.state, t.depends_on) + (t.state === 'usage_limit' ? ' · ' + t.agent + ' · ' + words().preserved : '') + (note ? ' · ' + note : '') },
   }
 }
 

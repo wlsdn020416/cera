@@ -174,12 +174,14 @@
     <header><span data-pixel="gear"></span><h2 id="settings-title" data-say="page.settings"></h2></header>
     <div class="tabs" role="tablist" data-say-label="page.settingsTabs">
       <button role="tab" id="pick-workers" data-pane="workers" aria-controls="pane-workers" aria-selected="true" data-say="page.workers"></button>
+      <button role="tab" id="pick-agents" data-pane="agents" aria-controls="pane-agents" aria-selected="false" data-say="page.agents"></button>
       <button role="tab" id="pick-skills" data-pane="skills" aria-controls="pane-skills" aria-selected="false" data-say="page.skills"></button>
       <button role="tab" id="pick-terminals" data-pane="terminals" aria-controls="pane-terminals" aria-selected="false" data-say="page.terminals"></button>
       <button role="tab" id="pick-app" data-pane="app" aria-controls="pane-app" aria-selected="false" data-say="page.appStatus"></button>
     </div>
     <div id="settings-body">
       <div id="pane-workers" role="tabpanel" aria-labelledby="pick-workers"></div>
+      <div id="pane-agents" role="tabpanel" aria-labelledby="pick-agents" hidden></div>
       <div id="pane-skills" role="tabpanel" aria-labelledby="pick-skills" hidden></div>
       <div id="pane-terminals" role="tabpanel" aria-labelledby="pick-terminals" hidden>
         <fieldset class="monitor">

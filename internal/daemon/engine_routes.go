@@ -294,6 +294,22 @@ func (d *Daemon) engineRoutes(s *api.Server) {
 		}
 		return t, nil
 	}))
+	s.Handle("task.switch", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		var in struct {
+			Project string `json:"project"`
+			Task    int64  `json:"task"`
+			Attempt int    `json:"attempt"`
+			Agent   string `json:"agent"`
+		}
+		if err := decode(p, &in); err != nil {
+			return nil, err
+		}
+		t, err := e.SwitchAgent(ctx, in.Task, in.Attempt, in.Agent)
+		if err != nil {
+			return nil, api.Errorf("switch_failed", "%v", storeErr(err))
+		}
+		return t, nil
+	}))
 	// task.retry {project, task, key}: 실패·배정 실패·시간 초과 작업을 다음 시도로 다시 배정.
 	s.Handle("task.retry", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
 		var in projectParams

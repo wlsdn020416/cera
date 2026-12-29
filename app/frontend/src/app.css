@@ -164,7 +164,7 @@ dd { font-family: var(--font-mono); }
 .card:is([data-state=draft], [data-state=running], [data-state=waiting_user], [data-state=done]) { border-left-color: var(--honey); }
 .card[data-state=planning] { border-left-color: var(--scout); }
 .card:is([data-state=merged], [data-state=landed], [data-state=answered]) { border-left-color: var(--green); }
-.card:is([data-state=blocked], [data-state=conflict], [data-state=failed], [data-state=send_failed], [data-state=timed_out], [data-state=interrupted]) { border-left-color: var(--red); }
+.card:is([data-state=blocked], [data-state=conflict], [data-state=failed], [data-state=send_failed], [data-state=usage_limit], [data-state=timed_out], [data-state=interrupted]) { border-left-color: var(--red); }
 .card pre { max-height: 30vh; overflow: auto; margin-top: 4px; padding: 9px 11px; font: 12px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; background: var(--base); border: 1px solid var(--line); border-radius: 6px; }
 .goal-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; font-size: 13px; user-select: text; }
 .composer { gap: 8px; align-items: flex-end; }
@@ -372,3 +372,9 @@ dialog.wide { width: min(720px, 92vw); }
 #goals-status { color:var(--scout) }
 #goals-status:empty, #goals-error:empty { display:none }
 .goal-summary { white-space:pre-wrap }
+
+#settings-dialog .tabs { overflow-x: auto; }
+#settings-dialog .tabs button { flex-shrink: 0; white-space: nowrap; }
+#pane-agents .agent-choice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px; }
+#pane-agents select { min-width: 132px; }
+#pane-agents [role=status] { margin: 0; font-size: 12px; color: var(--muted); }

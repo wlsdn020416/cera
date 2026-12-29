@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wlsdn020416/cera/internal/agents"
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
@@ -19,12 +20,13 @@ type Runner interface {
 }
 
 type Config struct {
-	Agent        string
-	Model        string
-	MaxBudgetUSD float64
-	Dir          string
-	Runner       Runner
-	Language     func() string
+	AgentSettings func() agents.Settings
+	Agent         string
+	Model         string
+	MaxBudgetUSD  float64
+	Dir           string
+	Runner        Runner
+	Language      func() string
 }
 
 type Judge struct {
@@ -125,6 +127,38 @@ type call struct {
 }
 
 func (j *Judge) evaluate(ctx context.Context, record store.Judgment, prompt string, format schema, in, out any) (usage Usage, err error) {
+	if j.cfg.AgentSettings == nil {
+		return j.evaluateOnce(ctx, record, prompt, format, in, out)
+	}
+	settings := j.cfg.AgentSettings()
+	provider := settings.For(record.Kind)
+	call := func(name string) (Usage, error) {
+		cfg := j.cfg
+		cfg.Agent, cfg.Model = name, ""
+		return New(cfg, j.store).evaluateOnce(ctx, record, prompt, format, in, out)
+	}
+	usage, err = call(provider)
+	if !settings.AutoSwitch || !errors.Is(err, agents.ErrLimit) || ctx.Err() != nil {
+		return usage, err
+	}
+	other := agents.Other(provider)
+	data, _ := json.Marshal(map[string]string{"kind": record.Kind, "from": provider, "to": other})
+	event := store.Event{Source: "judge", Type: "judge.switched", Data: data}
+	if record.RunID != 0 {
+		event.RunID = &record.RunID
+	}
+	if _, logErr := j.store.AppendEvent(ctx, event); logErr != nil {
+		return usage, logErr
+	}
+	next, err := call(other)
+	if !usage.Measured {
+		return next, err
+	}
+	usage.add(next)
+	return usage, err
+}
+
+func (j *Judge) evaluateOnce(ctx context.Context, record store.Judgment, prompt string, format schema, in, out any) (usage Usage, err error) {
 	input, err := json.Marshal(in)
 	if err != nil {
 		return Usage{}, err

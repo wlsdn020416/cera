@@ -1,5 +1,5 @@
-import { Concurrency, SaveWorkerSettings, SetConcurrency, WorkerSettings } from '../wailsjs/go/main/App'
-import type { claudeinv, engine } from '../wailsjs/go/models'
+import { AgentSettings, SetAgentSettings, Concurrency, SaveWorkerSettings, SetConcurrency, WorkerSettings } from '../wailsjs/go/main/App'
+import type { agents, claudeinv, engine } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import { onLanguage, say, worded, WordsError, type Words } from './i18n'
 import { chooseLanguage, languageChoice, type Choice } from './language'
@@ -39,6 +39,75 @@ export function settingsDialog() {
   let path = '' // 창을 연 프로젝트. 열려 있는 동안 고른 프로젝트가 바뀌어도 여기에 저장한다.
   let opened = 0
   let saved: number | undefined // 저장된 동시 작업 수. 아직 못 읽었으면 undefined
+
+  const agentPanel = byId('pane-agents')
+  const agentStatus = element('p')
+  agentStatus.setAttribute('role', 'status')
+  const provider = (name: string, title: Words, assign = false) => {
+    const label = element('label', undefined, 'agent-choice')
+    const select = element('select')
+    select.name = name
+    if (assign) select.add(say(new Option('', 'auto'), m => m.settings.assigned))
+    select.add(new Option('Claude', 'claude'))
+    select.add(new Option('Codex', 'codex'))
+    label.append(worded('span', title), select)
+    return { label, select }
+  }
+  const chat = provider('chat', m => m.settings.chatAgent)
+  const plan = provider('plan', m => m.settings.planAgent)
+  const review = provider('review', m => m.settings.reviewAgent)
+  const worker = provider('worker', m => m.settings.workerAgent, true)
+  const roles = group(m => m.settings.agentRoles, m => m.settings.rolesHint, [chat.label, plan.label, review.label, worker.label])
+  const auto = element('input')
+  auto.type = 'checkbox'
+  auto.name = 'auto_switch'
+  const row = element('label', undefined, 'opt')
+  row.append(auto, worded('span', m => m.settings.switchOn), worded('small', m => m.settings.switchHint))
+  const limits = group(m => m.settings.limit, '', [row])
+  agentPanel.append(roles, limits, agentStatus)
+  let last: agents.Settings | undefined
+  let savingAgents: Promise<void> | undefined
+  function showAgents(s: agents.Settings) {
+    chat.select.value = s.chat
+    plan.select.value = s.plan
+    review.select.value = s.review
+    worker.select.value = s.worker
+    auto.checked = s.auto_switch
+    last = s
+    roles.disabled = limits.disabled = false
+  }
+  async function loadAgents(request: number) {
+    roles.disabled = limits.disabled = true
+    say(agentStatus, m => m.settings.loading)
+    try {
+      await savingAgents
+      const next = await AgentSettings()
+      if (request !== opened) return
+      showAgents(next)
+      say(agentStatus, '')
+    } catch (err) {
+      if (request === opened) say(agentStatus, errorText(err))
+    }
+  }
+  agentPanel.onchange = async () => {
+    if (!last || roles.disabled) return
+    const request = opened
+    const next = { chat: chat.select.value, plan: plan.select.value, review: review.select.value,
+      worker: worker.select.value, auto_switch: auto.checked }
+    roles.disabled = limits.disabled = true
+    say(agentStatus, m => m.saving)
+    try {
+      savingAgents = SetAgentSettings(next)
+      await savingAgents
+      if (request !== opened) return
+      showAgents(next)
+      say(agentStatus, m => m.settings.agentSaved)
+    } catch (err) {
+      if (request !== opened) return
+      showAgents(last)
+      say(agentStatus, errorText(err))
+    } finally { savingAgents = undefined }
+  }
 
   const count = element('select')
   for (const n of [1, 2, 3, 4]) count.add(say(new Option('', String(n)), m => m.settings.count(n)))
@@ -300,6 +369,7 @@ export function settingsDialog() {
   open.onclick = () => {
     if (!pop.open()) return
     opened++
+    void loadAgents(opened)
     path = project
     current = undefined
     workers.replaceChildren(countBox)

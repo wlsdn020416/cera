@@ -58,6 +58,14 @@ function info(task: store.TaskRow, detail?: engine.TaskDetail, error?: string) {
   nodes.push(meta)
   if (detail) {
     const section = element('section')
+    const switches = (detail.events ?? []).filter(e => e.type === 'task.switched')
+    if (switches.length) {
+      section.append(worded('h3', m => m.switched))
+      for (const e of switches) {
+        const data = e.data as unknown as { from: string, to: string, auto: boolean }
+        section.append(worded('p', m => m.dateTime(e.ms) + ' · ' + data.from + ' → ' + data.to + ' · ' + (data.auto ? m.automatic : m.manual)))
+      }
+    }
     const report = detail.reports.at(-1)
     section.append(worded('h3', m => m.review.lastReport), report
       ? element('p', report.summary) : worded('small', m => m.review.noReport))

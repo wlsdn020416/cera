@@ -792,6 +792,44 @@ test('프로젝트 메뉴에 폴더 열기와 빼기가 있고, 팝업을 닫으
   assert.equal(window.document.activeElement.id, 'project-menu')
 })
 
+test('역할별 AI 설정은 바로 저장되고 자동 전환은 동의해야 켜진다', async () => {
+  $('settings').click()
+  $('pick-agents').click()
+  const panel = $('pane-agents')
+  const chat = panel.querySelector('[name=chat]')
+  const auto = panel.querySelector('[name=auto_switch]')
+  await until(() => !chat.matches(':disabled'))
+  assert.equal(chat.value, 'claude')
+  assert.equal(auto.checked, false)
+  chat.value = 'codex'
+  chat.dispatchEvent(new window.Event('change', { bubbles: true }))
+  await tick()
+  assert.deepEqual(calls.findLast(c => c[0] === 'SetAgentSettings')[1],
+    { chat: 'codex', plan: 'claude', review: 'claude', worker: 'auto', auto_switch: false })
+  auto.click()
+  await tick()
+  assert.equal(calls.findLast(c => c[0] === 'SetAgentSettings')[1].auto_switch, true)
+  app.SetAgentSettings = async () => { throw new Error('저장 실패') }
+  auto.click()
+  await tick()
+  assert.equal(auto.checked, true)
+  assert.match(panel.textContent, /저장 실패/)
+  esc('settings-dialog')
+})
+
+test('한도 카드에서 다른 에이전트로 시도 번호를 확인하고 넘긴다', async () => {
+  app.SwitchAgent = async (_, id, attempt, agent) => task(id, { agent, attempt: attempt + 1, state: 'ready' })
+  await serve(active(task(34, { agent: 'claude', state: 'usage_limit', attempt: 2 })))
+  const node = card('task34')
+  assert.match(node.textContent, /한도 초과/)
+  assert.deepEqual(labels(node), ['검토하기', '다시 시도', 'Codex로 이어서 하기'])
+  press(node, 'Codex로 이어서 하기')
+  await tick()
+  assert.deepEqual(calls.findLast(c => c[0] === 'SwitchAgent').slice(2), [34, 2, 'codex'])
+  await serve(active(task(35, { agent: 'codex', state: 'usage_limit' })))
+  assert.ok(labels(card('task35')).includes('Claude로 이어서 하기'))
+})
+
 test('프로젝트가 없으면 가운데에 폴더 열기를 보여 준다', async () => {
   app.Connect = async () => ({ daemon_version: '1', projects: [], project: '' })
   window.dispatchEvent(new window.CustomEvent('cera:open-project', { detail: '' }))

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/wlsdn020416/cera/internal/claudeinv"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/wlsdn020416/cera/internal/claudeinv"
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
@@ -131,6 +131,10 @@ func (e *Engine) stepRun(ctx context.Context, run store.Run) error {
 	reviewDue := false
 	for _, t := range tasks {
 		switch t.State {
+		case StLimited:
+			if !held && e.autoSwitch(ctx, t) {
+				changed, pendingWork = true, true
+			}
 		case StPlanned:
 			ready := true
 			for _, d := range t.DependsOn {
@@ -346,8 +350,16 @@ func (e *Engine) agentArgv(t store.TaskRow, lang string) ([]string, string, erro
 	}
 	argv := append([]string{}, base...)
 	old := "" // 이어 갈 이전 대화
+	handoff := false
 	if t.Resume {
-		old = e.session(t)
+		var err error
+		handoff, err = e.st.IsHandoff(context.Background(), t)
+		if err != nil {
+			return nil, "", err
+		}
+		if !handoff {
+			old = e.session(t)
+		}
 	}
 	// 크기에 맞는 모델 옵션은 값을 여러 개 받는 옵션들보다 앞에 둔다.
 	argv = append(argv, e.cfg.SizeArgs(t.Agent, EffectiveSize(t))...)
@@ -384,7 +396,7 @@ func (e *Engine) agentArgv(t store.TaskRow, lang string) ([]string, string, erro
 	}
 	first := fmt.Sprintf("작업 지시 파일 %s 을 읽고 그대로 작업하세요. 끝나면 그 파일 맨 아래 '보고' 절의 명령을 실행해야 작업이 끝난 것으로 처리됩니다.", t.SpecPath)
 	if t.Resume {
-		first = e.resumePrompt(t, lang)
+		first = e.continuePrompt(t, lang, handoff)
 	} else if lang == "en" {
 		first = fmt.Sprintf("Read the task file %s and follow its instructions. To finish, run the command in the 'Report' section at the bottom. Respond and write the report summary in English.", t.SpecPath)
 	}
@@ -516,6 +528,8 @@ func (e *Engine) workerState(ctx context.Context, t store.TaskRow, w Worker) {
 	newer := w.Live && w.Status == "working" && w.Turn > t.StartTurn
 	var c *store.Change
 	switch {
+	case e.workerLimited(ctx, t, w):
+		c = &store.Change{From: []string{t.State}, Attempt: &t.Attempt, To: StLimited, Set: map[string]any{"note": ""}, Data: map[string]any{"agent": t.Agent}}
 	case reportedBlock(t) && !afterReport(t, w):
 		// 막힘을 보고한 차례의 남은 소식과 종료는 사유를 덮지 않는다.
 		if newer {
@@ -525,7 +539,7 @@ func (e *Engine) workerState(ctx context.Context, t store.TaskRow, w Worker) {
 		if in(t.State, StDispatched, StWorking, StBlocked, StSendFailed) {
 			c = &store.Change{From: []string{t.State}, To: StFailed, Set: map[string]any{"note": "작업자 터미널이 보고 없이 끝남"}}
 			if w.Live {
-				c.Set["note"] = "작업자가 오류로 멈춤(사용 한도, 로그인 등). 터미널을 확인하세요"
+				c.Set["note"] = "작업자가 오류로 멈춤. 터미널을 확인하세요"
 			}
 			if !w.Live && w.Lost {
 				c.To, c.Set = StInterrupted, map[string]any{"note": "작업자 터미널이 사라져 중단됨. 이어서 할 수 있습니다"}
@@ -1210,6 +1224,10 @@ func (e *Engine) Retry(ctx context.Context, taskID int64, key string) (store.Tas
 			e.mu.Unlock()
 			return t, nil
 		}
+	}
+	if t.State == StLimited {
+		defer e.mu.Unlock()
+		return e.handoff(ctx, t, t.Agent, false, key)
 	}
 	retryable := []string{StFailed, StSendFailed, StTimedOut, StInterrupted}
 	if reportedBlock(t) { // 작업자가 이미 끝났을 수 있어 막힘을 푼 뒤 다시 맡길 길을 남긴다.

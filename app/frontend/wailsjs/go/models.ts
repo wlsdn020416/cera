@@ -1,3 +1,28 @@
+export namespace agents {
+
+	export class Settings {
+	    chat: string;
+	    plan: string;
+	    review: string;
+	    worker: string;
+	    auto_switch: boolean;
+
+	    static createFrom(source: any = {}) {
+	        return new Settings(source);
+	    }
+
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.chat = source["chat"];
+	        this.plan = source["plan"];
+	        this.review = source["review"];
+	        this.worker = source["worker"];
+	        this.auto_switch = source["auto_switch"];
+	    }
+	}
+
+}
+
 export namespace claudeinv {
 	
 	export class MCPServer {

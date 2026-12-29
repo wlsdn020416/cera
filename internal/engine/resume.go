@@ -71,12 +71,23 @@ func findSession(t store.TaskRow, run store.Run) string {
 
 // resumePrompt는 이어서 하는 작업자의 첫 지시다. 이전 대화를 잇지 못해도 통하도록 변경부터 확인하게 한다.
 func (e *Engine) resumePrompt(t store.TaskRow, lang string) string {
+	return e.continuePrompt(t, lang, false)
+}
+
+func (e *Engine) continuePrompt(t store.TaskRow, lang string, handoff bool) string {
 	first := fmt.Sprintf("이 작업은 하던 중에 컴퓨터나 터미널이 꺼져 중단됐습니다. git status, git diff, git log로 지금까지의 변경을 먼저 확인하고 남은 부분을 이어서 하세요. "+
 		"지시 파일 %s 을 다시 읽으세요. 보고 명령의 시도 번호가 바뀌었으니 그 파일 맨 아래 '보고' 절의 명령을 그대로 실행해야 끝난 것으로 처리됩니다.", t.SpecPath)
 	prefix := " 처리할 수정 요청: "
 	if lang == "en" {
 		first = fmt.Sprintf("The computer or terminal stopped during this task. Inspect git status, git diff and git log before continuing the remaining work. Reread %s and use the command in the 'Report' section at the bottom to finish. The attempt number has changed. Respond and write the report summary in English.", t.SpecPath)
 		prefix = " Requested changes: "
+	}
+	if handoff {
+		if lang == "en" {
+			first = fmt.Sprintf("The previous worker reached its usage limit. Keep all edits, including untracked and staged files. Inspect git status, git diff, git diff --cached and git log. Read %s and finish only the remaining work. Use the new report command at the bottom and respond in English.", t.SpecPath)
+		} else {
+			first = fmt.Sprintf("이전 작업자가 사용 한도에 도달했습니다. 미추적 파일과 스테이징한 변경을 포함해 기존 작업을 보존하세요. git status, git diff, git diff --cached, git log로 변경을 확인하고 %s 을 다시 읽어 남은 작업만 진행하세요. 끝나면 파일 맨 아래의 새 보고 명령을 사용하세요.", t.SpecPath)
+		}
 	}
 	// 중단되기 전에 받은 수정 요청은 전달되지 않았을 수 있어 다시 알린다.
 	prev := t

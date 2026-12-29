@@ -140,8 +140,8 @@ main { flex: 1; min-height: 0; display: flex; position: relative; }
 [data-state=tested] .badge, .badge[data-state=tested] { color: var(--scout); }
 :is([data-state=waiting_user], [data-state=merged]) .badge,
 .badge:is([data-state=waiting_user], [data-state=merged]) { color: var(--green); }
-:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=timed_out], [data-state=interrupted], [data-state=conflict]) .badge,
-.badge:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=timed_out], [data-state=interrupted], [data-state=conflict]) { color: var(--red); }
+:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=usage_limit], [data-state=timed_out], [data-state=interrupted], [data-state=conflict]) .badge,
+.badge:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=usage_limit], [data-state=timed_out], [data-state=interrupted], [data-state=conflict]) { color: var(--red); }
 
 /* 양쪽을 다 펴면 대화가 너무 좁아지는 폭에서는 사이드바를 위에 겹친다. */
 @media (max-width: 1000px) {

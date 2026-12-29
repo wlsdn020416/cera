@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -49,6 +50,7 @@ func (d *Daemon) engineFor(ctx context.Context, project string) (string, *engine
 	cfg, err := engine.LoadConfig(abs, exe)
 	cfg.WorkerFile = d.workerFile()
 	cfg.Language = d.resolvedLanguage
+	cfg.AgentSettings = d.agentSettings
 	if err != nil {
 		return "", nil, api.Errorf("bad_config", "%v", err)
 	}
@@ -145,7 +147,7 @@ func (d *Daemon) workerChanged(t hc.Terminal, live bool) {
 func toEngineWorker(t hc.Terminal) engine.Worker {
 	w := engine.Worker{Address: t.Address, Live: t.State == "live", Lost: t.Lost(), Turn: t.Turn, StatusMs: t.StatusMs, Labels: t.Labels}
 	if t.Status != nil {
-		w.Status, w.Kind = t.Status.State, t.Status.Kind
+		w.Status, w.Kind, w.Message = t.Status.State, t.Status.Kind, t.Status.Msg
 	}
 	return w
 }
@@ -161,6 +163,12 @@ func (r *hcRuntime) client() (*hc.Client, error) {
 		return nil, engine.ErrOffline
 	}
 	return r.d.hcc, nil
+}
+
+// Check the replacement before retiring a paused worker.
+func (r *hcRuntime) CheckAgent(command string) error {
+	_, err := exec.LookPath(command)
+	return err
 }
 
 func (r *hcRuntime) Start(ctx context.Context, s engine.StartSpec) (engine.Worker, error) {
@@ -257,7 +265,7 @@ func (r *hcRuntime) Tail(ctx context.Context, addr string, lines int) (string, e
 		return "", err
 	}
 	raw, err := c.Read(ctx, addr, lines)
-	return string(raw), err
+	return screenText(raw), err
 }
 
 // ---- gitx → engine.Git ----
@@ -366,7 +374,7 @@ func (g gitAdapter) Merge(ctx context.Context, wt, target, sha, msg string) (eng
 // ---- judge → engine.Judge ----
 
 func (d *Daemon) newJudge(st *store.Store) *judge.Judge {
-	return judge.New(judge.Config{Language: d.resolvedLanguage}, st)
+	return judge.New(judge.Config{Language: d.resolvedLanguage, AgentSettings: d.agentSettings}, st)
 }
 
 type judgeAdapter struct{ j *judge.Judge }

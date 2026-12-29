@@ -9,7 +9,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/wlsdn020416/cera/internal/agents"
 )
 
 type execRunner struct{}
@@ -68,13 +71,39 @@ func (j *Judge) run(ctx context.Context, prompt string, schemaJSON, input []byte
 		return response{}, ctx.Err()
 	}
 	if err != nil {
+		if agents.IsLimit(string(stderr)) || limitResponse(stdout) {
+			return response{}, fmt.Errorf("%s: %w", cfg.Agent, agents.ErrLimit)
+		}
 		return response{}, fmt.Errorf("judge: %s: %w: %s", cfg.Agent, err, bytes.TrimSpace(stderr))
 	}
 	if cfg.Agent == "claude" {
 		return claudeResponse(stdout, cfg.Model)
 	}
 	output, err := os.ReadFile(outputPath)
+	if err != nil && limitResponse(stdout) {
+		return response{}, fmt.Errorf("codex: %w", agents.ErrLimit)
+	}
 	return response{output: output, raw: stdout, usage: codexUsage(stdout, cfg.Model)}, err
+}
+
+// Only inspect provider errors. Normal JSONL events can contain quoted code.
+func limitResponse(raw []byte) bool {
+	for line := range bytes.Lines(raw) {
+		var event struct {
+			Type    string `json:"type"`
+			IsError bool   `json:"is_error"`
+		}
+		if json.Unmarshal(line, &event) != nil {
+			if agents.LimitNotice(strings.TrimSpace(string(line))) {
+				return true
+			}
+			continue
+		}
+		if (event.IsError || event.Type == "error" || event.Type == "turn.failed") && agents.IsLimit(string(line)) {
+			return true
+		}
+	}
+	return false
 }
 
 type modelUsage struct {
@@ -127,6 +156,9 @@ func claudeResponse(raw []byte, model string) (response, error) {
 		}
 	}
 	if envelope.IsError {
+		if agents.IsLimit(string(envelope.Result)) {
+			return resp, fmt.Errorf("claude: %w", agents.ErrLimit)
+		}
 		return resp, fmt.Errorf("judge: claude is_error: %s", envelope.Result)
 	}
 	resp.output = envelope.Structured

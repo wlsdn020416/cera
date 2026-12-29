@@ -121,7 +121,7 @@ func measureTask(ctx context.Context, st *store.Store, r store.Run, t store.Task
 			sessions = append(sessions, s)
 		}
 		agent = "claude"
-	case t.Worktree != "": // Codex 등: worktree 경로와 실행 시작 시각으로 잇는다
+	case t.Worktree != "" && agent != "claude": // Codex 등: worktree 경로와 실행 시작 시각으로 잇는다
 		ss, lim, err := meter.Codex(codexHome, t.Worktree, time.UnixMilli(r.CreatedMs))
 		if err != nil {
 			return false, err

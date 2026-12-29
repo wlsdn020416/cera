@@ -1,4 +1,4 @@
-import { ArchivedRuns, ArchiveRuns, Retry, Runs, StartRun, StopRun } from '../wailsjs/go/main/App'
+import { ArchivedRuns, ArchiveRuns, SwitchAgent, Retry, Runs, StartRun, StopRun } from '../wailsjs/go/main/App'
 import { useCost } from './cost'
 import type { daemon, store } from '../wailsjs/go/models'
 import { questions } from './blocked'
@@ -191,8 +191,11 @@ export function workspace() {
         throw e
       }
     } else if (action === 'start') useRun(path, await StartRun(path, card.run.id))
-    else if (action === 'retry') {
-      const updated = await Retry(path, card.task!.id, crypto.randomUUID())
+    else if (action === 'retry' || action === 'switch') {
+      const t = card.task!
+      const updated = action === 'switch'
+        ? await SwitchAgent(path, t.id, t.attempt, t.agent === 'claude' ? 'codex' : 'claude')
+        : await Retry(path, t.id, crypto.randomUUID())
       if (path === project) adoptTask(updated)
       void refresh()
     } else if (action === 'resume-all') {
@@ -313,6 +316,9 @@ export function workspace() {
         const was = seen.get(tk)
         if (was !== undefined && was !== t.state && t.state === 'failed') {
           notify('failed:' + tk, text.failed(t.id), t.title + (t.note ? ' · ' + t.note : ''))
+        }
+        if (active && was !== t.state && t.state === 'usage_limit') {
+          notify('limit:' + tk, t.agent + ' · ' + words().tasks.states.usage_limit, t.title + ' · ' + words().preserved)
         }
         if (active && was !== t.state && t.state === 'waiting_user') {
           notify('approval:' + tk, text.needsYou, '#' + t.id + ' ' + t.title + ' · ' + [t.agent, t.check?.trim() ? text.checkPassed : text.noCheck, t.note || text.checkYourself].join(' · '))

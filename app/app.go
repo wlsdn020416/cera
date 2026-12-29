@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wlsdn020416/cera/internal/agents"
 	"github.com/wlsdn020416/cera/internal/api"
 	"github.com/wlsdn020416/cera/internal/daemon"
 	"github.com/wlsdn020416/cera/internal/engine"
@@ -231,6 +232,16 @@ func (a *App) call(timeout time.Duration, method string, params any, out any) er
 	return cli.Call(ctx, method, params, out)
 }
 
+func (a *App) AgentSettings() (agents.Settings, error) {
+	var out agents.Settings
+	err := a.call(15*time.Second, "agents.get", nil, &out)
+	return out, err
+}
+
+func (a *App) SetAgentSettings(settings agents.Settings) error {
+	return a.call(15*time.Second, "agents.set", settings, nil)
+}
+
 // Language는 화면에서 고른 값(system, ko, en)을 돌려준다.
 func (a *App) Language() (string, error) {
 	var choice string
@@ -380,6 +391,12 @@ func (a *App) TaskSend(project string, task int64, text, key string) (engine.Sen
 func (a *App) Decide(project string, task int64, decision, comment, key string) (store.TaskRow, error) {
 	var out store.TaskRow
 	err := a.call(time.Minute, "task.decide", map[string]any{"project": project, "task": task, "decision": decision, "comment": comment, "key": key}, &out)
+	return out, err
+}
+
+func (a *App) SwitchAgent(project string, task int64, attempt int, agent string) (store.TaskRow, error) {
+	var out store.TaskRow
+	err := a.call(time.Minute, "task.switch", map[string]any{"project": project, "task": task, "attempt": attempt, "agent": agent}, &out)
 	return out, err
 }
 

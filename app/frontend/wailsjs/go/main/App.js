@@ -6,6 +6,10 @@ export function AbortSync(arg1, arg2) {
   return window['go']['main']['App']['AbortSync'](arg1, arg2);
 }
 
+export function AgentSettings() {
+  return window['go']['main']['App']['AgentSettings']();
+}
+
 export function Answer(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['Answer'](arg1, arg2, arg3, arg4);
 }
@@ -162,6 +166,10 @@ export function Send(arg1, arg2, arg3) {
   return window['go']['main']['App']['Send'](arg1, arg2, arg3);
 }
 
+export function SetAgentSettings(arg1) {
+  return window['go']['main']['App']['SetAgentSettings'](arg1);
+}
+
 export function SetAutoUpdateCheck(arg1) {
   return window['go']['main']['App']['SetAutoUpdateCheck'](arg1);
 }
@@ -212,6 +220,10 @@ export function StopRun(arg1, arg2) {
 
 export function StopSession(arg1) {
   return window['go']['main']['App']['StopSession'](arg1);
+}
+
+export function SwitchAgent(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SwitchAgent'](arg1, arg2, arg3, arg4);
 }
 
 export function SyncRun(arg1, arg2, arg3) {

@@ -585,3 +585,11 @@ func insertEvent(tx *sql.Tx, ctx context.Context, runID, taskID *int64, source, 
 		nowMs(), runID, taskID, source, typ, nullStr(key), string(b))
 	return err
 }
+
+// IsHandoff distinguishes a fresh provider session from a machine restart.
+// In particular, a Codex session found by worktree may belong to an older attempt.
+func (s *Store) IsHandoff(ctx context.Context, t TaskRow) (bool, error) {
+	var found bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM events WHERE task_id=? AND type IN ('task.switched','task.limit_retry') AND json_extract(data,'$.attempt')=?)`, t.ID, t.Attempt).Scan(&found)
+	return found, err
+}
