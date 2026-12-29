@@ -15,6 +15,12 @@ export const canRetry = (t: store.TaskRow) => stopped.includes(t.state) || t.sta
 /** 시작했고 아직 시작 브랜치에 합치지 않은 실행인지 */
 export const isLive = (r: daemon.RunView) => ['queued', 'running', 'paused'].includes(r.state) || (r.state === 'done' && !r.landed_commit)
 
+/** 목록에서 치울 수 있는 실행인지. 진행 중이거나 합치지 않은 결과가 있으면 치우지 않는다. */
+export const canArchive = (r: daemon.RunView) => ['draft', 'cancelled'].includes(r.state) || !!r.landed_commit
+
+/** 합치거나 취소해 더 할 일이 없는 실행인지. 초안은 한꺼번에 치우지 않는다. */
+export const isFinished = (r: daemon.RunView) => canArchive(r) && r.state !== 'draft'
+
 const runStates = new Map(Object.entries({
   draft: '초안', queued: '대기', paused: '멈춤', running: '실행 중', done: '완료', cancelled: '취소',
 }))

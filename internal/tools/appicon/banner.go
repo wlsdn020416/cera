@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/gif"
+	"image/png"
 	"log"
 	"math"
 )
@@ -53,8 +54,8 @@ func comb(x, y int) color.NRGBA {
 	return bannerColors[0].(color.NRGBA)
 }
 
-// banner는 CERA 글자 양옆에서 꿀벌들이 날갯짓하는 반복 GIF다.
-func banner() []byte {
+// banner는 CERA 글자 양옆에서 꿀벌들이 날갯짓하는 반복 GIF와 그 첫 장면(PNG)이다.
+func banner() (moving, still []byte) {
 	out := gif.GIF{}
 	for f := range bannerFrames {
 		img := image.NewPaletted(image.Rect(0, 0, bannerW*bannerDot, bannerH*bannerDot), bannerColors)
@@ -111,5 +112,9 @@ func banner() []byte {
 	if err := gif.EncodeAll(&b, &out); err != nil {
 		log.Fatal(err)
 	}
-	return b.Bytes()
+	var first bytes.Buffer
+	if err := png.Encode(&first, out.Image[0]); err != nil {
+		log.Fatal(err)
+	}
+	return b.Bytes(), first.Bytes()
 }

@@ -1,4 +1,4 @@
-import { Retry, Runs, StartRun, StopRun } from '../wailsjs/go/main/App'
+import { ArchivedRuns, ArchiveRuns, Retry, Runs, StartRun, StopRun } from '../wailsjs/go/main/App'
 import { useCost } from './cost'
 import type { daemon, store } from '../wailsjs/go/models'
 import { questions } from './blocked'
@@ -70,14 +70,24 @@ export function workspace() {
     if (isLive(found)) layout.showWork()
     else layout.showSide()
   })
-  const chat = goalChat((text, id, done) => plan.start(text, id, 0, done), milestones.design)
+  const chat = goalChat((text, id, done) => plan.start(text, id, 0, done), milestones.design, () => {
+    // 새 대화: 처리가 끝난 카드를 치운다. 아직 할 일이 있는 카드는 남는다.
+    handled.delete(project)
+    leavePast()
+    lay()
+  })
   const views = cardViews(act)
   const review = reviewDialog(asks, (path, updated) => {
     if (path !== project) return
     adoptTask(updated)
     void refresh()
   }, () => { nextAttention() })
-  homeButton(() => { layout.home(); chat.home() })
+  homeButton(() => {
+    layout.home()
+    leavePast()
+    lay()
+    chat.home()
+  })
   updateDialog()
   sessionNotices()
   folderOpener()
@@ -90,7 +100,30 @@ export function workspace() {
     picked = next.id
     show(next, true)
     remember()
-  }, t => { reviewTask(t) })
+    chat.reveal('run' + next.id)
+  }, t => { reviewTask(t) }, async (ids, archived) => {
+    const path = project
+    await ArchiveRuns(path, ids, archived)
+    if (path !== project) return
+    if (archived && run && ids.includes(run.id)) picked = undefined
+    await Promise.all([refresh(), readArchived()])
+  })
+
+  // 지난 실행을 보던 것을 그만두고 진행 중인 실행으로 돌아간다.
+  function leavePast() {
+    picked = undefined
+    if (busy || !run || isLive(run) || run.state === 'draft') return
+    show(panelRun(runs), true)
+    remember()
+  }
+
+  async function readArchived() {
+    const path = project
+    try {
+      const old = path ? await ArchivedRuns(path) : []
+      if (path === project) list.archived(old ?? [])
+    } catch { /* 치운 목록을 못 읽어도 나머지는 그대로 쓴다 */ }
+  }
 
   // 결정 직후 받은 작업을 목록을 다시 읽기 전에 먼저 보인다.
   function adoptTask(updated?: store.TaskRow) {
@@ -404,6 +437,7 @@ export function workspace() {
         pendingFocus = undefined
         generation++
         runs = []
+        list.archived([])
         failure = ''
         asks.sync(project, workers.blocked(project))
         show(undefined, true)
@@ -416,7 +450,10 @@ export function workspace() {
       online = value
       review.ready(value)
       controls()
-      if (value) void refresh()
+      if (value) {
+        void refresh()
+        void readArchived()
+      }
       else generation++
     },
   }

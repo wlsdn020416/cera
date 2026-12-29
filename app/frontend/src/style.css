@@ -116,6 +116,15 @@ main { flex: 1; min-height: 0; display: flex; position: relative; }
 .task-list .side-title { display: block; overflow: hidden; text-overflow: ellipsis; }
 .task-list [data-run] > span:first-child, .task-list [data-goal] > span:first-child { flex: 1; font-weight: 400; }
 .task-list [aria-current=true] { background: var(--raised); border-color: var(--line); }
+#runs-tidy, #runs-archived { min-height: 28px; padding: 0 8px; font-size: 12px; font-weight: 400; color: var(--muted); background: none; border-color: transparent; }
+#runs-tidy:enabled:hover, #runs-archived:enabled:hover { color: var(--text); border-color: var(--line); }
+#runs-archived { flex: none; margin: 0 8px 8px; text-align: left; }
+#side .side-runs > #runs { flex: 1; }
+#archived { flex: 0 1 auto; max-height: 40%; border-top: 1px solid var(--line); }
+#archived > div { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 13px; }
+#archived > div > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#archived button { width: auto; flex: none; font-size: 12px; }
+.side-tasks .side-archive { color: var(--muted); }
 .need-mark { flex: none; font-size: 12px; color: var(--honey); }
 .need-mark:empty { display: none; }
 .side-tasks { margin: 0 0 6px 14px; border-left: 1px solid var(--line); padding-left: 4px; }

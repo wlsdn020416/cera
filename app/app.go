@@ -238,6 +238,18 @@ func (a *App) Runs(project string) ([]daemon.RunView, error) {
 	return out, err
 }
 
+// ArchivedRuns는 목록에서 치운 실행이다.
+func (a *App) ArchivedRuns(project string) ([]daemon.RunView, error) {
+	var out []daemon.RunView
+	err := a.call(time.Minute, "run.list", map[string]any{"project": project, "archived": true}, &out)
+	return out, err
+}
+
+// ArchiveRuns는 끝난 실행이나 초안을 목록에서 치우거나 되돌린다(기록은 남는다).
+func (a *App) ArchiveRuns(project string, runs []int64, archived bool) error {
+	return a.call(20*time.Second, "run.archive", map[string]any{"project": project, "runs": runs, "archived": archived}, nil)
+}
+
 // GoalChat은 목표를 다듬는 대화에 답한다. chat은 화면이 만든 대화 ID.
 func (a *App) GoalChat(project, chat string, messages []judge.ChatMessage) (daemon.ChatView, error) {
 	var out daemon.ChatView

@@ -576,6 +576,82 @@ test('로고는 팝업과 겹친 패널을 닫고 메인 대화로 가며, 처�
 const release = more => ({ version: '0.4.0', notes: '## 바뀐 점\n<img src=x onerror=alert(1)>[글](https://example.com/)', size: 20_000_000, page_url: '', installable: true, ...more })
 const update = more => ui.emit('cera:update', { current: '0.3.0', dev: false, auto_check: true, checking: false, checked_ms: 5, phase: '', received: 0, release: release(), ...more })
 
+test('답을 기다리다 지난 실행을 봐도 질문 바로 뒤에 답이 오고, 로고를 누르면 지난 실행이 사라진다', async () => {
+  const past = id => run({ id, title: '지난 ' + id, state: 'done', landed_commit: 'abcdef1234', tasks: [task(id * 10, { run_id: id, state: 'merged' })] })
+  const runs = [past(92), past(91)]
+  app.Runs = async () => runs
+  reload()
+  await until(() => window.document.querySelector('[data-run="91"]'), '지난 실행')
+  if (!$('chat-reset').hidden) $('chat-reset').click()
+  const pick = id => window.document.querySelector('[data-run="' + id + '"]').click()
+  const log = () => [...$('chat-log').children].map(n => n.dataset.card ?? n.dataset.role ?? n.id).filter(Boolean) // 앞 테스트의 질문 카드는 뺀다
+  let answer
+  app.GoalChat = () => new Promise(resolve => { answer = resolve })
+  type('prompt', '질문')
+  key($('prompt'), 'Enter')
+  await until(() => answer)
+  pick(91)
+  assert.deepEqual(log(), ['user', 'chat-status', 'run91'])
+  answer({ message: '답', goal: '', tokens: 1 })
+  await until(() => $('chat-status').hidden, '답')
+  assert.deepEqual(log(), ['user', 'assistant', 'run91'])
+
+  // 다른 실행에 갔다 오면 지난 자리가 아니라 맨 아래에 다시 보인다.
+  app.GoalChat = async () => ({ message: '둘째 답', goal: '', tokens: 1 })
+  pick(92)
+  type('prompt', '둘째')
+  key($('prompt'), 'Enter')
+  await until(() => log().filter(x => x === 'assistant').length === 2, '둘째 답')
+  pick(91)
+  assert.equal(log().at(-1), 'run91')
+
+  $('home').click()
+  assert.deepEqual(log(), ['user', 'assistant', 'user', 'assistant'])
+  $('chat-reset').click()
+  assert.deepEqual(log(), [])
+})
+
+test('끝난 실행은 한꺼번에, 초안은 하나씩 치우고, 치운 실행은 되돌린다', async () => {
+  const all = [
+    run({ id: 95, title: '초안', state: 'draft' }),
+    run({ id: 94, title: '안 합침', state: 'done' }),
+    run({ id: 93, title: '합침', state: 'done', landed_commit: 'abcdef1234' }),
+    run({ id: 92, title: '취소', state: 'cancelled' }),
+  ]
+  const away = new Set()
+  app.Runs = async () => all.filter(r => !away.has(r.id))
+  app.ArchivedRuns = async () => all.filter(r => away.has(r.id))
+  app.ArchiveRuns = async (_, ids, archived) => { for (const id of ids) archived ? away.add(id) : away.delete(id) }
+  const shown = () => [...$('runs').querySelectorAll('[data-run]')].map(n => Number(n.dataset.run))
+  reload()
+  await until(() => shown().length === 4)
+  assert.equal($('runs-archived').hidden, true)
+  $('runs-tidy').click()
+  await until(() => shown().length === 2 && !$('runs-archived').hidden, '치우기')
+  assert.deepEqual(shown(), [95, 94])
+  assert.equal($('runs-tidy').hidden, true)
+
+  window.document.querySelector('[data-run="95"]').click()
+  $('runs').querySelector('.side-archive').click()
+  await until(() => shown().length === 1)
+  assert.equal(window.document.querySelector('[data-card="run95"]'), null)
+  window.document.querySelector('[data-run="94"]').click()
+  assert.equal($('runs').querySelector('.side-archive'), null, '합치지 않은 실행을 치울 수 있다')
+
+  assert.equal($('runs-archived').textContent, '치운 실행 3')
+  $('runs-archived').click()
+  app.ArchiveRuns = async () => { throw new Error('끊김') }
+  $('archived').querySelector('button').click()
+  await until(() => $('runs-error').textContent === '끊김')
+  app.ArchiveRuns = async (_, ids) => ids.forEach(id => away.delete(id))
+  $('archived').querySelector('button').click()
+  await until(() => shown().includes(95), '되돌리기')
+  assert.equal($('runs-error').textContent, '')
+  app.Runs = app.ArchivedRuns = async () => []
+  reload()
+  await until(() => !shown().length)
+})
+
 test('업데이트 확인 실패는 설정에만 보인다', () => {
   update({ release: undefined, check_error: '확인 실패: 연결 없음' })
   assert.equal($('update-alert').hidden, true)

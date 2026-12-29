@@ -82,6 +82,7 @@ export function backend(overrides = {}) {
     Connect: async () => ({ daemon_version: '1', projects: ['/p/one', '/p/two'], project: '/p/one' }),
     State: async () => ({ seq: 1, hc: { connected: true, version: '1' }, workers: [] }),
     Runs: async () => [],
+    ArchivedRuns: async () => [],
     Goals: async () => [],
     Cost: async () => ({}),
     CheckSetup: async () => [{ id: 'git', name: 'git', state: 'ok', required: true, why: '' }],

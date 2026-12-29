@@ -39,14 +39,17 @@
         <p id="goal-list-error" role="alert"></p>
       </section>
       <section class="side-runs" aria-labelledby="side-runs-title">
-        <header><h2 id="side-runs-title">실행</h2></header>
+        <header><h2 id="side-runs-title">실행</h2><button id="runs-tidy" title="합치거나 취소한 실행을 목록에서 치웁니다" hidden>끝난 실행 치우기</button></header>
         <div id="runs" class="task-list"></div>
+        <p id="runs-error" role="alert"></p>
+        <button id="runs-archived" aria-expanded="false" aria-controls="archived" hidden></button>
+        <div id="archived" class="task-list" hidden></div>
       </section>
     </aside>
     <section id="center" aria-label="대화">
       <div id="no-project" hidden><button id="welcome-open"><span data-pixel="folder"></span>폴더 열기</button></div>
       <div id="chat">
-        <div id="chat-empty"><span data-bee></span><h2>무엇을 만들까요?</h2></div>
+        <div id="chat-empty"><picture><source media="(prefers-reduced-motion: reduce)" srcset="/src/assets/banner-still.png"><img src="/src/assets/banner.gif" alt="" width="960" height="240"></picture><h2>무엇을 만들까요?</h2></div>
         <div id="chat-log" role="log" aria-live="polite"></div>
         <div id="chat-status" class="message" role="status" hidden><span data-bee></span><p>답을 쓰는 중…</p></div>
         <div id="chat-draft" hidden>

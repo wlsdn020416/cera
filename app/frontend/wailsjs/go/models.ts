@@ -361,6 +361,7 @@ export namespace daemon {
 	    landed_into?: string;
 	    landed_commit?: string;
 	    landed_ms?: number;
+	    archived_ms?: number;
 	    tasks: store.TaskRow[];
 	
 	    static createFrom(source: any = {}) {
@@ -384,6 +385,7 @@ export namespace daemon {
 	        this.landed_into = source["landed_into"];
 	        this.landed_commit = source["landed_commit"];
 	        this.landed_ms = source["landed_ms"];
+	        this.archived_ms = source["archived_ms"];
 	        this.tasks = this.convertValues(source["tasks"], store.TaskRow);
 	    }
 	

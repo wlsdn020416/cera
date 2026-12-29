@@ -14,6 +14,14 @@ export function ArchiveGoal(arg1, arg2) {
   return window['go']['main']['App']['ArchiveGoal'](arg1, arg2);
 }
 
+export function ArchiveRuns(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ArchiveRuns'](arg1, arg2, arg3);
+}
+
+export function ArchivedRuns(arg1) {
+  return window['go']['main']['App']['ArchivedRuns'](arg1);
+}
+
 export function CancelUpdate() {
   return window['go']['main']['App']['CancelUpdate']();
 }

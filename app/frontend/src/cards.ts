@@ -1,9 +1,9 @@
 import { errorText } from './bridge'
-import type { Action, CardModel } from './state'
+import { isFinished, type Action, type CardModel } from './state'
 import { arrange, element } from './ui'
 
-/** 대화에 놓는 카드. live면 아직 할 일이 있다. */
-export interface Placed { id: string, node: HTMLElement, live: boolean }
+/** 대화에 놓는 카드. live면 아직 할 일이 있고, done이면 끝난 실행의 결과만 남은 카드다. */
+export interface Placed { id: string, node: HTMLElement, live: boolean, done?: boolean }
 
 interface View { node: HTMLElement, model: CardModel, busy: boolean, error: string, draw(): void }
 
@@ -79,7 +79,7 @@ export function cardViews(act: (card: CardModel, action: Action) => Promise<void
         if (view.model.state !== model.state) view.error = ''
         view.model = model
         view.draw()
-        return { id: model.key, node: view.node, live: model.actions.length > 0 }
+        return { id: model.key, node: view.node, live: model.actions.length > 0, done: isFinished(model.run) }
       })
     },
     ready(value: boolean) {

@@ -1,5 +1,6 @@
 import type { daemon, store } from '../wailsjs/go/models'
-import { runStatus, runTitle } from './state'
+import { errorText } from './bridge'
+import { canArchive, isFinished, runStatus, runTitle } from './state'
 import { arrange, byId, element, statusText } from './ui'
 
 interface Row { node: HTMLButtonElement, title: HTMLElement, status: HTMLElement, need: HTMLElement }
@@ -17,7 +18,8 @@ export function sideRow(): Row {
 }
 
 // 사이드바의 실행 목록. 고른 실행이 작업 패널에 없으면(초안, 지난 실행) 그 작업을 바로 아래에 펼친다.
-export function runList(choose: (run: daemon.RunView) => void, review: (task: store.TaskRow) => void) {
+// 끝난 실행과 초안은 목록에서 치울 수 있고, 치운 실행은 맨 아래에서 되돌린다. 기록은 지우지 않는다.
+export function runList(choose: (run: daemon.RunView) => void, review: (task: store.TaskRow) => void, archive: (runs: number[], archived: boolean) => Promise<void>) {
   const list = byId('runs')
   const rows = new Map<number, Row>()
   const tasks = element('div', undefined, 'side-tasks')
@@ -25,9 +27,52 @@ export function runList(choose: (run: daemon.RunView) => void, review: (task: st
   tasks.setAttribute('aria-label', '고른 실행의 작업')
   let drawn = ''
 
-  function showTasks(items: store.TaskRow[]) {
+  const tidy = byId<HTMLButtonElement>('runs-tidy')
+  const toggle = byId<HTMLButtonElement>('runs-archived')
+  const old = byId('archived')
+  const error = byId('runs-error')
+  let finished: number[] = []
+  let archived: daemon.RunView[] = []
+  let busy = false
+  let open = false
+
+  async function move(ids: number[], away: boolean) {
+    if (busy || !ids.length) return
+    busy = true
+    error.textContent = ''
+    tidy.disabled = true
+    try {
+      await archive(ids, away)
+    } catch (e) {
+      error.textContent = errorText(e)
+    } finally {
+      busy = tidy.disabled = false
+    }
+  }
+  tidy.onclick = () => void move(finished, true)
+  toggle.onclick = () => { open = !open; showArchived() }
+
+  function showArchived() {
+    toggle.hidden = !archived.length
+    toggle.textContent = '치운 실행 ' + archived.length
+    toggle.setAttribute('aria-expanded', String(open))
+    old.hidden = !open || !archived.length
+    old.replaceChildren(...archived.map(r => {
+      const row = element('div')
+      const title = element('span', runTitle(r))
+      title.title = '#' + r.id + ' ' + runTitle(r)
+      const back = element('button', '되돌리기')
+      back.setAttribute('aria-label', runTitle(r) + ' 되돌리기')
+      back.onclick = () => void move([r.id], false)
+      row.append(title, back)
+      return row
+    }))
+  }
+
+  function showTasks(run?: daemon.RunView) {
+    const items = run?.tasks ?? []
     // 바뀌지 않았으면 다시 만들지 않아 초점이 남는다.
-    const key = JSON.stringify(items)
+    const key = JSON.stringify([run?.id, run && canArchive(run), items])
     if (key === drawn) return
     drawn = key
     tasks.replaceChildren(...items.map(t => {
@@ -38,14 +83,26 @@ export function runList(choose: (run: daemon.RunView) => void, review: (task: st
       row.onclick = () => review(t)
       return row
     }))
+    if (run && canArchive(run)) {
+      const away = element('button', '목록에서 치우기', 'side-archive')
+      away.onclick = () => void move([run.id], true)
+      tasks.append(away)
+    }
   }
 
   return {
+    /** 치운 실행 목록을 바꾼다. */
+    archived(next: daemon.RunView[]) {
+      archived = next
+      showArchived()
+    },
     render(runs: daemon.RunView[], selected: number | undefined, shown: number | undefined, needs: Map<number, number>) {
       const ids = new Set(runs.map(r => r.id))
       for (const id of rows.keys()) if (!ids.has(id)) rows.delete(id)
       const nodes: HTMLElement[] = []
-      showTasks(runs.find(r => r.id === selected && r.id !== shown)?.tasks ?? [])
+      showTasks(runs.find(r => r.id === selected && r.id !== shown))
+      finished = runs.filter(isFinished).map(r => r.id)
+      tidy.hidden = !finished.length
       for (const r of runs) {
         let row = rows.get(r.id)
         if (!row) rows.set(r.id, row = sideRow())

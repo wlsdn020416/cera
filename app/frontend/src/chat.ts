@@ -29,7 +29,8 @@ const fresh = (): Session => ({ id: crypto.randomUUID(), messages: [], goal: '',
 
 // 메인 대화: 말로 주고받으며 계획에 쓸 목표를 정하고, 이후 실행의 카드도 같은 자리에 차례로 놓는다.
 // 대화는 프로젝트마다 하나씩 이 화면이 들고 있고, 말할 때마다 짧은 호출 한 번만 한다(띄워 두는 세션이 없다).
-export function goalChat(plan: (goal: string, chat: string, done: Done) => boolean, design: (goal: string, done: Done) => boolean) {
+// tidy는 새 대화를 시작할 때 끝난 카드를 치운다.
+export function goalChat(plan: (goal: string, chat: string, done: Done) => boolean, design: (goal: string, done: Done) => boolean, tidy: () => void) {
   const scroller = byId('chat')
   const log = byId('chat-log')
   const empty = byId('chat-empty')
@@ -53,7 +54,7 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
   function render() {
     input.state({ project: !!project, ready, busy: session.busy })
     stages.disabled = send.disabled = !ready || !project || session.busy || !session.goal.trim()
-    reset.hidden = !session.messages.length
+    reset.hidden = !session.messages.length && !placed.some(p => p.done)
     reset.title = '새 대화' + (session.tokens ? ' · 이 대화에 ' + session.tokens.toLocaleString('ko-KR') + ' 토큰을 썼습니다' : '')
     draft.hidden = !session.goal && !session.written
     empty.hidden = !!session.messages.length || !!placed.length
@@ -83,6 +84,7 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
   }
 
   // 말과 카드를 나온 순서대로 놓는다. 다시 할 일이 생긴 카드는 맨 아래로 온다.
+  // 답을 기다리는 동안 나온 카드는 질문과 답 사이에 끼지 않게 곧 올 답 뒤에 놓는다.
   function lay() {
     const count = session.messages.length
     const { marks } = session
@@ -90,7 +92,7 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
     for (const { id, live } of placed) {
       const mark = marks.get(id)
       if (!mark || (live && !mark.live)) {
-        marks.set(id, { after: count, order: ++order, live })
+        marks.set(id, { after: count + (session.busy ? 1 : 0), order: ++order, live })
         added = true
       } else mark.live = live
     }
@@ -100,7 +102,12 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
       for (const { node, mark } of sorted) if (Math.min(mark.after, count) === index) nodes.push(node)
     }
     put(0)
-    session.messages.forEach((m, i) => { nodes.push(rowOf(m)); put(i + 1) })
+    session.messages.forEach((m, i) => {
+      nodes.push(rowOf(m))
+      if (session.busy && i === count - 1) nodes.push(status)
+      put(i + 1)
+    })
+    if (!session.busy) log.after(status)
     arrange(log, nodes)
     return added
   }
@@ -111,6 +118,8 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
     render()
     scroller.scrollTop = scroller.scrollHeight
   }
+
+  const atBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60
 
   // 적던 글을 덮어쓰지 않고 돌려놓는다.
   function giveBack(path: string, text: string) {
@@ -155,10 +164,14 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
     mine.busy = false
     if (mine !== session) return
     const caret = document.activeElement === goal ? goal.selectionStart : undefined
+    // 기다리는 동안 다른 곳을 보고 있으면 화면을 옮기지 않는다.
+    const follow = atBottom()
+    const top = scroller.scrollTop
     draw()
+    if (!follow) scroller.scrollTop = top
     if (caret !== undefined) goal.setSelectionRange(caret, caret)
     // 긴 답은 처음부터 읽게 한다.
-    const row = answered ? rows.get(mine.messages[mine.messages.length - 1]) : undefined
+    const row = answered && follow ? rows.get(mine.messages[mine.messages.length - 1]) : undefined
     if (row) scroller.scrollTop = row.offsetTop - 12
   }
 
@@ -169,6 +182,7 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
     sessions.set(path, next)
     if (path === project) {
       session = next
+      tidy()
       draw()
     }
   }
@@ -239,9 +253,16 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
       scroller.scrollTop = scroller.scrollHeight
       input.focus()
     },
+    /** 사이드바에서 고른 실행의 카드를 보인다. 할 일이 없는 카드는 지난 자리가 아니라 맨 아래로 옮긴다. */
+    reveal(id: string) {
+      const card = placed.find(p => p.id === id)
+      if (!card) return
+      if (!card.live && session.marks.delete(id)) lay()
+      card.node.scrollIntoView({ block: 'nearest' })
+    },
     /** 실행·작업·질문 카드를 대화에 놓는다. 지난 말을 읽는 중이면 화면을 움직이지 않는다. */
     place(cards: Placed[]) {
-      const bottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60
+      const bottom = atBottom()
       placed = cards
       const added = lay()
       render()
