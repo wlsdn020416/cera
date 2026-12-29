@@ -8,6 +8,7 @@ import { goalChat } from './chat'
 import { folderOpener, projectRemover } from './folder'
 import { goalsDialog } from './goals'
 import { hive } from './hive'
+import { homeButton } from './home'
 import { landDialog } from './land'
 import { menu, panels } from './layout'
 import { notify } from './notify'
@@ -21,6 +22,7 @@ import { runList } from './side'
 import { attention, beePlace, cards, isLive, panelRun, runStatus, type Action, type Attention, type CardModel } from './state'
 import { terminalBar } from './terminal'
 import { byId } from './ui'
+import { updateDialog } from './update'
 import { workerList, type Recipient } from './workers'
 
 export function workspace() {
@@ -75,6 +77,8 @@ export function workspace() {
     adoptTask(updated)
     void refresh()
   }, () => { nextAttention() })
+  homeButton(() => { layout.home(); chat.home() })
+  updateDialog()
   sessionNotices()
   folderOpener()
   projectRemover()
@@ -213,7 +217,7 @@ export function workspace() {
       const rk = project + '|run|' + r.id
       const before = seen.get(rk)
       if (before !== undefined && before !== r.state && r.state === 'done') {
-        notify('done:' + rk, '실행 #' + r.id + ' 완료', '모든 작업이 병합됐습니다. ' + (r.base_branch || 'main') + '에 합칠 수 있습니다.')
+        notify('done:' + rk, '실행 #' + r.id + ' 완료', (r.base_branch || 'main') + '에 합칠 수 있습니다.')
       }
       seen.set(rk, r.state)
       const active = r.state === 'running' || r.state === 'paused'
@@ -242,7 +246,7 @@ export function workspace() {
     tasks.forEach((t, i) => {
       if (t.terminal) known.add(t.terminal)
       if (t.state === 'merged') return
-      targets.push({ project, task: t.id, address: t.terminal, label: '일벌 ' + (i + 1) + ' · ' + t.agent + ' · ' + t.title })
+      targets.push({ project, task: t.id, address: t.terminal, label: '작업 ' + (i + 1) + ' · ' + t.agent + ' · ' + t.title })
     })
     const merged = !other && task?.state === 'merged'
     targets.push(...workers.others(project, known))
@@ -264,7 +268,7 @@ export function workspace() {
     recipient.value = target ? String(index) : ''
     recipient.title = target?.label || ''
     recipient.disabled = !targets.length
-    terminal.select(target?.address, target?.label, merged ? '병합이 끝나 작업자 터미널을 정리했습니다. 작업 기록은 검토 팝업의 기록 탭에 있습니다.' : undefined, target?.session)
+    terminal.select(target?.address, target?.label, merged ? '병합 후 터미널을 정리했습니다. 기록은 작업의 [기록] 탭에 있습니다.' : undefined, target?.session)
   }
 
   function render() {
@@ -328,7 +332,7 @@ export function workspace() {
     void refresh()
   }
 
-  // 정찰벌 창에서 고친 초안을 반영한다. 고른 실행과 작업은 그대로 둔다.
+  // 계획 창에서 고친 초안을 반영한다. 고른 실행과 작업은 그대로 둔다.
   function updateRun(path: string, result: daemon.RunView) {
     if (project !== path) return
     generation++ // 저장하기 전에 읽기 시작한 목록이 새 계획을 덮지 않게 한다

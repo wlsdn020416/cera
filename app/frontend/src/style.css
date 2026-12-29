@@ -78,6 +78,12 @@ svg { width: 100%; shape-rendering: crispEdges; }
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
+/* 로고. 팝업 안의 복제본은 위쪽 줄의 로고와 같은 자리(여백 10 + 사이드바 버튼 32 + 간격 12)에 겹친다. */
+.home { height: 39px; flex: none; padding: 0 4px 0 0; gap: 6px; border: 0; background: none; color: var(--honey); font: 700 21px/1.55 var(--font-ui); letter-spacing: -.6px; }
+.home:enabled:hover { background: none; color: var(--wax); }
+dialog > .home { position: fixed; left: 54px; top: 0; }
+#update-alert { flex: none; color: var(--scout); border-color: #34585a; }
+#update-alert[data-failed=true] { color: var(--red); border-color: var(--red); }
 .icon { height: 28px; min-width: 32px; padding: 0 8px; flex: none; }
 .icon [data-pixel] { color: inherit; width: 14px; }
 .icon[aria-expanded=true] { color: var(--honey); border-color: #f5a62366; }

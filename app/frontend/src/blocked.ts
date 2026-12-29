@@ -146,7 +146,7 @@ export function questions() {
         const old = before.find(q => q.project === project && same(q.worker, w))
         if (old) return old
         const q: Asked = { id: 'ask' + ++serial, project, worker: w, busy: false, error: '', views: new Set() }
-        notify('blocked:' + q.id, '작업자가 답을 기다립니다 · ' + w.label, (kinds[w.kind] || '확인을 기다립니다') + (w.msg ? '\n' + w.msg : ''))
+        notify('blocked:' + q.id, '답변 필요 · ' + w.label, (kinds[w.kind] || '확인을 기다립니다') + (w.msg ? '\n' + w.msg : ''))
         return q
       })
       for (const q of before) {

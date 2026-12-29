@@ -10,7 +10,7 @@ const runStates = new Map([['draft', '계획 확인 전'], ['queued', '시작 �
 
 interface Card { id: number, title: HTMLInputElement, goal: HTMLTextAreaElement, when: HTMLTextAreaElement, deps: Set<Card>, locked: boolean }
 
-// 사이드바의 큰 목표 목록과 큰 목표 창: 정찰벌이 단계로 나누고, 사람이 고쳐 확정하고, 단계마다 따로 계획한다.
+// 사이드바의 큰 목표 목록과 큰 목표 창: 단계로 나누고, 사람이 고쳐 확정하고, 단계마다 따로 계획한다.
 // 진행률은 데몬이 DB에서 센 값이라 토큰을 쓰지 않는다. 다음 단계를 저절로 시작하지 않는다.
 export function goalsDialog(planStage: (stage: number, title: string) => boolean, showRun: (id: number) => void) {
   // 적던 큰 목표와 고치던 단계는 닫거나 바뀌어도 들고 있다가 다시 열면 이어서 보여 준다.
@@ -107,7 +107,7 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
 
   function view() {
     const g = goal()
-    if (!g) return body.replaceChildren(element('p', '큰 목표를 단계로 나누고, 단계마다 계획해서 진행합니다.', 'hint'))
+    if (!g) return body.replaceChildren(element('p', '단계로 나누고, 단계마다 계획해 실행합니다.', 'hint'))
     const head = element('div', undefined, 'goal-head')
     const bar = element('progress')
     bar.max = g.stages.length || 1
@@ -146,7 +146,7 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
     }
     body.replaceChildren(head)
     if (g.summary) body.append(element('p', g.summary, 'goal-summary'))
-    if (g.state === 'draft') body.append(element('p', '아직 확정하지 않은 초안입니다. [단계 고치기]에서 확인하고 확정하세요.', 'goal-draft'))
+    if (g.state === 'draft') body.append(element('p', '초안입니다. [단계 고치기]에서 확정하세요.', 'goal-draft'))
     body.append(list)
   }
 
@@ -157,7 +157,7 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
     files.append(small('📄 참고 문서 넣기', () => void choose()))
     for (const path of docs) files.append(small(base(path) + ' ✕', () => { docs = docs.filter(d => d !== path); render() }))
     body.replaceChildren(label, text, files,
-      element('p', '정찰벌은 코드를 직접 읽지 않습니다. 기획서나 설계 문서를 넣으면 단계가 정확해집니다. 문서 내용만큼 토큰을 더 씁니다.', 'hint'))
+      element('p', '코드는 읽지 않습니다. 기획서나 설계 문서를 넣으면 더 정확하지만 토큰을 더 씁니다.', 'hint'))
   }
 
   function card(s?: daemon.StageView): Card {
@@ -301,7 +301,7 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
   submit.onclick = () => {
     const path = project
     if (mode === 'new') {
-      void work('정찰벌이 단계를 나누고 있습니다. 1분 정도 걸릴 수 있습니다.', async () => {
+      void work('단계를 나누는 중… (1분 정도 소요)', async () => {
         const g = await DesignGoal(path, text.value.trim(), docs, crypto.randomUUID())
         handed?.(true, '')
         handed = undefined

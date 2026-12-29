@@ -1,5 +1,5 @@
 /* 검토 팝업: 왼쪽은 변경·보고·지시·기록, 오른쪽은 작업 정보와 리뷰 결과, 결정 버튼. */
-#review { width: min(1080px, 95vw); height: 92vh; max-height: none; overflow: hidden; }
+#review { width: min(1080px, 95vw); height: min(92vh, 100vh - 84px); overflow: hidden; }
 #review[open] { display: flex; flex-direction: column; }
 #review > header { flex: none; padding: 9px 12px 9px 18px; border-bottom: 1px solid var(--line); }
 #review > header h2 { color: var(--text); font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -162,6 +162,7 @@ dialog {
   width: min(500px, 85vw); padding: 0; color: var(--text); background: var(--raised);
   border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 22px 70px #0008;
 }
+dialog { max-height: calc(100vh - 84px); } /* 위쪽 줄의 로고를 가리지 않는다 */
 dialog::backdrop { background: #080704ae; }
 dialog header, dialog footer { padding: 12px 20px; background: var(--surface); }
 dialog h2 { color: var(--scout); font-size: 17px; }
@@ -200,7 +201,7 @@ dialog footer button { padding: 7px 16px; }
 
 /* 설정 팝업. 구역을 바꿔도 크기가 그대로다. */
 dialog.wide { width: min(720px, 92vw); }
-#settings-body { padding: 14px 20px; height: 60vh; overflow: auto; }
+#settings-body { padding: 14px 20px; height: min(60vh, 100vh - 230px); overflow: auto; }
 #settings-body > [role=tabpanel] { display: grid; gap: 12px; }
 #settings-body fieldset { margin: 0; padding: 8px 12px 10px; border: 1px solid var(--line); border-radius: 8px; }
 #settings-body legend { padding: 0 6px; color: var(--honey); font-weight: 600; }
@@ -221,6 +222,16 @@ dialog.wide { width: min(720px, 92vw); }
 #land-error { color: #ff8a7a; white-space: pre-wrap; }
 #land-dialog footer { gap: 8px; }
 #confirm-land:enabled, #save-settings:enabled { background: var(--scout); border-color: var(--scout); color: #0e1414; font-weight: 600; }
+
+/* 업데이트 */
+#update-version { font-weight: 600; }
+#update-notes { max-height: 34vh; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--base); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; user-select: text; }
+#update-progress { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 13px; color: var(--scout); }
+#update-progress progress { grid-column: 1 / -1; width: 100%; }
+#update-warning { color: var(--honey); font-size: 13px; }
+#update-dialog [role=alert]:empty { display: none; }
+#update-install:enabled { background: var(--scout); border-color: var(--scout); color: #0e1414; font-weight: 600; }
+.status-row .opt { margin-top: 6px; }
 
 /* 폴더 열기 · 목록에서 빼기 */
 .form-body { padding: 16px 20px; display: grid; gap: 10px; max-height: 64vh; overflow: auto; }

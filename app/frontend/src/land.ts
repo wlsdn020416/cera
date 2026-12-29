@@ -53,8 +53,8 @@ export function landDialog(refresh: () => Promise<void>) {
           ...(p.resolving ? [] : (p.conflict_files ?? []).map(path => '충돌: ' + path)),
           ...(p.dirty ?? []).map(path => '커밋 안 된 파일: ' + path),
         )
-        if (!sync.hidden) lines.push('→ "main 받아와 충돌 풀기"를 누르면 Claude 작업자가 실행 worktree에서 충돌을 풉니다. main은 건드리지 않습니다.')
-        if (p.resolving) lines.push('해결 작업자 터미널은 설정의 터미널 목록에 있는 "충돌 해결 #' + run + '"입니다. 작업자가 물으면 대화에 카드로 보입니다.')
+        if (!sync.hidden) lines.push('[main 받아와 충돌 풀기]는 Claude가 실행 worktree에서 풉니다. main은 바뀌지 않습니다.')
+        if (p.resolving) lines.push('진행 상황은 설정의 [터미널]에서 "충돌 해결 #' + run + '"을 열어 확인하세요.')
       }
       error.textContent = lines.join('\n')
     } catch (e) {
@@ -72,8 +72,8 @@ export function landDialog(refresh: () => Promise<void>) {
       const r = await SyncRun(project, run, 'claude')
       void refresh()
       if (r.already) await load(r.target + ' 최신 내용이 이미 들어 있습니다.')
-      else if (!r.conflicts?.length) await load(r.target + ' 최신 내용을 충돌 없이 받아왔습니다. 이제 합칠 수 있습니다.')
-      else await load('충돌 ' + r.conflicts.length + '개를 Claude 작업자가 푸는 중입니다: ' + r.conflicts.join(', '))
+      else if (!r.conflicts?.length) await load(r.target + ' 최신 내용을 충돌 없이 받아왔습니다.')
+      else await load('충돌 ' + r.conflicts.length + '개 푸는 중: ' + r.conflicts.join(', '))
     } catch (e) {
       error.textContent = errorText(e)
       pending(false)
@@ -86,7 +86,7 @@ export function landDialog(refresh: () => Promise<void>) {
     pending(true)
     try {
       await AbortSync(project, run)
-      await load('받아오던 병합을 취소했습니다. 해결 작업자 터미널은 직접 닫아 주세요.')
+      await load('받아오던 병합을 취소했습니다. 충돌 해결 터미널은 직접 닫으세요.')
     } catch (e) {
       error.textContent = errorText(e)
       pending(false)

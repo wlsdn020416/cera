@@ -93,6 +93,7 @@ export function backend(overrides = {}) {
     TaskDetail: async (_, id) => ({ spec: '지시 ' + id, reports: [], events: [] }),
     TaskDiff: async () => ({ files: [], stat: '', diff: '' }),
     LandPreview: async () => ({ target: 'main', branch: 'b', commits: [], files: [], stat: '' }),
+    UpdateStatus: async () => ({ current: '0.3.0', dev: false, auto_check: true, checking: false, checked_ms: 0, phase: '', received: 0 }),
     ...overrides,
   }
   return {
@@ -111,6 +112,14 @@ export function backend(overrides = {}) {
 export async function openApp(app) {
   const html = (await readFile(root + 'index.html', 'utf8')).replace(/<script type="module".*<\/script>/, '')
   const ui = await page(html, app)
+  // 앱이 보내는 이벤트 흉내. 연 주소는 urls에 남는다.
+  const listeners = new Map()
+  ui.urls = []
+  ui.emit = (name, data) => listeners.get(name)?.(data)
+  ui.window.runtime = {
+    EventsOnMultiple(name, callback) { listeners.set(name, callback); return () => listeners.delete(name) },
+    BrowserOpenURL: url => ui.urls.push(url),
+  }
   const { startBridge } = await ui.load('/src/bridge.ts')
   const { workspace } = await ui.load('/src/runs.ts')
   const { setupDialog } = await ui.load('/src/setup.ts')

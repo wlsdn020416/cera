@@ -1,7 +1,7 @@
 import { Cost } from '../wailsjs/go/main/App'
 import type { daemon, store } from '../wailsjs/go/models'
 
-// 설정의 꿀통(작업자 토큰)·밀랍통(판단 호출 토큰). 고른 실행의 데몬 측정(cost.get) 값을 그대로 보여 준다.
+// 설정의 작업·판단 토큰. 고른 실행의 데몬 측정(cost.get) 값을 그대로 보여 준다.
 const fmt = new Intl.NumberFormat('ko-KR')
 
 function compact(n: number) {
@@ -41,8 +41,8 @@ function show(v?: daemon.CostView, error?: string) {
   if (!c) {
     root.setAttribute('aria-disabled', 'true')
     note.textContent = error || '측정된 실행이 없습니다'
-    paint(honey, '꿀통 · 작업', 0, 0, '')
-    paint(wax, '밀랍통 · 조율', 0, 0, '')
+    paint(honey, '작업', 0, 0, '')
+    paint(wax, '판단', 0, 0, '')
     return
   }
   root.removeAttribute('aria-disabled')
@@ -52,10 +52,10 @@ function show(v?: daemon.CostView, error?: string) {
     ? ` · Codex 한도: ${Math.round(v.limits.primary_window_min / 60)}시간 ${v.limits.primary_percent}%, 주간 ${v.limits.weekly_percent}%`
     : '')
   const detail = (t: store.Tokens, kind: string) =>
-    `${kind}\n전체 ${fmt.format(t.total)} 토큰\n캐시 아닌 입력 ${fmt.format(t.input)}, 출력 ${fmt.format(t.output)}\n` +
+    `${kind}\n전체 ${fmt.format(t.total)} 토큰\n입력(캐시 제외) ${fmt.format(t.input)}, 출력 ${fmt.format(t.output)}\n` +
     `캐시 읽기 ${fmt.format(t.cache_read)}, 캐시 쓰기 ${fmt.format(t.cache_write)}`
-  paint(honey, '꿀통 · 작업', h, pct(h), detail(c.honey, `작업자 세션 ${c.honey.calls}개`))
-  paint(wax, '밀랍통 · 조율', w, pct(w), detail(c.wax, `판단 호출 ${c.wax.calls}번`))
+  paint(honey, '작업', h, pct(h), detail(c.honey, `세션 ${c.honey.calls}개`))
+  paint(wax, '판단', w, pct(w), detail(c.wax, `호출 ${c.wax.calls}번`))
 }
 
 async function refreshCost() {
