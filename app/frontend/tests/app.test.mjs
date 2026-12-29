@@ -617,6 +617,8 @@ test('끝난 실행은 한꺼번에, 초안은 하나씩 치우고, 치운 실�
     run({ id: 94, title: '안 합침', state: 'done' }),
     run({ id: 93, title: '합침', state: 'done', landed_commit: 'abcdef1234' }),
     run({ id: 92, title: '취소', state: 'cancelled' }),
+    run({ id: 91, title: '멈춤', state: 'paused' }),
+    run({ id: 90, title: '멈췄지만 도는 중', state: 'paused', tasks: [task(900, { state: 'working' })] }),
   ]
   const away = new Set()
   app.Runs = async () => all.filter(r => !away.has(r.id))
@@ -624,21 +626,27 @@ test('끝난 실행은 한꺼번에, 초안은 하나씩 치우고, 치운 실�
   app.ArchiveRuns = async (_, ids, archived) => { for (const id of ids) archived ? away.add(id) : away.delete(id) }
   const shown = () => [...$('runs').querySelectorAll('[data-run]')].map(n => Number(n.dataset.run))
   reload()
-  await until(() => shown().length === 4)
+  await until(() => shown().length === 6)
   assert.equal($('runs-archived').hidden, true)
   $('runs-tidy').click()
-  await until(() => shown().length === 2 && !$('runs-archived').hidden, '치우기')
-  assert.deepEqual(shown(), [95, 94])
+  await until(() => shown().length === 4 && !$('runs-archived').hidden, '치우기')
+  assert.deepEqual(shown(), [95, 94, 91, 90])
   assert.equal($('runs-tidy').hidden, true)
 
   window.document.querySelector('[data-run="95"]').click()
   $('runs').querySelector('.side-archive').click()
-  await until(() => shown().length === 1)
+  await until(() => shown().length === 3)
   assert.equal(window.document.querySelector('[data-card="run95"]'), null)
   window.document.querySelector('[data-run="94"]').click()
   assert.equal($('runs').querySelector('.side-archive'), null, '합치지 않은 실행을 치울 수 있다')
 
-  assert.equal($('runs-archived').textContent, '치운 실행 3')
+  window.document.querySelector('[data-run="90"]').click()
+  assert.equal($('runs').querySelector('.side-archive'), null, '도는 작업이 있는데 치울 수 있다')
+  window.document.querySelector('[data-run="91"]').click()
+  $('runs').querySelector('.side-archive').click()
+  await until(() => shown().length === 2)
+
+  assert.equal($('runs-archived').textContent, '치운 실행 4')
   $('runs-archived').click()
   app.ArchiveRuns = async () => { throw new Error('끊김') }
   $('archived').querySelector('button').click()

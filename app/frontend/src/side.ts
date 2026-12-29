@@ -69,8 +69,9 @@ export function runList(choose: (run: daemon.RunView) => void, review: (task: st
     }))
   }
 
-  function showTasks(run?: daemon.RunView) {
-    const items = run?.tasks ?? []
+  // inPanel이면 작업은 작업 패널에 있으므로 치우기만 보인다.
+  function showTasks(run: daemon.RunView | undefined, inPanel: boolean) {
+    const items = inPanel ? [] : run?.tasks ?? []
     // 바뀌지 않았으면 다시 만들지 않아 초점이 남는다.
     const key = JSON.stringify([run?.id, run && canArchive(run), items])
     if (key === drawn) return
@@ -100,7 +101,7 @@ export function runList(choose: (run: daemon.RunView) => void, review: (task: st
       const ids = new Set(runs.map(r => r.id))
       for (const id of rows.keys()) if (!ids.has(id)) rows.delete(id)
       const nodes: HTMLElement[] = []
-      showTasks(runs.find(r => r.id === selected && r.id !== shown))
+      showTasks(runs.find(r => r.id === selected), selected === shown)
       finished = runs.filter(isFinished).map(r => r.id)
       tidy.hidden = !finished.length
       for (const r of runs) {

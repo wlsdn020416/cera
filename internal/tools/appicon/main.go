@@ -1,6 +1,6 @@
 // appicon은 앱 상단의 픽셀 꿀벌(app/frontend/src/sprites.ts)로 앱 아이콘과 README 배너를 그린다.
 //
-//	go run ./internal/tools/appicon   # app/build/appicon.png, app/build/windows/icon.ico, docs/banner.gif, app/frontend/src/assets/banner*
+//	go run ./internal/tools/appicon   # app/build/appicon.png, app/build/windows/icon.ico, docs/banner.gif, app/frontend/src/assets/{hero,honeycomb}*
 //
 // macOS의 icns는 wails build가 appicon.png로 만든다.
 package main
@@ -122,10 +122,11 @@ func main() {
 		}),
 	}
 	assets := filepath.Join("app", "frontend", "src", "assets")
-	moving, still := banner()
-	files[filepath.Join("docs", "banner.gif")] = moving
-	files[filepath.Join(assets, "banner.gif")] = moving
-	files[filepath.Join(assets, "banner-still.png")] = still // 움직임을 줄인 화면용
+	files[filepath.Join("docs", "banner.gif")], _ = banner(false)
+	moving, still := banner(true)
+	files[filepath.Join(assets, "hero.gif")] = moving
+	files[filepath.Join(assets, "hero-still.png")] = still // 움직임을 줄인 화면용
+	files[filepath.Join(assets, "honeycomb.png")] = honeycomb()
 	for path, data := range files {
 		if err := os.WriteFile(path, data, 0o644); err != nil {
 			log.Fatal(err)

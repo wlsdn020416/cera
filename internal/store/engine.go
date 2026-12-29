@@ -246,12 +246,13 @@ func (s *Store) MarkLanded(ctx context.Context, id int64, into, commit string, d
 }
 
 // ArchiveRuns는 실행을 목록에서 치우거나 되돌린다. 기록은 그대로 남는다.
-// 진행 중이거나 아직 합치지 않은 실행이 섞여 있으면 하나도 치우지 않고 ErrStale.
+// 진행 중이거나(멈췄어도 도는 작업이 있으면 포함) 모두 마치고 아직 합치지 않은 실행이 섞여 있으면 하나도 치우지 않고 ErrStale.
 func (s *Store) ArchiveRuns(ctx context.Context, ids []int64, archived bool) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		q, ms := `UPDATE runs SET archived_ms = ? WHERE id = ?`, int64(0)
 		if archived {
-			q += ` AND (state IN ('draft','cancelled') OR landed_commit != '')`
+			q += ` AND (state IN ('draft','cancelled') OR landed_commit != '' OR (state = 'paused' AND NOT EXISTS (
+				SELECT 1 FROM tasks WHERE run_id = runs.id AND state IN ('dispatched','working','testing','merging'))))`
 			ms = time.Now().UnixMilli()
 		}
 		for _, id := range ids {
