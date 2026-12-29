@@ -5,7 +5,7 @@
 **Claude Code와 Codex에 코딩 작업을 나눠 맡기고, 결과를 검토해 합치는 데스크톱 앱과 CLI입니다.**
 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-f5a623)
-![Windows 10+ 시험 중](https://img.shields.io/badge/Windows%2010%2B-시험%20중-ad6518)
+![Windows 10+](https://img.shields.io/badge/Windows-10%2B-ad6518)
 ![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-4a3314)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
 
@@ -22,7 +22,7 @@
 
 **macOS 13 이상** — [Cera.dmg 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.1.0/Cera.dmg) (v0.1.0 사전 릴리스)
 
-**Windows 10 이상 (시험 중)** — [Cera-amd64-installer.exe 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.1.0/Cera-amd64-installer.exe) (v0.1.0 사전 릴리스)
+**Windows 10 이상** — [Cera-amd64-installer.exe 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.1.0/Cera-amd64-installer.exe) (v0.1.0 사전 릴리스)
 
 macOS에서는 `Cera.dmg`를 열어 Cera를 Applications로 옮긴 뒤 Applications에서 켭니다. Windows에서는 설치파일을 실행합니다. Go, Node.js, Wails는 필요 없습니다. 직접 만들려면 [설치파일 만들기](#설치파일-만들기)를 보세요.
 
@@ -35,7 +35,7 @@ macOS에서는 `Cera.dmg`를 열어 Cera를 Applications로 옮긴 뒤 Applicati
 
 인증서로 서명하지 않은 앱이라 처음 열 때 보안 경고가 나옵니다. [경고를 넘기는 방법](docs/manual.md#설치파일로-설치)을 확인하세요.
 
-> macOS는 Apple Silicon에서 설치와 실행을 확인했습니다. Windows 설치파일은 macOS에서 교차 빌드했으며 설치와 실행은 아직 확인하지 못했습니다. Intel Mac에서의 실행도 확인하지 못했습니다.
+> Apple Silicon Mac에서 설치와 실행을, Windows PC에서 설치를 확인했습니다. Intel Mac에서는 아직 확인하지 못했습니다.
 
 ## 빠른 시작
 
