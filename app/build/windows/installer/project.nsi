@@ -30,6 +30,18 @@ Unicode true
 ####
 ## !define REQUEST_EXECUTION_LEVEL "admin"            # Default "admin"  see also https://nsis.sourceforge.io/Docs/Chapter4.html
 ####
+## The default app name would be Cera.exe, which is the same file as the bundled CLI (cera.exe) on Windows.
+!define PRODUCT_EXECUTABLE "cera-app.exe"
+!define CERA_CLI "cera.exe"
+## Install for the current user only: no administrator prompt, and the installer can always reach the
+## user's own daemon to stop it. scripts/build-windows.ps1 passes the same values through wails.
+!ifndef WAILS_INSTALL_SCOPE
+  !define WAILS_INSTALL_SCOPE "user"
+!endif
+!ifndef REQUEST_EXECUTION_LEVEL
+  !define REQUEST_EXECUTION_LEVEL "user"
+!endif
+####
 ## Include the wails tools
 ####
 !include "wails_tools.nsh"
@@ -81,20 +93,77 @@ OutFile "..\..\bin\${INFO_PROJECTNAME}-${ARCH}-installer.exe" # Name of the inst
 !else
   InstallDir "$PROGRAMFILES64\${INFO_COMPANYNAME}\${INFO_PRODUCTNAME}"
 !endif # Default installing folder ($PROGRAMFILES is Program Files folder).
+!if "${WAILS_INSTALL_SCOPE}" == "user"
+  InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation" # Reinstall over the previous folder.
+!endif
 ShowInstDetails show # This will always show the installation details.
 
 Function .onInit
    !insertmacro wails.checkArchitecture
 FunctionEnd
 
+## Windows locks running executables. Before replacing or deleting them, ask the user to close the app
+## (it would start the daemon again), then stop the daemon and wait until cera.exe is released.
+## Agents keep running in hc; the daemon picks them up again when Cera starts.
+!macro CERA_RELEASE_FILES UN
+Function ${UN}ceraReleaseFiles
+    Push $R0
+    Push $R1
+
+  checkApp:
+    IfFileExists "$INSTDIR\${PRODUCT_EXECUTABLE}" 0 stopDaemon
+    ClearErrors
+    FileOpen $R0 "$INSTDIR\${PRODUCT_EXECUTABLE}" a # Fails while the app is running. Does not change the file.
+    IfErrors appRunning
+    FileClose $R0
+    Goto stopDaemon
+  appRunning:
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Cera is running. Close the Cera window and click Retry." /SD IDCANCEL IDRETRY checkApp
+    Goto locked
+
+  stopDaemon:
+    IfFileExists "$INSTDIR\${CERA_CLI}" 0 released
+    DetailPrint "Stopping the Cera daemon"
+    nsExec::Exec /TIMEOUT=15000 '"$INSTDIR\${CERA_CLI}" daemon stop'
+    Pop $R0
+    StrCpy $R1 0
+  waitDaemon: # The daemon closes its connection shortly before the process ends.
+    ClearErrors
+    FileOpen $R0 "$INSTDIR\${CERA_CLI}" a
+    IfErrors daemonRunning
+    FileClose $R0
+    Goto released
+  daemonRunning:
+    Sleep 500
+    IntOp $R1 $R1 + 1
+    IntCmp $R1 20 0 waitDaemon 0
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$INSTDIR\${CERA_CLI} is still in use. Close programs that use it and click Retry." /SD IDCANCEL IDRETRY stopDaemon
+
+  locked:
+    SetErrorLevel 2
+    Abort "Cera is still running. Nothing was changed."
+
+  released:
+    ClearErrors
+    Pop $R1
+    Pop $R0
+FunctionEnd
+!macroend
+!insertmacro CERA_RELEASE_FILES ""
+!insertmacro CERA_RELEASE_FILES "un."
+
 Section
     !insertmacro wails.setShellContext
 
+    Call ceraReleaseFiles
+
+    # Downloads and installs WebView2 when it is missing. If that fails (offline), the app offers it again at startup.
     !insertmacro wails.webview2runtime
 
     SetOutPath $INSTDIR
 
     !insertmacro wails.files
+    File "/oname=${CERA_CLI}" "..\..\bin\cli\cera.exe" # Built by scripts/build-windows.ps1
 
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
@@ -103,14 +172,21 @@ Section
     !insertmacro wails.associateCustomProtocols
 
     !insertmacro wails.writeUninstaller
+    !if "${WAILS_INSTALL_SCOPE}" == "user"
+        WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+    !endif
 SectionEnd
 
 Section "uninstall"
     !insertmacro wails.setShellContext
 
-    RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
+    Call un.ceraReleaseFiles
 
-    RMDir /r $INSTDIR
+    RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath. Settings in $AppData\cera are kept.
+
+    # Delete only what was installed: the user may have chosen a folder that holds other files.
+    Delete "$INSTDIR\${PRODUCT_EXECUTABLE}"
+    Delete "$INSTDIR\${CERA_CLI}"
 
     Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
     Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
@@ -119,4 +195,7 @@ Section "uninstall"
     !insertmacro wails.unassociateCustomProtocols
 
     !insertmacro wails.deleteUninstaller
+
+    SetOutPath $TEMP # A folder in use as the working directory cannot be removed.
+    RMDir "$INSTDIR"
 SectionEnd

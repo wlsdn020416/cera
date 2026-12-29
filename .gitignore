@@ -1,6 +1,8 @@
 # 빌드 결과
 /bin/
+/dist/
 app/build/bin/
+app/build/windows/installer/tmp/
 app/frontend/dist/
 app/frontend/node_modules/
 app/frontend/wailsjs/

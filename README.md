@@ -2,7 +2,39 @@
 
 Cera는 Claude Code와 Codex에 코딩 작업을 나눠 맡기는 데스크톱 앱과 CLI입니다. 정찰벌이 목표를 작업으로 나누고, 일벌이 각자 분리된 Git worktree에서 코드를 수정합니다. 사용자는 작업별 변경 내용을 검토하고 승인한 결과를 시작 브랜치에 합칩니다.
 
-## 설치와 빌드
+## 설치파일로 설치
+
+Go, Node.js, Wails 없이 쓸 수 있습니다. Git, hc, Claude Code, Codex, skillshare는 들어 있지 않으며, 처음 켤 때 **환경 점검**에서 확인합니다. 인증서로 서명하지 않아 처음 한 번 보안 경고가 나옵니다. 직접 만들었거나 믿을 수 있는 곳에서 받은 파일만 여세요.
+
+**macOS 13 이상** — `Cera.dmg`를 열고 Cera를 Applications로 끌어다 놓은 뒤, dmg가 아니라 Applications에서 켭니다. 막히면 **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 누르거나 터미널에서 다음을 실행합니다.
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Cera.app
+```
+
+**Windows 10 이상** — `Cera-amd64-installer.exe`를 실행합니다. SmartScreen 경고가 나오면 **추가 정보 → 실행**을 누릅니다. 관리자 권한 없이 현재 사용자에게만 설치합니다. WebView2가 없으면 설치 중에 내려받으므로 인터넷 연결이 필요합니다.
+
+- 앱 안에 든 CLI는 macOS에서 `/Applications/Cera.app/Contents/MacOS/cera`, Windows에서 `%LocalAppData%\Programs\Cera\cera.exe`입니다. PATH에는 넣지 않습니다.
+- 다시 설치하거나 지우기 전에 Cera 창을 닫으세요. Windows 설치 프로그램은 데몬을 스스로 멈춥니다. macOS에서는 위 CLI로 `daemon stop`을 실행한 뒤 앱을 바꾸거나 지웁니다.
+- 앱을 지워도 설정과 프로젝트의 `.cera` 기록은 남습니다.
+
+## 설치파일 만들기
+
+Go 1.26 이상, Node.js와 npm, Wails v2 CLI가 필요합니다. 결과는 `dist/`에 생기고 버전은 `app/wails.json`의 `productVersion`을 따릅니다. 각 운영체제에서 만드세요.
+
+macOS에서는 Xcode Command Line Tools도 필요합니다. Apple Silicon과 Intel을 함께 담은 `dist/Cera.dmg`가 나옵니다.
+
+```sh
+bash scripts/build-macos.sh
+```
+
+Windows에서는 [NSIS](https://nsis.sourceforge.io/) 3도 필요합니다. `dist\Cera-amd64-installer.exe`가 나옵니다. ARM용은 끝에 `-Arch arm64`를 붙입니다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+```
+
+## 개발 환경
 
 Git, Go 1.26 이상, Node.js와 npm, Wails v2 CLI, herdr-core(`hc`)가 필요합니다. Herdr 앱은 선택 사항입니다. 계획과 작업에 사용할 Claude Code(`claude`)와 Codex(`codex`)를 설치하고 각 CLI에서 로그인하세요. 기본 충돌 해결 작업자는 Claude입니다.
 

@@ -21,7 +21,13 @@ func testPath(t *testing.T) string {
 	if runtime.GOOS == "windows" {
 		return fmt.Sprintf(`\\.\pipe\cera-test-%d-%d`, os.Getpid(), time.Now().UnixNano())
 	}
-	return filepath.Join(t.TempDir(), "cera.sock")
+	// t.TempDir()은 macOS에서 유닉스 소켓 경로 제한(104바이트)을 넘을 수 있다.
+	dir, err := os.MkdirTemp("/tmp", "cera-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return filepath.Join(dir, "cera.sock")
 }
 
 func TestServerClientRoundTrip(t *testing.T) {
