@@ -363,6 +363,8 @@ export namespace daemon {
 	    landed_ms?: number;
 	    archived_ms?: number;
 	    tasks: store.TaskRow[];
+	    target_branch: string;
+	    target_checked_out: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new RunView(source);
@@ -387,6 +389,8 @@ export namespace daemon {
 	        this.landed_ms = source["landed_ms"];
 	        this.archived_ms = source["archived_ms"];
 	        this.tasks = this.convertValues(source["tasks"], store.TaskRow);
+	        this.target_branch = source["target_branch"];
+	        this.target_checked_out = source["target_checked_out"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -602,6 +606,74 @@ export namespace daemon {
 
 export namespace engine {
 	
+	export class BranchChoice {
+	    mode: string;
+	    name: string;
+	    current: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BranchChoice(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.name = source["name"];
+	        this.current = source["current"];
+	    }
+	}
+	export class BranchOption {
+	    name: string;
+	    checked_out: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new BranchOption(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.checked_out = source["checked_out"];
+	    }
+	}
+	export class BranchView {
+	    current: string;
+	    detached: boolean;
+	    commit: string;
+	    branches: BranchOption[];
+	    suggested: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BranchView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.current = source["current"];
+	        this.detached = source["detached"];
+	        this.commit = source["commit"];
+	        this.branches = this.convertValues(source["branches"], BranchOption);
+	        this.suggested = source["suggested"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class PlanEdit {
 	    check?: string;
 	    op: string;

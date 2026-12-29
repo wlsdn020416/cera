@@ -9,7 +9,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/daemon"
 )
 
-// cera sync <실행> [--agent claude|codex|none] [--abort]: main 최신 내용을 실행 브랜치로 받아온다.
+// cera sync <실행> [--agent claude|codex|none] [--abort]: 합칠 브랜치의 최신 내용을 실행 브랜치로 받아온다.
 // 충돌이 나면 실행 worktree에 해결 작업자를 띄운다(기본 claude).
 func cmdSync(args []string) error {
 	agent, abort := "claude", false
