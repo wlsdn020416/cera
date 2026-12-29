@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/wlsdn020416/cera/internal/claudeinv"
+	"github.com/wlsdn020416/cera/internal/quota"
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
@@ -381,6 +382,7 @@ func (e *Engine) agentArgv(t store.TaskRow, lang string) ([]string, string, erro
 		extra, s := claudeWorkerArgs(ws, claudeinv.Load(claudeinv.Home(), e.cfg.Root), e.cfg.CeraExe)
 		argv = append(argv, extra...)
 		if s != "" {
+			s = withStatusLine(s, quota.StatusLine(e.cfg.CeraExe, claudeinv.Home(), e.cfg.Root, t.Worktree))
 			argv = append(argv, "--settings", s)
 		}
 		argv = append(argv, "--add-dir", filepath.Dir(t.SpecPath), e.ceraDir("feedback"), e.ceraDir("checks"))
@@ -576,6 +578,15 @@ func (e *Engine) workerState(ctx context.Context, t store.TaskRow, w Worker) {
 	if _, err := e.st.UpdateTask(ctx, t.ID, *c); err == nil {
 		e.notify()
 		e.Kick()
+		if in(c.To, StFailed, StInterrupted, StLimited) {
+			e.workerDone(t)
+		}
+	}
+}
+
+func (e *Engine) workerDone(t store.TaskRow) {
+	if e.cfg.WorkerDone != nil {
+		e.cfg.WorkerDone(t.Agent)
 	}
 }
 
@@ -740,6 +751,9 @@ func (e *Engine) applyReport(ctx context.Context, t store.TaskRow, in store.Repo
 	}
 	e.notify()
 	e.Kick()
+	if to != StBlocked {
+		e.workerDone(t)
+	}
 	msg := "보고를 받았습니다."
 	if to == StReported {
 		msg = "보고를 받았습니다. 검사를 시작합니다."

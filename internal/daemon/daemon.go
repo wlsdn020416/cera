@@ -19,6 +19,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/engine"
 	"github.com/wlsdn020416/cera/internal/envsetup"
 	"github.com/wlsdn020416/cera/internal/hc"
+	"github.com/wlsdn020416/cera/internal/quota"
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
@@ -38,6 +39,7 @@ type Daemon struct {
 	started time.Time
 	stop    context.CancelFunc
 	gate    Gate // 진행 중인 긴 요청
+	quota   *quota.Service
 
 	mu         sync.Mutex
 	hcc        *hc.Client
@@ -81,7 +83,7 @@ func New(cfg Config) *Daemon {
 	if cfg.Logger == nil {
 		cfg.Logger = log.New(os.Stderr, "cera daemon: ", log.LstdFlags)
 	}
-	return &Daemon{cfg: cfg, log: cfg.Logger, terms: map[string]hc.Terminal{}, projects: map[string]*store.Store{}, subs: map[*api.Conn]*subscription{}, sent: newRecent(512), engines: map[string]*engine.Engine{}}
+	return &Daemon{cfg: cfg, log: cfg.Logger, quota: quota.New(quota.Config{Dir: cfg.Home, Version: cfg.Version, Logger: cfg.Logger, Log: meterLimits.get}), terms: map[string]hc.Terminal{}, projects: map[string]*store.Store{}, subs: map[*api.Conn]*subscription{}, sent: newRecent(512), engines: map[string]*engine.Engine{}}
 }
 
 // DefaultHome은 데몬 설정 폴더다. CERA_HOME으로 바꿀 수 있다.
@@ -112,6 +114,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return fmt.Errorf("listen %s: %w", d.cfg.Socket, err)
 	}
 	defer l.Close()
+	defer d.quota.Close() // 조회하려고 띄운 프로세스를 남기지 않는다
 	ctx, d.stop = context.WithCancel(ctx)
 	defer d.stop()
 	d.mu.Lock()

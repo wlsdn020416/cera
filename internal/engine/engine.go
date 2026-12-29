@@ -136,6 +136,7 @@ type Finding struct {
 // Config는 프로젝트별 엔진 설정이다(.cera/config.json에서 덮어쓴다).
 type Config struct {
 	AgentSettings    func() agents.Settings `json:"-"`
+	WorkerDone       func(agent string)     `json:"-"` // 작업자가 일을 끝냈거나 멈췄을 때. 바로 돌아와야 한다
 	AutoMergeChecked bool                   `json:"-"`
 	Root             string                 `json:"-"`
 	CeraExe          string                 `json:"-"` // 작업자가 cera report에 쓸 실행 파일 경로

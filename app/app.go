@@ -16,6 +16,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/engine"
 	"github.com/wlsdn020416/cera/internal/envsetup"
 	"github.com/wlsdn020416/cera/internal/judge"
+	"github.com/wlsdn020416/cera/internal/quota"
 	"github.com/wlsdn020416/cera/internal/skillshare"
 	"github.com/wlsdn020416/cera/internal/store"
 	"github.com/wlsdn020416/cera/internal/update"
@@ -240,6 +241,20 @@ func (a *App) AgentSettings() (agents.Settings, error) {
 
 func (a *App) SetAgentSettings(settings agents.Settings) error {
 	return a.call(15*time.Second, "agents.set", settings, nil)
+}
+
+// Quota는 데몬이 보관한 Claude와 Codex의 사용 한도다. 새로 조회하지 않는다.
+func (a *App) Quota() ([]quota.Agent, error) {
+	var out []quota.Agent
+	err := a.call(15*time.Second, "quota.get", nil, &out)
+	return out, err
+}
+
+// RefreshQuota는 Codex를 조회한 뒤 전체 사용 한도를 돌려준다. force가 아니면 5분 동안 보관한 값을 쓴다.
+func (a *App) RefreshQuota(force bool) ([]quota.Agent, error) {
+	var out []quota.Agent
+	err := a.call(20*time.Second, "quota.refresh", map[string]any{"force": force}, &out)
+	return out, err
 }
 
 // Language는 화면에서 고른 값(system, ko, en)을 돌려준다.

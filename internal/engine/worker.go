@@ -123,6 +123,20 @@ func claudeWorkerArgs(ws WorkerSettings, inv claudeinv.Inventory, ceraExe string
 	return args, string(b)
 }
 
+// withStatusLine은 --settings JSON에 statusLine을 넣는다. 만들 수 없으면 사용자의 원래 설정이 그대로 쓰인다.
+func withStatusLine(settings string, line map[string]any) string {
+	var set map[string]any
+	if line == nil || json.Unmarshal([]byte(settings), &set) != nil {
+		return settings
+	}
+	set["statusLine"] = line
+	b, err := json.Marshal(set)
+	if err != nil {
+		return settings
+	}
+	return string(b)
+}
+
 // withPermissionMode는 실행 명령의 --permission-mode 값을 바꾼다(없으면 붙인다).
 func withPermissionMode(argv []string, mode string) []string {
 	for i, a := range argv {

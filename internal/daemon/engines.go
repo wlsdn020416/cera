@@ -51,6 +51,7 @@ func (d *Daemon) engineFor(ctx context.Context, project string) (string, *engine
 	cfg.WorkerFile = d.workerFile()
 	cfg.Language = d.resolvedLanguage
 	cfg.AgentSettings = d.agentSettings
+	cfg.WorkerDone = d.workerDone
 	if err != nil {
 		return "", nil, api.Errorf("bad_config", "%v", err)
 	}

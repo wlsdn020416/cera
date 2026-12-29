@@ -60,6 +60,8 @@ func main() {
 		err = cmdTask(args)
 	case "report":
 		err = cmdReport(args)
+	case "statusline": // Claude 작업자가 부르는 내부 명령(--settings의 statusLine)
+		os.Exit(cmdStatusLine(args, os.Stdin, os.Stdout, os.Stderr))
 	case "send":
 		err = cmdSend(args)
 	case "approve":
