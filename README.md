@@ -6,7 +6,7 @@ Cera는 Claude Code와 Codex에 코딩 작업을 나눠 맡기는 데스크톱 �
 
 Go, Node.js, Wails 없이 쓸 수 있습니다. Git, hc, Claude Code, Codex, skillshare는 들어 있지 않으며, 처음 켤 때 **환경 점검**에서 확인합니다. 인증서로 서명하지 않아 처음 한 번 보안 경고가 나옵니다. 직접 만들었거나 믿을 수 있는 곳에서 받은 파일만 여세요.
 
-**macOS 12 이상** — `Cera.dmg`를 열고 Cera를 Applications로 끌어다 놓은 뒤, dmg가 아니라 Applications에서 켭니다. 막히면 **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 누르거나 터미널에서 다음을 실행합니다.
+**macOS 13 이상** — `Cera.dmg`를 열고 Cera를 Applications로 끌어다 놓은 뒤, dmg가 아니라 Applications에서 켭니다. 막히면 **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 누르거나 터미널에서 다음을 실행합니다.
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/Cera.app
