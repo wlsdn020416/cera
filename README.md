@@ -7,6 +7,7 @@
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-f5a623)
 ![Windows 10+ 시험 중](https://img.shields.io/badge/Windows%2010%2B-시험%20중-ad6518)
 ![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-4a3314)
+[![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
 
 [설치](#설치) · [빠른 시작](#빠른-시작) · [CLI](#cera-cli) · [사용 설명서](docs/manual.md)
 
@@ -127,6 +128,6 @@ cd app && wails dev
 
 <div align="center">
 
-Made with Claude Code & Codex
+[MIT License](LICENSE) · Made with Claude Code & Codex
 
 </div>
