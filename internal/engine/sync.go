@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// 대상 브랜치(보통 main)가 실행 중에 바뀌어 합칠 때 충돌하면, main의 최신 내용을 실행 브랜치로 받아온다.
+// 대상 브랜치가 실행 중에 바뀌어 합칠 때 충돌하면, 그 브랜치의 최신 내용을 실행 브랜치로 받아온다.
 // 충돌이 나면 실행 worktree에 병합을 진행 중으로 남겨 두고(데몬이 해결 작업자를 띄운다), 작업자가 커밋하면
-// 실행 브랜치가 main을 포함하게 되어 앞으로 감기로 합칠 수 있다. 대상 브랜치는 건드리지 않는다.
+// 실행 브랜치가 대상 브랜치를 포함하게 되어 앞으로 감기로 합칠 수 있다. 대상 브랜치는 건드리지 않는다.
 
 // Syncer는 받아오기를 지원하는 Git 어댑터다.
 type Syncer interface {
@@ -77,6 +77,9 @@ func (e *Engine) SyncRun(ctx context.Context, runID int64) (SyncResult, error) {
 		out.Branch = runBranch(runID)
 	}
 	if out.Target, err = landTarget(ctx, l, run.BaseBranch); err != nil {
+		return out, err
+	}
+	if err := e.checkTarget(ctx, out.Target); err != nil {
 		return out, err
 	}
 	if err := e.git.EnsureWorktree(ctx, out.Worktree, out.Branch); err != nil {

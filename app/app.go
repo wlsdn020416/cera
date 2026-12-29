@@ -292,6 +292,20 @@ func (a *App) StartPlannedRun(project string, run int64, auto bool) (daemon.RunV
 	return out, err
 }
 
+// Branches는 고를 수 있는 로컬 브랜치와 지금 체크아웃된 브랜치다. run이 초안이면 새 브랜치 이름도 제안한다(0이면 생략).
+func (a *App) Branches(project string, run int64) (engine.BranchView, error) {
+	var out engine.BranchView
+	err := a.call(30*time.Second, "branch.list", map[string]any{"project": project, "run": run}, &out)
+	return out, err
+}
+
+// StartRunOnBranch는 합칠 브랜치를 골라 계획을 확정하고 실행한다. 브랜치를 쓸 수 없으면 오류이고 계획은 초안으로 남는다.
+func (a *App) StartRunOnBranch(project string, run int64, auto bool, branch engine.BranchChoice) (daemon.RunView, error) {
+	var out daemon.RunView
+	err := a.call(time.Minute, "run.start", map[string]any{"project": project, "run": run, "auto_merge": auto, "branch": branch}, &out)
+	return out, err
+}
+
 // StartRun은 계획을 확정하고 실행한다. StopRun은 새 배정을 멈춘다.
 func (a *App) StartRun(project string, run int64) (daemon.RunView, error) {
 	var out daemon.RunView
@@ -311,7 +325,7 @@ func (a *App) Land(project string, run int64, cleanup bool, key string) (daemon.
 	return out, err
 }
 
-// SyncRun은 main 최신 내용을 실행 브랜치로 받아온다. 충돌이면 agent로 해결 작업자를 띄운다.
+// SyncRun은 합칠 브랜치의 최신 내용을 실행 브랜치로 받아온다. 충돌이면 agent로 해결 작업자를 띄운다.
 func (a *App) SyncRun(project string, run int64, agent string) (daemon.SyncResult, error) {
 	var out daemon.SyncResult
 	err := a.call(2*time.Minute, "run.sync", map[string]any{"project": project, "run": run, "agent": agent}, &out)

@@ -103,6 +103,7 @@ type Judge interface {
 // PlanDraft는 계획 판단의 결과다.
 type PlanDraft struct {
 	Summary string
+	Branch  string // 새 브랜치 이름 제안(없을 수 있다)
 	Tasks   []store.NewTask
 }
 
@@ -293,6 +294,7 @@ func (e *Engine) Kick() {
 func (e *Engine) Loop(ctx context.Context) {
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
+	e.continueStarts(ctx)
 	for {
 		if err := e.Step(ctx); err != nil && ctx.Err() == nil {
 			e.log.Printf("step: %v", err)
@@ -381,6 +383,11 @@ func (e *Engine) CreatePlanFor(ctx context.Context, goal, brief string) (store.R
 	if err := e.st.ClaimPlanJudgment(ctx, run.ID, planStart); err != nil {
 		e.log.Printf("run %d: plan usage: %v", run.ID, err)
 	}
+	if name := strings.TrimSpace(draft.Branch); name != "" { // 쓸 수 있는지는 보여 줄 때 본다
+		if err := e.st.SetBranchSuggestion(ctx, run.ID, name); err != nil {
+			e.log.Printf("run %d: branch suggestion: %v", run.ID, err)
+		}
+	}
 	for _, t := range rows {
 		if err := e.writeSpec(t); err != nil {
 			return run, rows, err
@@ -398,11 +405,24 @@ func (e *Engine) AcceptPlan(ctx context.Context, runID int64) (store.Run, error)
 // AcceptWithPolicy는 최초 계획 확정과 병합 정책 저장을 같은 트랜잭션으로 처리한다.
 // 중복된 시작 요청이나 일시 정지 후 재개로는 이미 고른 정책을 바꾸지 않는다.
 func (e *Engine) AcceptWithPolicy(ctx context.Context, runID int64, auto bool) (store.Run, error) {
+	return e.AcceptOnBranch(ctx, runID, auto, nil)
+}
+
+// AcceptOnBranch는 합칠 브랜치까지 정해 계획을 확정한다. choice가 nil이면 브랜치를 고르지 않은 요청이다.
+// 브랜치를 쓸 수 없으면 *BranchError를 돌려주고 초안으로 남긴다. 이미 확정된 실행의 브랜치는 바꾸지 않는다.
+func (e *Engine) AcceptOnBranch(ctx context.Context, runID int64, auto bool, choice *BranchChoice) (store.Run, error) {
+	choice, err := choice.normalize()
+	if err != nil {
+		return store.Run{}, err
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	run, err := e.st.Run(ctx, runID)
-	if err != nil || run.State != "draft" {
+	if err != nil {
 		return run, err
+	}
+	if run.State != "draft" {
+		return run, choice.matches(run)
 	}
 	tasks, err := e.st.RunTasks(ctx, runID)
 	if err != nil {
@@ -413,7 +433,21 @@ func (e *Engine) AcceptWithPolicy(ctx context.Context, runID int64, auto bool) (
 			return run, err
 		}
 	}
-	err = e.st.SetRun(ctx, runID, []string{"draft"}, "queued", map[string]any{"auto_merge": auto}, map[string]any{"auto_merge": auto})
+	fields, data := map[string]any{"auto_merge": auto}, map[string]any{"auto_merge": auto}
+	undo := func() {}
+	if choice != nil {
+		pick, err := e.pickBranch(ctx, run, *choice)
+		if err != nil {
+			return run, err
+		}
+		fields["base_branch"], fields["base_commit"] = pick.name, pick.sha
+		data["base_branch"], data["new_branch"] = pick.name, choice.Mode == BranchNew
+		undo = pick.undo
+	}
+	err = e.st.SetRun(ctx, runID, []string{"draft"}, "queued", fields, data)
+	if err != nil {
+		undo()
+	}
 	if err != nil && !errors.Is(err, store.ErrStale) {
 		return store.Run{}, err
 	}
@@ -436,6 +470,11 @@ func (e *Engine) StartRun(ctx context.Context, runID int64) (store.Run, error) {
 		return run, errors.New("plan is not accepted yet")
 	case "done", "cancelled":
 		return run, fmt.Errorf("run %d is %s", runID, run.State)
+	}
+	if run.State == "queued" && run.BaseBranch != "" {
+		if err := e.checkQueuedBranch(ctx, run); err != nil {
+			return run, err
+		}
 	}
 	base, branch := run.BaseCommit, run.Branch
 	if branch == "" {

@@ -14,7 +14,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
-// 실행 결과를 대상 브랜치(보통 main)에 합치기. 설계: docs/02-설계.md "main에 합치기".
+// 실행 결과를 대상 브랜치에 합치기. 설계: docs/02-설계.md "main에 합치기".
 
 // LandCommit은 합칠 커밋 한 개다.
 type LandCommit struct {
@@ -35,7 +35,7 @@ type LandPreview struct {
 	ConflictFiles []string     `json:"conflict_files"` // 합치면 충돌하는 파일(있으면 합칠 수 없음)
 	Dirty         []string     `json:"dirty"`          // 대상 브랜치가 체크아웃된 폴더의 커밋 안 된 변경(있으면 합칠 수 없음)
 	CheckedOutAt  string       `json:"checked_out_at"` // 대상 브랜치가 체크아웃된 폴더(없으면 빈 값)
-	Resolving     bool         `json:"resolving"`      // main 최신 내용을 받아와 충돌을 푸는 중
+	Resolving     bool         `json:"resolving"`      // 대상 브랜치의 최신 내용을 받아와 충돌을 푸는 중
 	Worktree      string       `json:"worktree"`       // 실행 worktree
 	Blocked       string       `json:"blocked"`        // 합칠 수 없는 이유(한국어 한 줄). 빈 값이면 합칠 수 있음
 }
@@ -115,7 +115,7 @@ type SyncResult struct {
 }
 
 func (d *Daemon) syncRoutes(s *api.Server) {
-	// run.sync {project, run, agent}: main 최신 내용을 실행 브랜치로 받아온다. 충돌이 나면 agent(claude|codex)로
+	// run.sync {project, run, agent}: 대상 브랜치의 최신 내용을 실행 브랜치로 받아온다. 충돌이 나면 agent(claude|codex)로
 	// 실행 worktree에 해결 작업자 터미널을 띄운다(agent가 비면 띄우지 않는다).
 	s.Handle("run.sync", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
 		var in struct {

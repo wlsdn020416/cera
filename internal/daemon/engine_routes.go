@@ -14,6 +14,10 @@ import (
 type RunView struct {
 	store.Run
 	Tasks []store.TaskRow `json:"tasks"`
+	// TargetBranch는 결과를 합칠 브랜치다(합쳤으면 합친 브랜치). 아직 정하지 않은 초안은 빈 값.
+	TargetBranch string `json:"target_branch"`
+	// TargetCheckedOut이면 그 브랜치가 어느 작업 폴더에 열려 있어 합칠 때 그 폴더의 파일도 바뀐다.
+	TargetCheckedOut bool `json:"target_checked_out"`
 }
 
 type projectParams struct {
@@ -22,6 +26,8 @@ type projectParams struct {
 	Run       int64  `json:"run"`
 	Task      int64  `json:"task"`
 	Key       string `json:"key"`
+	// Branch는 run.start에서 합칠 브랜치 선택이다. 없으면 지금 체크아웃된 브랜치를 쓴다(예전 방식).
+	Branch *engine.BranchChoice `json:"branch,omitempty"`
 }
 
 func storeErr(err error) error {
@@ -32,6 +38,10 @@ func storeErr(err error) error {
 }
 
 func (d *Daemon) runView(ctx context.Context, e *engine.Engine, st *store.Store, id int64) (RunView, error) {
+	return runViewAt(ctx, st, id, e.Heads(ctx))
+}
+
+func runViewAt(ctx context.Context, st *store.Store, id int64, heads engine.Heads) (RunView, error) {
 	r, err := st.Run(ctx, id)
 	if err != nil {
 		return RunView{}, storeErr(err)
@@ -46,7 +56,9 @@ func (d *Daemon) runView(ctx context.Context, e *engine.Engine, st *store.Store,
 			tasks[i].SpecBody = nil
 		}
 	}
-	return RunView{Run: r, Tasks: tasks}, err
+	v := RunView{Run: r, Tasks: tasks}
+	v.TargetBranch, v.TargetCheckedOut = heads.Target(r)
+	return v, err
 }
 
 // withEngine은 params에서 프로젝트를 찾아 엔진과 저장소를 넘긴다.
@@ -135,36 +147,52 @@ func (d *Daemon) engineRoutes(s *api.Server) {
 		return in.Concurrency, nil
 	}))
 
-	runOp := func(op func(context.Context, *engine.Engine, int64, *bool) (store.Run, error)) api.Handler {
+	runOp := func(op func(context.Context, *engine.Engine, projectParams) (store.Run, error)) api.Handler {
 		return d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
 			var in projectParams
-			_ = decode(p, &in)
+			if err := decode(p, &in); err != nil {
+				return nil, err
+			}
 			if in.Run == 0 {
 				return nil, api.Errorf("bad_params", "run is required")
 			}
-			if _, err := op(ctx, e, in.Run, in.AutoMerge); err != nil {
+			if _, err := op(ctx, e, in); err != nil {
+				var bad *engine.BranchError
+				if errors.As(err, &bad) {
+					return nil, api.Errorf("bad_branch", "%v", err)
+				}
 				return nil, api.Errorf("run_failed", "%v", storeErr(err))
 			}
 			return d.runView(ctx, e, st, in.Run)
 		})
 	}
-	s.Handle("plan.accept", runOp(func(ctx context.Context, e *engine.Engine, id int64, auto *bool) (store.Run, error) {
-		return e.AcceptPlan(ctx, id)
+	s.Handle("plan.accept", runOp(func(ctx context.Context, e *engine.Engine, in projectParams) (store.Run, error) {
+		return e.AcceptPlan(ctx, in.Run)
 	}))
-	s.Handle("run.start", runOp(func(ctx context.Context, e *engine.Engine, id int64, auto *bool) (store.Run, error) {
-		var err error
-		if auto == nil {
-			_, err = e.AcceptPlan(ctx, id)
-		} else {
-			_, err = e.AcceptWithPolicy(ctx, id, *auto)
+	// run.start {project, run, auto_merge, branch}: 계획을 확정하고 시작한다. branch는 {mode, name, current}(engine.BranchChoice).
+	// 브랜치를 쓸 수 없으면 bad_branch 오류이고 계획은 초안으로 남는다.
+	s.Handle("run.start", runOp(func(ctx context.Context, e *engine.Engine, in projectParams) (store.Run, error) {
+		auto := e.Config().AutoMergeChecked
+		if in.AutoMerge != nil {
+			auto = *in.AutoMerge
 		}
-		if err != nil {
+		if _, err := e.AcceptOnBranch(ctx, in.Run, auto, in.Branch); err != nil {
 			return store.Run{}, err
 		}
-		return e.StartRun(ctx, id)
+		return e.StartRun(ctx, in.Run)
 	}))
-	s.Handle("run.stop", runOp(func(ctx context.Context, e *engine.Engine, id int64, auto *bool) (store.Run, error) {
-		return e.StopRun(ctx, id)
+	s.Handle("run.stop", runOp(func(ctx context.Context, e *engine.Engine, in projectParams) (store.Run, error) {
+		return e.StopRun(ctx, in.Run)
+	}))
+
+	// branch.list {project, run}: 고를 수 있는 로컬 브랜치, 지금 브랜치, run(선택)의 새 브랜치 이름 제안.
+	s.Handle("branch.list", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		var in projectParams
+		if err := decode(p, &in); err != nil {
+			return nil, err
+		}
+		v, err := e.Branches(ctx, in.Run)
+		return v, storeErr(err)
 	}))
 
 	// run.list {project, archived}: 최근 실행과 작업. archived면 목록에서 치운 것만.
@@ -179,7 +207,7 @@ func (d *Daemon) engineRoutes(s *api.Server) {
 		if err := decode(p, &in); err != nil {
 			return nil, err
 		}
-		out := []RunView{}
+		out, heads := []RunView{}, e.Heads(ctx)
 		for _, r := range runs {
 			if (r.ArchivedMs != 0) != in.Archived {
 				continue
@@ -187,7 +215,7 @@ func (d *Daemon) engineRoutes(s *api.Server) {
 			if len(out) >= 20 {
 				break
 			}
-			v, err := d.runView(ctx, e, st, r.ID)
+			v, err := runViewAt(ctx, st, r.ID, heads)
 			if err != nil {
 				return nil, err
 			}

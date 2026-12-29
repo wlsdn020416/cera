@@ -10,7 +10,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
-// 실행 결과를 대상 브랜치(실행을 시작한 브랜치, 보통 main)에 합치기.
+// 실행 결과를 대상 브랜치(고른 브랜치, 고르지 않았으면 실행을 시작한 브랜치)에 합치기.
 // 사람이 누를 때만 한다(엔진이 스스로 하지 않는다).
 
 var (
@@ -65,6 +65,7 @@ type LandPreview struct {
 	Resolving     bool // 실행 worktree에서 받아온 병합의 충돌을 푸는 중
 	Worktree      string
 	Blocked       string
+	targetGone    bool
 }
 
 // LandDone은 합친 결과다.
@@ -85,7 +86,7 @@ func (e *Engine) lander() (Lander, error) {
 	return l, nil
 }
 
-// landTarget은 합칠 대상 브랜치다: 실행을 시작한 브랜치, 기록이 없으면(예전 실행) 지금 체크아웃된 브랜치.
+// landTarget은 합칠 대상 브랜치다: 고르거나 실행을 시작한 브랜치, 기록이 없으면(예전 실행) 지금 체크아웃된 브랜치.
 func landTarget(ctx context.Context, l Lander, baseBranch string) (string, error) {
 	if baseBranch != "" {
 		return baseBranch, nil
@@ -125,6 +126,10 @@ func (e *Engine) LandPreview(ctx context.Context, runID int64) (LandPreview, err
 			return p, nil
 		}
 	}
+	if err := e.checkTarget(ctx, p.Target); err != nil {
+		p.Blocked, p.targetGone = err.Error(), true
+		return p, nil
+	}
 	c, err := l.PlanLand(ctx, p.Target, p.Branch)
 	if err != nil {
 		return p, err
@@ -151,7 +156,7 @@ func (e *Engine) LandPreview(ctx context.Context, runID int64) (LandPreview, err
 	switch {
 	case p.Blocked != "":
 	case p.Resolving:
-		p.Blocked = "main 최신 내용을 받아와 충돌을 푸는 중입니다. 해결 작업자가 병합을 커밋하면 합칠 수 있습니다."
+		p.Blocked = fmt.Sprintf("%s 최신 내용을 받아와 충돌을 푸는 중입니다. 해결 작업자가 병합을 커밋하면 합칠 수 있습니다.", p.Target)
 	case len(p.ConflictFiles) > 0:
 		p.Blocked = fmt.Sprintf("%s 브랜치와 충돌하는 파일이 있어 합칠 수 없습니다. %s에서 먼저 충돌을 풀어 주세요.", p.Target, p.Branch)
 	case len(p.Dirty) > 0:
@@ -180,7 +185,7 @@ func (e *Engine) Land(ctx context.Context, runID int64, cleanup bool) (LandDone,
 	switch {
 	case run.State != "done":
 		return done, ErrLandState
-	case p.Target == "":
+	case p.Target == "", p.targetGone:
 		return done, errors.New(p.Blocked)
 	case p.Resolving:
 		return done, errors.New(p.Blocked)
@@ -236,6 +241,9 @@ func (e *Engine) cleanupRun(ctx context.Context, l Lander, runID int64, branch, 
 	}
 	names = append(names, branch)
 	for _, b := range names {
+		if !internalBranch(b) { // 사용자의 브랜치는 지우지 않는다
+			continue
+		}
 		if l.DeleteMergedBranch(ctx, b, target) == nil {
 			cleaned = append(cleaned, b)
 		}

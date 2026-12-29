@@ -37,6 +37,9 @@ test('실행 카드: 초안은 실행, 모두 마치면 시작 브랜치에 합�
   const landed = runCard(run({ state: 'done', base_branch: 'dev', landed_commit: 'abcdef1234' }))
   assert.deepEqual(landed.actions, [])
   assert.equal(landed.status, '✓ dev에 합침 · abcdef12')
+  // 데몬이 알려 준 합칠 브랜치를 먼저 쓰고, 모르면 main이라고 짐작하지 않는다.
+  assert.deepEqual(labels(runCard(run({ state: 'done', base_branch: undefined, target_branch: 'now' }))), ['now에 합치기'])
+  assert.deepEqual(labels(runCard(run({ state: 'done', base_branch: undefined }))), ['합치기'])
 })
 
 test('실행 제목: 목표의 소제목이 아니라 데몬이 만든 제목을 쓰고, 없으면 번호로 보인다', () => {

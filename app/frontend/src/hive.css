@@ -11,6 +11,7 @@
 #start:enabled { color: var(--honey); }
 #stop:enabled { color: var(--red); }
 #run-meter { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-size: 12px; color: var(--wax); border-bottom: 1px solid var(--line); }
+#run-target { flex: none; padding: 6px 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
 #run-progress { flex: none; }
 #run-bar { flex: 1; min-width: 0; height: 6px; appearance: none; border: none; }
 #run-bar::-webkit-progress-bar { background: var(--raised); border-radius: 5px; overflow: hidden; }

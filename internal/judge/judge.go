@@ -66,6 +66,7 @@ type PlannedTask struct {
 }
 type Plan struct {
 	Summary string        `json:"summary"`
+	Branch  string        `json:"branch"` // 새 브랜치 이름 제안. 비거나 쓸 수 없는 이름일 수 있다
 	Tasks   []PlannedTask `json:"tasks"`
 }
 
