@@ -121,9 +121,15 @@ func (e *Engine) AbortSync(ctx context.Context, runID int64) error {
 	return nil
 }
 
-// resolvePrompt는 충돌 해결 작업자에게 줄 첫 지시(한 줄)다.
-func ResolvePrompt(r SyncResult) string {
+// ResolvePrompt는 충돌 해결 작업자에게 줄 첫 지시(한 줄)다.
+func ResolvePrompt(r SyncResult, lang string) string {
 	files := strings.Join(head(r.Conflicts, 20), ", ")
+	if lang == "en" {
+		return fmt.Sprintf("[cera] Run #%d has conflicts while merging %s into %s in this directory. Conflicting files include %s. "+
+			"Resolve the conflict markers while preserving the intent of both sides. Build and test the project, then run git add and git commit --no-edit to finish the merge. "+
+			"Do not switch branches or push. If you cannot resolve a conflict, leave the merge in progress, explain why and stop. Respond in English.",
+			r.Run, r.Target, r.Branch, files)
+	}
 	return fmt.Sprintf("[cera 충돌 해결] 실행 #%d 브랜치 %s 에 %s 의 최신 내용을 받아오다 충돌이 났고, 이 폴더에서 병합이 진행 중입니다. 충돌 파일: %s. "+
 		"양쪽 변경의 의도를 모두 살려 충돌 표시(<<<<<<< ======= >>>>>>>)를 풀고, 프로젝트의 빌드·테스트로 확인한 뒤 git add 하고 git commit --no-edit 로 병합을 마치세요. "+
 		"%s 등 다른 브랜치로 바꾸거나 push 하지 마세요. 풀 수 없으면 병합을 취소하지 말고 이유를 말한 뒤 멈추세요.",

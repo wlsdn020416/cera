@@ -207,7 +207,7 @@ func (d *Daemon) goalRoutes(s *api.Server) {
 			return nil, err
 		}
 		summary, rules := e.Overview()
-		plan, u, err := judge.New(judge.Config{}, st).Stages(ctx, judge.StagesInput{Goal: in.Goal, Docs: docs, RepoSummary: summary, Rules: rules, Recent: recent})
+		plan, u, err := d.newJudge(st).Stages(ctx, judge.StagesInput{Goal: in.Goal, Docs: docs, RepoSummary: summary, Rules: rules, Recent: recent})
 		if err != nil {
 			return nil, api.Errorf("design_failed", "%v", err)
 		}

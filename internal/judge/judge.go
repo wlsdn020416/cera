@@ -24,6 +24,7 @@ type Config struct {
 	MaxBudgetUSD float64
 	Dir          string
 	Runner       Runner
+	Language     func() string
 }
 
 type Judge struct {
@@ -89,9 +90,17 @@ type Review struct {
 
 var ErrBadOutput = errors.New("judge: invalid model output")
 
+// 캐시 키 계산 전에 한 번 골라 재시도에도 같은 지시를 쓴다.
+func (j *Judge) prompt(ko, en string) string {
+	if j.cfg.Language != nil && j.cfg.Language() == "en" {
+		return en
+	}
+	return ko
+}
+
 func (j *Judge) Plan(ctx context.Context, runID int64, in PlanInput) (Plan, Usage, error) {
 	var p Plan
-	u, err := j.evaluate(ctx, store.Judgment{RunID: runID, Kind: "plan"}, planPrompt, planSchema, in, &p)
+	u, err := j.evaluate(ctx, store.Judgment{RunID: runID, Kind: "plan"}, j.prompt(planPrompt, planPromptEN), planSchema, in, &p)
 	if err != nil {
 		return Plan{}, u, err
 	}
@@ -100,7 +109,7 @@ func (j *Judge) Plan(ctx context.Context, runID int64, in PlanInput) (Plan, Usag
 
 func (j *Judge) Review(ctx context.Context, runID int64, items []ReviewItem) (Review, Usage, error) {
 	var r Review
-	u, err := j.evaluate(ctx, store.Judgment{RunID: runID, Kind: "review"}, reviewPrompt, reviewSchema, items, &r)
+	u, err := j.evaluate(ctx, store.Judgment{RunID: runID, Kind: "review"}, j.prompt(reviewPrompt, reviewPromptEN), reviewSchema, items, &r)
 	if err != nil {
 		return Review{}, u, err
 	}

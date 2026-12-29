@@ -109,7 +109,7 @@ func (d *Daemon) chatRoutes(s *api.Server) {
 			return nil, err
 		}
 		summary, rules := e.Overview()
-		r, u, err := judge.New(judge.Config{}, st).Chat(ctx, in.Chat, judge.ChatInput{
+		r, u, err := d.newJudge(st).Chat(ctx, in.Chat, judge.ChatInput{
 			RepoSummary: summary, Rules: rules, Recent: recent, Messages: in.Messages, MustWrite: mustWrite(in.Messages),
 		})
 		if err != nil {

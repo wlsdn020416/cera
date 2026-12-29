@@ -13,19 +13,47 @@ func attemptPrefix(t store.TaskRow) string {
 	return fmt.Sprintf("run:%d/task:%d/attempt:%d/", t.RunID, t.ID, t.Attempt)
 }
 
+func (e *Engine) feedbackPath(id int64, attempt int) string {
+	return e.ceraDir("feedback", fmt.Sprintf("t%d-a%d.md", id, attempt))
+}
+
+// 수정 요청을 받은 시도 번호로 경로를 복원한다. 재개할 때는 이전 메시지의 문구에 의존하지 않는다.
+func (e *Engine) changeReason(t store.TaskRow, kind, lang string) string {
+	switch kind {
+	case "rejected":
+		path := e.feedbackPath(t.ID, t.Attempt)
+		if lang == "en" {
+			return "The user requested changes. Read the feedback in " + path
+		}
+		return "사용자가 반려했습니다. 의견: " + path
+	case "test_failed":
+		t.Attempt-- // 직전 시도의 검사 결과
+		if lang == "en" {
+			return "The acceptance check failed. Read the output in " + e.checkOutputPath(t)
+		}
+		return "완료 조건 검사가 실패했습니다. 출력: " + e.checkOutputPath(t)
+	}
+	return ""
+}
+
 // 호출자는 e.mu를 잡는다. 전이 전에 종료되면 검사 캐시 또는 사용자 결정으로 다시 시작한다.
-func (e *Engine) requestChanges(ctx context.Context, t store.TaskRow, c store.Change, kind, reason string) (store.TaskRow, error) {
+func (e *Engine) requestChanges(ctx context.Context, t store.TaskRow, c store.Change, kind, lang string) (store.TaskRow, error) {
 	c.Attempt = &t.Attempt
 	next := t
 	next.Attempt++
 	c.To = StWorking
 	c.Set = map[string]any{"attempt": next.Attempt, "work_started_ms": e.now().UnixMilli(), "note": "수정 요청 전송 대기"}
-	c.Message = &store.Message{ID: attemptPrefix(next) + kind, Text: "[cera] " + reason + " . 고친 뒤 커밋하고 다음 중 하나로 다시 보고하세요.\n" + e.reportCommands(t.Agent, t.ID, next.Attempt, "done", "한 줄 요약")}
+	reason := e.changeReason(next, kind, lang)
+	instruction, summary := " . 고친 뒤 커밋하고 다음 중 하나로 다시 보고하세요.\n", "한 줄 요약"
+	if lang == "en" {
+		instruction, summary = "\nCommit the fix and report again using the command for your shell. Write the summary in English.\n", "one-line summary"
+	}
+	c.Message = &store.Message{ID: attemptPrefix(next) + kind, Text: "[cera] " + reason + instruction + e.reportCommands(t.Agent, t.ID, next.Attempt, "done", summary)}
 	nt, err := e.st.UpdateTask(ctx, t.ID, c)
 	if err != nil {
 		return t, err
 	}
-	e.recoverMessage(ctx, nt)
+	e.deliverMessage(ctx, nt, lang)
 	e.notify()
 	e.Kick()
 	return e.st.Task(ctx, t.ID)
@@ -35,6 +63,10 @@ func (e *Engine) recoverMessage(ctx context.Context, t store.TaskRow) bool {
 	if t.Attempt == 0 || t.State != StWorking {
 		return false
 	}
+	return e.deliverMessage(ctx, t, "")
+}
+
+func (e *Engine) deliverMessage(ctx context.Context, t store.TaskRow, lang string) bool {
 	messages, err := e.st.Messages(ctx, t.ID)
 	if err != nil {
 		return false
@@ -51,7 +83,10 @@ func (e *Engine) recoverMessage(ctx context.Context, t store.TaskRow) bool {
 			}
 			return false
 		case "pending":
-			if err := e.writeSpec(t); err != nil {
+			if lang == "" {
+				lang = e.language()
+			}
+			if err := e.writeSpec(t, lang); err != nil {
 				return e.messageNote(ctx, t, "지시 파일 복구 실패: "+err.Error())
 			}
 			claimed, err := e.st.ClaimMessage(ctx, m.ID)

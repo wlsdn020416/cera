@@ -148,7 +148,8 @@ type Config struct {
 	// Worktree는 worktree를 만든 뒤 할 준비다(git에 없는 node_modules·생성 코드 등). setup.go.
 	Worktree WorktreeSetup `json:"worktree"`
 	// WorkerFile은 작업자 설정(스킬·MCP·auto mode) 파일이다. 작업자를 띄울 때마다 새로 읽는다(빈 값이면 모두 끔).
-	WorkerFile string `json:"-"`
+	WorkerFile string        `json:"-"`
+	Language   func() string `json:"-"` // 데몬이 정한 응답 언어
 }
 
 // DefaultConfig는 기본 설정이다.
@@ -362,6 +363,7 @@ func (e *Engine) CreatePlanFor(ctx context.Context, goal, brief string) (store.R
 		return store.Run{}, nil, errors.New("goal is empty")
 	}
 	planStart := time.Now().UnixMilli()
+	lang := e.language()
 	draft, err := e.judge.Plan(ctx, strings.TrimSpace(brief), repoSummary(e.cfg.Root), repoRules(e.cfg.Root))
 	if err != nil {
 		return store.Run{}, nil, fmt.Errorf("plan: %w", err)
@@ -389,7 +391,7 @@ func (e *Engine) CreatePlanFor(ctx context.Context, goal, brief string) (store.R
 		}
 	}
 	for _, t := range rows {
-		if err := e.writeSpec(t); err != nil {
+		if err := e.writeSpec(t, lang); err != nil {
 			return run, rows, err
 		}
 	}
@@ -428,8 +430,9 @@ func (e *Engine) AcceptOnBranch(ctx context.Context, runID int64, auto bool, cho
 	if err != nil {
 		return run, err
 	}
+	lang := e.language()
 	for _, t := range tasks {
-		if err := e.writeSpec(t); err != nil {
+		if err := e.writeSpec(t, lang); err != nil {
 			return run, err
 		}
 	}
@@ -524,6 +527,13 @@ func (e *Engine) StopRun(ctx context.Context, runID int64) (store.Run, error) {
 
 // ---- 지시 파일 ----
 
+func (e *Engine) language() string {
+	if e.cfg.Language != nil {
+		return e.cfg.Language()
+	}
+	return "ko"
+}
+
 func (e *Engine) reportCommands(agent string, id int64, attempt int, status, summary string) string {
 	if agent == "claude" { // Claude 작업자는 PATH에 cera가 있다(claudeSettings). 이 형태만 미리 허용된다.
 		return fmt.Sprintf(`cera report %d --attempt %d --status %s --summary "%s"`, id, attempt, status, summary)
@@ -541,15 +551,20 @@ func specBody(t store.TaskRow) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	_, rest, ok := strings.Cut(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n## 내용\n")
-	end := strings.LastIndex(rest, "\n## 보고\n")
+	md := strings.ReplaceAll(string(b), "\r\n", "\n")
+	start, report := "\n## 내용\n", "\n## 보고\n"
+	if strings.HasPrefix(md, "# Task ") {
+		start, report = "\n## Instructions\n", "\n## Report\n"
+	}
+	_, rest, ok := strings.Cut(md, start)
+	end := strings.LastIndex(rest, report)
 	if !ok || end < 0 {
 		return "", fmt.Errorf("작업 %d 지시 파일이 불완전합니다", t.ID)
 	}
 	return strings.TrimSpace(rest[:end]), nil
 }
 
-func (e *Engine) writeSpec(t store.TaskRow) error {
+func (e *Engine) writeSpec(t store.TaskRow, lang string) error {
 	body, err := specBody(t)
 	if err != nil {
 		return err
@@ -558,15 +573,26 @@ func (e *Engine) writeSpec(t store.TaskRow) error {
 	if err := os.MkdirAll(filepath.Dir(t.SpecPath), 0o755); err != nil {
 		return err
 	}
-	scope := "제한 없음"
+	format, scope, check := specKO, "제한 없음", "(없음)"
+	done, blocked, failed := "한 줄 요약", "무엇이 필요한지", "이유"
+	if lang == "en" {
+		format, scope, check = specEN, "No restrictions", "(none)"
+		done, blocked, failed = "one-line summary", "what you need", "reason"
+	}
 	if len(t.Scope) > 0 {
 		scope = "- " + strings.Join(t.Scope, "\n- ")
 	}
-	check := "(없음)"
 	if t.Check != "" {
 		check = "`" + t.Check + "`"
 	}
-	md := fmt.Sprintf(`# 작업 %d: %s
+	md := fmt.Sprintf(format, t.ID, t.Title, taskBranch(t.ID), scope, check, strings.TrimSpace(body),
+		e.reportCommands(t.Agent, t.ID, t.Attempt, "done", done),
+		e.reportCommands(t.Agent, t.ID, t.Attempt, "blocked", blocked),
+		e.reportCommands(t.Agent, t.ID, t.Attempt, "failed", failed))
+	return os.WriteFile(t.SpecPath, []byte(md), 0o644)
+}
+
+const specKO = `# 작업 %d: %s
 
 ## 지킬 것
 - 아래 "바꿔도 되는 파일" 밖은 고치지 않는다. 꼭 필요하면 보고에 이유를 적는다.
@@ -594,12 +620,37 @@ func (e *Engine) writeSpec(t store.TaskRow) error {
 
 포기하면
 %s
-`, t.ID, t.Title, taskBranch(t.ID), scope, check, strings.TrimSpace(body),
-		e.reportCommands(t.Agent, t.ID, t.Attempt, "done", "한 줄 요약"),
-		e.reportCommands(t.Agent, t.ID, t.Attempt, "blocked", "무엇이 필요한지"),
-		e.reportCommands(t.Agent, t.ID, t.Attempt, "failed", "이유"))
-	return os.WriteFile(t.SpecPath, []byte(md), 0o644)
-}
+`
+
+const specEN = `# Task %d: %s
+
+## Rules
+- Only edit the files listed below. If you must edit another file, explain why in your report.
+- Commit only in this worktree (branch %s). Do not push, switch branches, rebase or run reset --hard.
+- Commit your changes before reporting completion. The task stays open until you run the report command.
+- Use editing tools to change files. Do not edit files with shell commands such as sed or node -e. You may run checks, git add, git commit and the report command without asking.
+
+## Files you may edit
+%s
+
+## Acceptance check
+%s
+
+## Instructions
+%s
+
+## Report
+Run only the command for your status and shell. Write the --summary text in English.
+
+When done (after committing)
+%s
+
+If blocked
+%s
+
+If you give up
+%s
+`
 
 // readFileLimit은 파일 앞부분을 max 바이트까지 읽는다.
 func readFileLimit(path string, max int) string {

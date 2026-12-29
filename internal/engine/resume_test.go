@@ -15,6 +15,56 @@ func (h *harness) worker(id int64) Worker {
 	return *w
 }
 
+func TestWorkerLanguagePerDispatch(t *testing.T) {
+	h := newHarness(t, []store.NewTask{{Agent: "codex"}, {Agent: "codex", Spec: "원본 지시", Check: "fail"}})
+	lang := "ko"
+	h.e.cfg.Language = func() string { return lang }
+	h.e.cfg.Concurrency = 1
+	h.start()
+	first := h.want(1, StDispatched)
+	spec := readFileLimit(first.SpecPath, 8000)
+	args := h.rt.started[0].Argv
+	if got := args[len(args)-1]; got != "작업 지시 파일 "+first.SpecPath+" 을 읽고 그대로 작업하세요. 끝나면 그 파일 맨 아래 '보고' 절의 명령을 실행해야 작업이 끝난 것으로 처리됩니다." {
+		t.Fatal(got)
+	}
+
+	lang = "en"
+	h.e.cfg.Concurrency = 2
+	h.step()
+	second := h.want(2, StDispatched)
+	args = h.rt.started[1].Argv
+	if !strings.Contains(args[len(args)-1], "report summary in English") || !strings.Contains(readFileLimit(second.SpecPath, 8000), "## Report") {
+		t.Fatal(args)
+	}
+	if got := readFileLimit(first.SpecPath, 8000); got != spec {
+		t.Fatal("이미 배정한 작업의 지시가 바뀌었습니다")
+	}
+	// 본문이 DB에 없는 예전 작업도 영어 지시에서 복원할 수 있다.
+	second.SpecBody = nil
+	if body, err := specBody(second); err != nil || body != "원본 지시" {
+		t.Fatalf("restored %q, %v", body, err)
+	}
+	h.git.commits["cera/t2"] = []string{"c2"}
+	h.report(2, "done")
+	h.step()
+	h.want(2, StWorking)
+	if len(h.rt.sent) != 1 || !strings.Contains(h.rt.sent[0], "summary in English") || !strings.Contains(h.rt.sent[0], "t2-a0.txt") {
+		t.Fatalf("change request = %q", h.rt.sent)
+	}
+	h.rt.byKey = nil
+	h.e.Reconcile(h.ctx, nil)
+	h.want(2, StInterrupted)
+	if _, err := h.e.Retry(h.ctx, 2, ""); err != nil {
+		t.Fatal(err)
+	}
+	h.step()
+	h.want(2, StDispatched)
+	args = h.rt.started[2].Argv
+	if got := args[len(args)-1]; !strings.Contains(got, "report summary in English") || !strings.Contains(got, "t2-a0.txt") || strings.Contains(got, "--attempt") {
+		t.Fatal(got)
+	}
+}
+
 // 재부팅: 작업자가 목록에서 사라지면 실패가 아니라 중단이고, 이어서 하면 같은 대화로 다시 띄운다.
 func TestResumeAfterReboot(t *testing.T) {
 	h := newHarness(t, []store.NewTask{{Agent: "claude", Size: "small"}})
