@@ -20,9 +20,9 @@
 
 ## 설치
 
-**macOS 13 이상** — [Cera.dmg 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.2.1/Cera.dmg) (v0.2.1)
+**macOS 13 이상** — [Cera.dmg 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.3.0/Cera.dmg) (v0.3.0)
 
-**Windows 10 이상** — [Cera-amd64-installer.exe 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.2.1/Cera-amd64-installer.exe) (v0.2.1)
+**Windows 10 이상** — [Cera-amd64-installer.exe 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.3.0/Cera-amd64-installer.exe) (v0.3.0)
 
 macOS에서는 `Cera.dmg`를 열어 Cera를 Applications로 옮긴 뒤 Applications에서 켭니다. Windows에서는 설치파일을 실행합니다. Go, Node.js, Wails는 필요 없습니다. 직접 만들려면 [설치파일 만들기](docs/manual.md#설치파일-만들기)를 보세요.
 
@@ -43,16 +43,16 @@ macOS에서는 `Cera.dmg`를 열어 Cera를 Applications로 옮긴 뒤 Applicati
 
 ## 빠른 시작
 
-1. **폴더 열기**로 커밋이 있는 Git 저장소를 엽니다. 결과를 합칠 브랜치를 먼저 체크아웃해 두세요.
+1. **폴더 열기**로 커밋이 있는 Git 저장소를 엽니다. 커밋하지 않은 변경은 먼저 커밋해 두세요.
 2. 아래 입력창에 목표를 적고 **바로 계획**을 누릅니다. 막연하면 Enter로 보내 대화하며 다듬습니다.
 
    ```text
    검색어가 비었을 때 안내 문구를 표시하고 회귀 테스트를 추가해 줘
    ```
 
-3. **계획** 팝업에서 작업과 검사 명령을 확인하고 **이대로 실행**을 누릅니다.
+3. 계획 카드의 **자세히**에서 작업과 검사 명령을 확인합니다. **합칠 브랜치**에서 현재 브랜치, 다른 기존 브랜치, 새 브랜치 중 하나를 고르고 **이대로 실행**을 누릅니다.
 4. 대화에 나온 카드의 **검토하기**에서 변경 내용을 보고 승인하거나 반려합니다.
-5. 모두 끝나면 **main에 합치기**(시작 브랜치 이름이 보입니다)로 결과를 합칩니다.
+5. 모두 끝나면 **main에 합치기**(main 자리에 선택한 브랜치 이름이 보입니다)로 결과를 합칩니다.
 
 진행 상황은 오른쪽 작업 패널, 큰 목표와 지난 실행은 왼쪽 사이드바에서 봅니다. 터미널, 환경 점검, 토큰 사용량은 **설정**에 있습니다. 위쪽의 **Cera** 로고를 누르면 메인 대화로 돌아옵니다.
 
@@ -60,6 +60,7 @@ macOS에서는 `Cera.dmg`를 열어 Cera를 Applications로 옮긴 뒤 Applicati
 
 | 기능 | 하는 일 |
 |---|---|
+| 언어 설정 | **설정 → 앱 상태·알림 → 언어**에서 화면과 AI 답변 언어 선택(시스템 설정, 한국어, English) |
 | 대화로 다듬기 | 메인 대화에서 막연한 목표를 짧게 구체화 |
 | 큰 목표 | 한 번에 끝나지 않는 일을 단계로 나눠 추적 |
 | 검사와 리뷰 | 작업마다 검사 명령을 실행하고, 실패하면 정해진 횟수까지 수정 요청 |
@@ -97,14 +98,14 @@ macOS에서는 `Cera.dmg`를 열어 Cera를 Applications로 옮긴 뒤 Applicati
 | `cera approve <작업>` | 승인하고 실행 브랜치에 합치기 |
 | `cera reject <작업> --comment "<의견>"` | 의견과 함께 돌려보내기 |
 | `cera retry <작업>` | 실패한 작업을 다시 배정 |
-| `cera land <실행>` | 결과를 시작 브랜치에 합치기 |
+| `cera land <실행>` | 결과를 선택한 브랜치에 합치기 |
 | `cera cost` | 토큰 사용량 확인 |
 
 CLI는 앱 안에 들어 있지만 PATH에는 추가되지 않습니다. 설치 위치와 [전체 명령](docs/manual.md#cli-빠른-참조)은 설명서를 참고하세요.
 
 ## 안전장치
 
-- 작업자는 별도 worktree에서 일합니다. 승인한 작업만 실행 브랜치에 들어가고, 시작 브랜치에 합치기는 따로 확인합니다.
+- 작업자는 별도 worktree에서 일합니다. 승인한 작업만 실행 브랜치에 들어가고, 선택한 브랜치에 합치기는 따로 확인합니다.
 - 작업자가 권한을 요청하면 명령을 읽고 직접 답하세요. **항상 허용**은 모든 프로젝트의 새 Claude 작업자에게 적용됩니다.
 - 지정한 범위 밖의 파일을 고친 작업은 자동으로 합치지 않습니다.
 - 실행 기록은 프로젝트의 `.cera/`에 저장되고 Git에는 올라가지 않습니다. 작업 내용은 사용하는 AI 서비스로 전송됩니다.
