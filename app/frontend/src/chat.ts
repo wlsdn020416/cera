@@ -4,11 +4,12 @@ import { chatAnswer } from './chatAnswer'
 import { judge } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import type { Placed } from './cards'
+import { planningNote, type Order } from './planjobs'
 import { composer } from './prompt'
 import { bee } from './sprites'
 import { arrange, byId, element } from './ui'
 
-/** 넘긴 글로 계획이나 단계를 만들었는지 알린다. 만들지 못했으면 그 창에서 고친 글이 돌아온다. */
+/** 넘긴 글로 단계를 만들었는지 알린다. 만들지 못했으면 그 창에서 고친 글이 돌아온다. */
 export type Done = (made: boolean, text: string) => void
 
 // shown: 화면에 보일 글(없으면 text). sent: 이미 계획으로 넘긴 대화라 다시 보내지 않는다.
@@ -21,16 +22,21 @@ interface Session {
   written: string // AI가 마지막으로 쓴 목표(사용자가 고쳤는지 비교)
   tokens: number
   busy: boolean
+  returned: string // 답을 기다리는 동안 실패한 계획에서 돌아온 목표
   error: string
   marks: Map<string, { after: number, order: number, live: boolean }> // 카드가 대화의 몇 번째 말 뒤에 나왔는지
 }
 
-const fresh = (): Session => ({ id: crypto.randomUUID(), messages: [], goal: '', written: '', tokens: 0, busy: false, error: '', marks: new Map() })
+const fresh = (): Session => ({ id: crypto.randomUUID(), messages: [], goal: '', written: '', tokens: 0, busy: false, returned: '', error: '', marks: new Map() })
+
+// 두 목표를 모두 남긴다.
+const join = (first: string, rest: string) => !rest.trim() || rest.trim() === first.trim() ? first : first ? first + '\n\n' + rest : rest
 
 // 메인 대화: 말로 주고받으며 계획에 쓸 목표를 정하고, 이후 실행의 카드도 같은 자리에 차례로 놓는다.
 // 대화는 프로젝트마다 하나씩 이 화면이 들고 있고, 말할 때마다 짧은 호출 한 번만 한다(띄워 두는 세션이 없다).
+// 계획으로 넘긴 뒤의 말은 새 대화로 가고, 계획은 넘길 때의 글과 대화에 묶인다.
 // tidy는 새 대화를 시작할 때 끝난 카드를 치운다.
-export function goalChat(plan: (goal: string, chat: string, done: Done) => boolean, design: (goal: string, done: Done) => boolean, tidy: () => void) {
+export function goalChat(plan: { start(order: Order): boolean, planning(): boolean }, design: (goal: string, done: Done) => boolean, tidy: () => void) {
   const scroller = byId('chat')
   const log = byId('chat-log')
   const empty = byId('chat-empty')
@@ -52,8 +58,11 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
   const input = composer(speak, direct)
 
   function render() {
-    input.state({ project: !!project, ready, busy: session.busy })
-    stages.disabled = send.disabled = !ready || !project || session.busy || !session.goal.trim()
+    const planning = plan.planning()
+    input.state({ project: !!project, ready, busy: session.busy, planning })
+    stages.disabled = !ready || !project || session.busy || !session.goal.trim()
+    send.disabled = stages.disabled || planning
+    send.title = planning ? planningNote : ''
     reset.hidden = !session.messages.length && !placed.some(p => p.done)
     reset.title = '새 대화' + (session.tokens ? ' · 이 대화에 ' + session.tokens.toLocaleString('ko-KR') + ' 토큰을 썼습니다' : '')
     draft.hidden = !session.goal && !session.written
@@ -121,6 +130,21 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
 
   const atBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60
 
+  // 카드의 높이가 바뀌어도 읽던 줄이 움직이지 않게 한다. 돌려준 함수를 바꾼 뒤에 부른다.
+  // 맨 아래를 보고 있었으면 아래쪽을, 아니면 화면에 걸친 첫 줄부터 남아 있는 것을 기준으로 맞춘다.
+  function hold() {
+    if (atBottom()) {
+      const below = scroller.scrollHeight - scroller.scrollTop
+      return () => { scroller.scrollTop = scroller.scrollHeight - below }
+    }
+    const edge = scroller.getBoundingClientRect().top
+    const lines = [...Array.from(log.children), draft].map(node => ({ node, box: node.getBoundingClientRect() })).filter(l => l.box.bottom > edge)
+    return () => {
+      const line = lines.find(l => l.node.isConnected)
+      if (line) scroller.scrollTop += line.node.getBoundingClientRect().top - line.box.top
+    }
+  }
+
   // 적던 글을 덮어쓰지 않고 돌려놓는다.
   function giveBack(path: string, text: string) {
     const typed = path === project ? input.text() : inputs.get(path) ?? ''
@@ -134,10 +158,11 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
     const path = project
     if (!text || mine.busy) return
     // 사용자가 목표를 직접 고쳤으면 그 내용을 바탕으로 이어 가게 한다.
-    const edited = mine.written && mine.goal.trim() && mine.goal.trim() !== mine.written.trim()
-    const before = mine.messages
-    mine.messages = [...before, { role: 'user', text: edited ? text + '\n\n(내가 고친 현재 목표)\n' + mine.goal.trim() : text, shown: text }]
-    mine.error = ''
+    // 실패한 계획에서 돌아온 목표도 이 대화는 모르므로 함께 보낸다.
+    const edited = mine.goal.trim() && mine.goal.trim() !== mine.written.trim()
+    const said: Message = { role: 'user', text: edited ? text + '\n\n(내가 고친 현재 목표)\n' + mine.goal.trim() : text, shown: text }
+    mine.messages = [...mine.messages, said]
+    mine.error = mine.returned = ''
     mine.busy = true
     input.set('')
     draw()
@@ -153,11 +178,13 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
         mine.written = r.goal
         // 답을 기다리는 동안 고친 목표는 덮어쓰지 않는다. 다음 말에 고친 목표로 함께 간다.
         if (mine.goal === asked) mine.goal = r.goal
+        // 그 사이 돌아온 목표가 있으면 새 목표와 함께 남긴다.
+        else if (mine.returned) mine.goal = join(mine.goal === join(mine.returned, asked) ? mine.returned : mine.goal, r.goal)
       }
       answered = true
     } catch (e) {
       if (sessions.get(path) !== mine) return
-      mine.messages = before
+      mine.messages = mine.messages.filter(m => m !== said)
       mine.error = errorText(e)
       giveBack(path, text) // 보낸 말을 잃지 않는다
     }
@@ -187,52 +214,94 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
     }
   }
 
-  // 목표를 넘겼으면 결과만 남기고, 다음 말은 새 대화로 보낸다. 화면의 지난 말은 그대로 둔다.
+  // 목표를 넘겼으면 그 목표만 남기고, 다음 말은 새 대화로 보낸다. 화면의 지난 말은 그대로 둔다.
+  // 넘긴 대화를 돌려준다. 계획에 실패하면 이것으로 되살린다.
   function finish(mine: Session, text: string, result: string) {
-    mine.messages = [...mine.messages.map(m => ({ ...m, sent: true })), { role: 'goal', text, shown: result, sent: true }]
+    const { id, tokens, written } = mine
+    const row: Message = { role: 'goal', text, shown: result, sent: true }
+    const said = mine.messages.filter(m => !m.sent)
+    for (const m of said) m.sent = true
+    mine.messages = [...mine.messages, row]
     mine.id = crypto.randomUUID()
     mine.goal = mine.written = ''
     mine.tokens = 0
     if (mine === session) draw()
+    return { from: mine, id, tokens, written, row, said }
   }
 
-  function refuse() {
-    session.error = '다른 처리가 끝난 뒤 다시 눌러 주세요.'
-    render()
+  // 계획하지 못한 목표를 목표 카드로 돌려놓는다. 그 사이 새로 만든 목표는 뒤에 남긴다.
+  function takeBack(path: string, text: string, { from, id, tokens, written, row, said }: ReturnType<typeof finish>) {
+    const mine = sessions.get(path) ?? from // [새 대화]를 눌렀으면 지금 대화로 돌려준다
+    const index = mine.messages.indexOf(row)
+    if (index >= 0) {
+      mine.messages = mine.messages.filter(m => m !== row)
+      for (const mark of mine.marks.values()) if (mark.after > index) mark.after--
+    }
+    if (mine.busy || mine.goal.trim()) {
+      mine.goal = join(text, mine.goal)
+      if (mine.busy) mine.returned = join(text, mine.returned)
+    } else {
+      // 목표를 만든 대화로 돌아가, 다시 계획하면 그 대화의 토큰이 실행에 붙는다.
+      mine.goal = text
+      mine.id = id
+      mine.tokens = tokens
+      if (mine === from && !mine.messages.some(m => !m.sent)) {
+        for (const m of said) m.sent = false
+        mine.written = written
+      }
+    }
+    if (mine !== session) return
+    draw()
+    goal.focus()
   }
 
-  // 대화 없이 적은 글로 바로 계획을 세운다. 계획이 만들어질 때까지 글을 지우지 않는다.
+  // 대화 없이 적은 글로 바로 계획을 세운다. 입력창은 비워 다음 말을 적게 한다.
   function direct(text: string) {
     const path = project
+    if (!plan.start({ goal: text, back() { giveBack(path, text); input.focus(); return true } })) return
     session.error = ''
+    input.set('')
     render()
-    if (!plan(text, '', (made, last) => {
-      if (path === project) input.set(made ? '' : last)
-      else inputs.set(path, made ? '' : last)
-    })) refuse()
+    input.focus()
   }
 
-  function handOver(action: (goal: string, done: Done) => boolean, result: string) {
+  goal.oninput = () => { session.goal = goal.value; render() }
+  reset.onclick = () => { clear(project, session); input.focus() }
+  send.onclick = () => {
+    if (send.disabled) return
+    const path = project
+    const text = session.goal.trim()
+    session.error = ''
+    const passed = finish(session, text, '계획으로 넘긴 목표')
+    plan.start({
+      goal: text, chat: passed.id,
+      made() {
+        passed.row.shown = '✓ 계획을 세웠습니다'
+        const status = rows.get(passed.row)?.querySelector('.card-status')
+        if (status) status.textContent = passed.row.shown
+      },
+      back() { takeBack(path, text, passed); return true },
+    })
+    input.focus()
+  }
+  // 여러 번에 나눠 할 만큼 크면 단계 설계로 넘긴다.
+  stages.onclick = () => {
     const path = project
     const mine = session
     const text = mine.goal.trim()
     mine.error = ''
     render()
-    if (!action(text, (made, last) => {
+    if (design(text, (made, last) => {
       if (made) {
-        if (sessions.get(path) === mine) finish(mine, last || text, result)
+        if (sessions.get(path) === mine) finish(mine, last || text, '✓ 단계로 나눴습니다')
         return
       }
       mine.goal = last
       if (mine === session) { goal.value = last; render() }
-    })) refuse()
+    })) return
+    mine.error = '다른 처리가 끝난 뒤 다시 눌러 주세요.'
+    render()
   }
-
-  goal.oninput = () => { session.goal = goal.value; render() }
-  reset.onclick = () => { clear(project, session); input.focus() }
-  send.onclick = () => handOver((text, done) => plan(text, session.id, done), '✓ 계획을 세웠습니다')
-  // 여러 번에 나눠 할 만큼 크면 단계 설계로 넘긴다.
-  stages.onclick = () => handOver(design, '✓ 단계로 나눴습니다')
 
   draw()
   return {
@@ -260,13 +329,23 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
       if (!card.live && session.marks.delete(id)) lay()
       card.node.scrollIntoView({ block: 'nearest' })
     },
-    /** 실행·작업·질문 카드를 대화에 놓는다. 지난 말을 읽는 중이면 화면을 움직이지 않는다. */
-    place(cards: Placed[]) {
+    /** 실행·작업·질문·계획 카드를 대화에 놓는다. 지난 말을 읽는 중이면 화면을 움직이지 않는다. 카드의 내용은 cards 안에서 바꾼다. */
+    place(cards: () => Placed[]) {
       const bottom = atBottom()
-      placed = cards
+      const settle = hold()
+      placed = cards()
       const added = lay()
       render()
       if (added && bottom) scroller.scrollTop = scroller.scrollHeight
+      else settle()
+    },
+    /** 다음에 놓을 to 카드가 from 카드의 자리를 잇게 한다. 다른 프로젝트를 보고 있어도 그 대화에 남는다. */
+    swap(path: string, from: string, to: string) {
+      const marks = sessions.get(path)?.marks
+      const mark = marks?.get(from)
+      if (!mark) return
+      marks!.delete(from)
+      marks!.set(to, { ...mark, live: true })
     },
   }
 }

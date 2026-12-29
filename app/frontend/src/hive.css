@@ -73,8 +73,8 @@
 .flyer > div > span { position: relative; }
 .flyer .bee { animation: turn var(--turn) steps(1) calc(var(--start) * var(--turn)) infinite; }
 .flyer b { position: absolute; left: 11px; top: 27px; font: bold 11px var(--font-pixel); color: var(--honey); }
-:is(.flight, .flyer) canvas { animation: wings .2s steps(1) infinite; }
-:is(.flight, .flyer) canvas + canvas { animation-delay: -.1s; }
+:is(.flight, .flyer, .plan-bee) canvas { animation: wings .2s steps(1) infinite; }
+:is(.flight, .flyer, .plan-bee) canvas + canvas { animation-delay: -.1s; }
 
 #meadow {
   position: absolute; inset: auto 0 0; height: 7px; pointer-events: none;
@@ -85,9 +85,8 @@
 #meadow i:nth-child(3n) { height: 8px; color: var(--claude); }
 #meadow i::before { content: ''; position: absolute; width: 3px; height: 3px; background: var(--wax); box-shadow: 3px 0, 0 3px, -3px 0, 0 -3px, 3px 7px #578744; }
 
-/* 계획·리뷰 중에 날아가는 벌 */
-.flight { position: relative; height: 40px; pointer-events: none; overflow: hidden; container-type: inline-size; }
-#landscape .flight { position: absolute; inset: 4px 0 auto; z-index: 2; }
+/* 리뷰 중에 날아가는 벌 */
+.flight { position: absolute; inset: 4px 0 auto; z-index: 2; height: 40px; pointer-events: none; overflow: hidden; container-type: inline-size; }
 .flight [data-bee] { position: absolute; left: 0; top: 4px; animation: fly 2.6s linear infinite; }
 .flight [data-bee]::before { content: ''; position: absolute; top: 15px; left: -8px; width: 4px; height: 4px; background: var(--scout); box-shadow: -10px 4px #5ce1e688, -22px 2px #5ce1e644; }
 
@@ -119,6 +118,7 @@
   #work > header { min-height: 34px; }
 }
 @keyframes wings { 0% { visibility: visible; } 50% { visibility: hidden; } }
+@keyframes bob { from { transform: translateY(-2px); } to { transform: translateY(2px); } }
 @keyframes settle { from { transform: translateY(-34px); } }
 @keyframes bounce { 50% { transform: translateY(-4px); } }
 @keyframes fill { from { transform: scaleY(0); } }

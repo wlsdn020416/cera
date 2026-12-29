@@ -1,14 +1,13 @@
-import { EditPlan, Plan, PlanStage, Runs, StartPlannedRun } from '../wailsjs/go/main/App'
+import { EditPlan, Runs, StartPlannedRun } from '../wailsjs/go/main/App'
 import { engine, type daemon } from '../wailsjs/go/models'
 import { errorText } from './bridge'
-import type { Done } from './chat'
 import { planCard, type PlanCard } from './plancard'
 import { popup } from './popup'
 import { byId, element } from './ui'
 
 const editable = (run: daemon.RunView) => run.state === 'draft' && run.tasks.every(t => t.state === 'planned')
 
-// 계획 창: 계획을 세우고, 초안을 고치고, 실행한다.
+// 계획 고치기 창: 만들어진 초안을 고치고 실행한다. 계획을 세우는 일은 planjobs.ts가 대화의 카드로 한다.
 // 초안은 고칠 때마다 바로 저장한다. 저장은 한 번에 하나씩 보내고, 실행·닫기는 저장이 모두 끝난 뒤에 한다.
 export function planner(
   useRun: (path: string, run: daemon.RunView) => void,
@@ -20,7 +19,6 @@ export function planner(
   const goal = byId<HTMLTextAreaElement>('goal')
   const close = byId<HTMLButtonElement>('close')
   const submit = byId<HTMLButtonElement>('submit-plan')
-  const flight = dialog.querySelector<HTMLElement>('.flight')!
   const progress = byId('progress')
   const error = byId('plan-error')
   const auto = byId<HTMLInputElement>('auto-merge')
@@ -30,8 +28,6 @@ export function planner(
   const list = element('ol')
   let project = ''
   let path = ''
-  let stage = 0 // 큰 목표의 단계를 계획하는 중이면 그 ID
-  let chat = '' // 목표를 다듬은 대화 ID(사용량을 실행에 붙인다)
   let draft: daemon.RunView | undefined
   let cards: PlanCard[] = []
   let busy = false
@@ -40,30 +36,16 @@ export function planner(
   // 그 실패를 보지 못한 채 누른 클릭으로 이전 계획을 실행하거나 창을 닫지 않게 한다.
   let failures = 0
   let seen = 0
-  let done: Done | undefined // 글을 넘긴 쪽에 결과를 알린다
   const pop = popup(dialog, {
     busy: () => busy,
     escape: () => void leave(),
-    // 어떻게 닫히든 고친 초안은 저장하고, 계획을 만들지 못한 글은 넘긴 쪽에 돌려준다.
-    closed() {
-      if (draft) void flush()
-      settle(false)
-    },
+    // 어떻게 닫히든 고친 초안은 저장한다.
+    closed() { void flush() },
   })
-
-  function settle(made: boolean) {
-    const tell = done
-    done = undefined
-    tell?.(made, goal.value.trim())
-  }
 
   function render() {
     close.disabled = busy
-    goal.readOnly = busy || !!draft || !!stage
-    submit.textContent = draft ? '이대로 실행' : '계획 세우기'
-    submit.disabled = busy || !goal.value.trim() || !project || project !== path ||
-      (!!draft && !['draft', 'queued', 'paused'].includes(draft.state))
-    flight.hidden = !busy || !!draft
+    submit.disabled = busy || !project || project !== path || !draft || !['draft', 'queued', 'paused'].includes(draft.state)
     const locked = busy || !draft || !editable(draft) || project !== path
     policy.hidden = !draft
     auto.disabled = locked
@@ -75,20 +57,16 @@ export function planner(
     for (const card of cards) card.lock(locked)
   }
 
-  function open(text = '', run?: daemon.RunView, from = '', of = 0) {
-    if (!pop.open()) return false
-    chat = from
-    stage = of
-    auto.checked = !!run && !!autos.get(project + '|' + run.id)
+  function open(run: daemon.RunView) {
+    if (!pop.open()) return
+    auto.checked = !!autos.get(project + '|' + run.id)
     draft = undefined
     cards = []
     path = project
-    goal.value = text
+    goal.value = run.goal
     progress.textContent = error.textContent = ''
     proposal.replaceChildren()
-    if (run) adopt(run, true)
-    render()
-    return true
+    adopt(run, true)
   }
 
   // 저장된 계획을 화면에 옮긴다. force가 아니면 아직 저장하지 않은 칸은 그대로 둔다.
@@ -172,25 +150,6 @@ export function planner(
     }
   }
 
-  async function makePlan() {
-    busy = true
-    error.textContent = ''
-    progress.textContent = '계획을 세우는 중… (수십 초 소요)'
-    render()
-    try {
-      const run = stage ? await PlanStage(path, stage, crypto.randomUUID()) : await Plan(path, goal.value.trim(), crypto.randomUUID(), chat)
-      adopt(run, true)
-      settle(true)
-      useRun(path, run)
-    } catch (e) {
-      progress.textContent = ''
-      error.textContent = errorText(e)
-    } finally {
-      busy = false
-      render()
-    }
-  }
-
   async function startRun() {
     busy = true
     error.textContent = ''
@@ -252,29 +211,18 @@ export function planner(
     render()
     chosen()
   }
-  goal.oninput = render
   close.onclick = () => { if (!missedFailure()) void leave() }
-  submit.onclick = () => {
-    if (submit.disabled || missedFailure()) return
-    void (draft ? startRun() : makePlan())
-  }
+  submit.onclick = () => { if (!submit.disabled && !missedFailure()) void startRun() }
 
   return {
     project(value: string) {
       project = value
       render()
     },
-    // 아래 입력창에서 맡긴 일: 계획 창을 열고 바로 계획을 세운다.
-    start(text: string, from = '', of = 0, tell?: Done) {
-      if (!project || busy || saving || !open(text, undefined, from, of)) return false
-      done = tell
-      submit.click()
-      return true
-    },
     // 저장해 둔 초안을 다시 연다.
     edit(run: daemon.RunView) {
       if (!project || busy || saving || !editable(run)) return
-      open(run.goal, run)
+      open(run)
     },
     // 새로 읽은 실행 목록을 열려 있는 초안에 반영한다. 다른 곳에서 실행을 시작했으면 편집을 막는다.
     sync(from: string, runs: daemon.RunView[]) {

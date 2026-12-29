@@ -117,7 +117,7 @@ dd { font-family: var(--font-mono); }
 #welcome-open [data-pixel] { width: 22px; }
 
 /* 가운데 대화와 입력창. 본문 폭은 720px까지. */
-#chat { flex: 1; min-height: 0; overflow: auto; position: relative; padding: 20px max(16px, calc(50% - 360px)); display: flex; flex-direction: column; gap: 14px; }
+#chat { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; /* 읽던 위치는 chat.ts가 지킨다 */ position: relative; padding: 20px max(16px, calc(50% - 360px)); display: flex; flex-direction: column; gap: 14px; }
 #chat > * { flex: none; }
 #dock { flex: none; padding: 8px max(16px, calc(50% - 360px)) 14px; }
 /* 작업 패널을 닫았을 때의 진행 줄 */
@@ -143,9 +143,11 @@ dd { font-family: var(--font-mono); }
 .card[data-card] > :is(h3, .card-status) { grid-column: 1; }
 .card[data-card] .card-actions { grid-area: 1 / 2 / 3 / 3; align-self: center; margin: 0; flex-wrap: nowrap; }
 .card[data-card] .card-error { grid-column: 1 / -1; }
+.plan-bee { grid-area: 1 / 2 / 3 / 3; align-self: center; animation: bob 1.6s ease-in-out infinite alternate; }
 .card .card-error:empty { display: none; }
 .card .card-error { white-space: pre-wrap; }
 .card:is([data-state=draft], [data-state=running], [data-state=waiting_user], [data-state=done]) { border-left-color: var(--honey); }
+.card[data-state=planning] { border-left-color: var(--scout); }
 .card:is([data-state=merged], [data-state=landed], [data-state=answered]) { border-left-color: var(--green); }
 .card:is([data-state=blocked], [data-state=conflict], [data-state=failed], [data-state=send_failed], [data-state=timed_out], [data-state=interrupted]) { border-left-color: var(--red); }
 .card pre { max-height: 30vh; overflow: auto; margin-top: 4px; padding: 9px 11px; font: 12px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; background: var(--base); border: 1px solid var(--line); border-radius: 6px; }

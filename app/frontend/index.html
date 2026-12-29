@@ -133,9 +133,8 @@
   <dialog id="planner" class="wide" aria-labelledby="plan-title">
     <header><span data-bee="scout"></span><h2 id="plan-title">계획</h2></header>
     <div id="plan-body">
-      <label for="goal">새 목표</label>
-      <textarea id="goal" autofocus rows="4" placeholder="어떤 작업을 맡길까요?"></textarea>
-      <div class="flight" hidden><span data-bee="scout"></span></div>
+      <label for="goal">목표</label>
+      <textarea id="goal" autofocus rows="4" readonly></textarea>
       <div id="proposal"></div>
     </div>
     <div id="plan-policy" hidden>
@@ -146,7 +145,7 @@
       <p id="progress" role="status"></p>
       <p id="plan-error" role="alert"></p>
     </div>
-    <footer><button id="close">닫기</button><button class="cyan" id="submit-plan">계획 세우기</button></footer>
+    <footer><button id="close">닫기</button><button class="cyan" id="submit-plan">이대로 실행</button></footer>
   </dialog>
   <dialog id="goals-dialog" class="wide" aria-labelledby="goals-title">
     <header><span data-bee="scout"></span><h2 id="goals-title">큰 목표</h2><select id="goals-pick" aria-label="큰 목표 고르기" hidden></select></header>
