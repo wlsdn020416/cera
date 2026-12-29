@@ -25,7 +25,7 @@ if [ -z "${SDKROOT:-}" ] && ! links; then
 fi
 
 echo "==> 앱 $version (universal)"
-(cd app && wails build -platform darwin/universal -trimpath -m)
+(cd app && wails build -platform darwin/universal -trimpath -m -ldflags "-X main.version=$version")
 
 echo "==> cera CLI (universal)"
 for arch in arm64 amd64; do
@@ -56,3 +56,4 @@ hdiutil verify -quiet "$work/Cera.dmg"
 mkdir -p dist
 mv -f "$work/Cera.dmg" dist/Cera.dmg
 echo "완료: $root/dist/Cera.dmg"
+echo "릴리스에 올리기 전에 서명 목록을 만드세요: go run ./scripts/update-sign help"

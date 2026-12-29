@@ -23,6 +23,7 @@ type Run struct {
 	AutoMerge  bool   `json:"auto_merge"`
 	ID         int64  `json:"id"`
 	Goal       string `json:"goal"`
+	Title      string `json:"title"` // Goal에서 만든 표시용 제목(RunTitle). 저장하지 않는다
 	Summary    string `json:"summary"`
 	Repo       string `json:"repo"`
 	BaseCommit string `json:"base_commit,omitempty"`
@@ -36,6 +37,7 @@ type Run struct {
 	LandedInto   string `json:"landed_into,omitempty"`
 	LandedCommit string `json:"landed_commit,omitempty"`
 	LandedMs     int64  `json:"landed_ms,omitempty"`
+	ArchivedMs   int64  `json:"archived_ms,omitempty"` // 목록에서 치운 시각
 }
 
 // TaskRow는 tasks 표의 한 줄 전체다.
@@ -156,14 +158,15 @@ func nonNil(v []string) []string {
 	return v
 }
 
-const runCols = `id, goal, summary, repo, COALESCE(base_commit,''), COALESCE(branch,''), state, created_ms, COALESCE(finished_ms,0), base_branch, landed_into, landed_commit, landed_ms, auto_merge`
+const runCols = `id, goal, summary, repo, COALESCE(base_commit,''), COALESCE(branch,''), state, created_ms, COALESCE(finished_ms,0), base_branch, landed_into, landed_commit, landed_ms, auto_merge, archived_ms`
 
 func scanRun(sc interface{ Scan(...any) error }) (Run, error) {
 	var r Run
-	err := sc.Scan(&r.ID, &r.Goal, &r.Summary, &r.Repo, &r.BaseCommit, &r.Branch, &r.State, &r.CreatedMs, &r.FinishedMs, &r.BaseBranch, &r.LandedInto, &r.LandedCommit, &r.LandedMs, &r.AutoMerge)
+	err := sc.Scan(&r.ID, &r.Goal, &r.Summary, &r.Repo, &r.BaseCommit, &r.Branch, &r.State, &r.CreatedMs, &r.FinishedMs, &r.BaseBranch, &r.LandedInto, &r.LandedCommit, &r.LandedMs, &r.AutoMerge, &r.ArchivedMs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
+	r.Title = RunTitle(r.Goal)
 	return r, err
 }
 
@@ -239,6 +242,29 @@ func (s *Store) MarkLanded(ctx context.Context, id int64, into, commit string, d
 			return ErrStale
 		}
 		return insertEvent(tx, ctx, &id, nil, "engine", "run.landed", "", data)
+	})
+}
+
+// ArchiveRuns는 실행을 목록에서 치우거나 되돌린다. 기록은 그대로 남는다.
+// 진행 중이거나(멈췄어도 도는 작업이 있으면 포함) 모두 마치고 아직 합치지 않은 실행이 섞여 있으면 하나도 치우지 않고 ErrStale.
+func (s *Store) ArchiveRuns(ctx context.Context, ids []int64, archived bool) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		q, ms := `UPDATE runs SET archived_ms = ? WHERE id = ?`, int64(0)
+		if archived {
+			q += ` AND (state IN ('draft','cancelled') OR landed_commit != '' OR (state = 'paused' AND NOT EXISTS (
+				SELECT 1 FROM tasks WHERE run_id = runs.id AND state IN ('dispatched','working','testing','merging'))))`
+			ms = time.Now().UnixMilli()
+		}
+		for _, id := range ids {
+			res, err := tx.ExecContext(ctx, q, ms, id)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				return ErrStale
+			}
+		}
+		return nil
 	})
 }
 

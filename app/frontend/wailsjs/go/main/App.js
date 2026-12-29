@@ -14,12 +14,28 @@ export function ArchiveGoal(arg1, arg2) {
   return window['go']['main']['App']['ArchiveGoal'](arg1, arg2);
 }
 
+export function ArchiveRuns(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ArchiveRuns'](arg1, arg2, arg3);
+}
+
+export function ArchivedRuns(arg1) {
+  return window['go']['main']['App']['ArchivedRuns'](arg1);
+}
+
+export function CancelUpdate() {
+  return window['go']['main']['App']['CancelUpdate']();
+}
+
 export function CheckFolder(arg1) {
   return window['go']['main']['App']['CheckFolder'](arg1);
 }
 
 export function CheckSetup() {
   return window['go']['main']['App']['CheckSetup']();
+}
+
+export function CheckUpdate() {
+  return window['go']['main']['App']['CheckUpdate']();
 }
 
 export function Concurrency(arg1) {
@@ -62,6 +78,10 @@ export function Goals(arg1) {
   return window['go']['main']['App']['Goals'](arg1);
 }
 
+export function InstallUpdate() {
+  return window['go']['main']['App']['InstallUpdate']();
+}
+
 export function Keys(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['Keys'](arg1, arg2, arg3, arg4);
 }
@@ -88,6 +108,10 @@ export function OpenProject(arg1) {
 
 export function OpenTerminal(arg1, arg2) {
   return window['go']['main']['App']['OpenTerminal'](arg1, arg2);
+}
+
+export function OpenUpdatePage() {
+  return window['go']['main']['App']['OpenUpdatePage']();
 }
 
 export function PickDocs(arg1) {
@@ -128,6 +152,10 @@ export function SaveWorkerSettings(arg1) {
 
 export function Send(arg1, arg2, arg3) {
   return window['go']['main']['App']['Send'](arg1, arg2, arg3);
+}
+
+export function SetAutoUpdateCheck(arg1) {
+  return window['go']['main']['App']['SetAutoUpdateCheck'](arg1);
 }
 
 export function SetConcurrency(arg1, arg2) {
@@ -200,6 +228,10 @@ export function TerminalKeys(arg1, arg2) {
 
 export function TerminalTail(arg1, arg2) {
   return window['go']['main']['App']['TerminalTail'](arg1, arg2);
+}
+
+export function UpdateStatus() {
+  return window['go']['main']['App']['UpdateStatus']();
 }
 
 export function WorkerSettings(arg1, arg2) {

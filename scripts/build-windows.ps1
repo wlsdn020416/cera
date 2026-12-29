@@ -44,7 +44,7 @@ try {
     Set-Location "$root\app"
     # -webview2 download: if the runtime is still missing when the app starts, the app offers to install it.
     Invoke-Checked "app and installer" {
-        wails build -platform "windows/$Arch" -nsis -installscope user -webview2 download -trimpath -m
+        wails build -platform "windows/$Arch" -nsis -installscope user -webview2 download -trimpath -m -ldflags "-X main.version=$version"
     }
 } finally {
     Pop-Location
@@ -56,3 +56,4 @@ if (-not (Test-Path $installer)) { throw "wails did not create $installer" }
 New-Item -ItemType Directory -Force "$root\dist" | Out-Null
 Copy-Item -Force $installer "$root\dist\"
 Write-Host "Done: $root\dist\Cera-$Arch-installer.exe"
+Write-Host "Sign the update list before publishing: go run ./scripts/update-sign help"

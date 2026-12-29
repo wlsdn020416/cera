@@ -155,7 +155,7 @@ type CostView struct {
 }
 
 func (d *Daemon) costRoute(s *api.Server) {
-	// cost.get {project, run?}: 꿀(작업자)·밀랍(판단 호출) 토큰.
+	// cost.get {project, run?}: 작업·판단 토큰.
 	s.Handle("cost.get", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
 		var in struct {
 			Project string `json:"project"`

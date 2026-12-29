@@ -12,7 +12,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
-// 목표 대화: 정찰벌에게 맡기기 전에 사용자의 말을 듣고 목표를 써 준다.
+// 목표 대화: 계획을 세우기 전에 요청을 목표로 정리한다.
 // 세션을 띄워 두지 않는다. 화면이 대화를 들고 있고, 말할 때마다 짧은 호출 한 번을 한다.
 // 작업 배정, 검사, 병합에는 관여하지 않는다.
 
@@ -37,7 +37,7 @@ func checkChat(id string, messages []judge.ChatMessage) error {
 		return api.Errorf("bad_params", "보낼 말을 적어 주세요")
 	}
 	if len(messages) > chatMessages {
-		return api.Errorf("chat_too_long", "대화가 길어졌습니다. 지금 목표를 정찰벌에게 보내거나 새 대화를 시작하세요")
+		return api.Errorf("chat_too_long", "대화 한도에 도달했습니다. 현재 목표로 계획을 세우거나 새 대화를 시작하세요")
 	}
 	for _, m := range messages {
 		if (m.Role != "user" && m.Role != "assistant") || strings.TrimSpace(m.Text) == "" {
@@ -92,7 +92,7 @@ func short(s string, n int) string {
 }
 
 func (d *Daemon) chatRoutes(s *api.Server) {
-	// goal.chat {project, chat, messages}: 되묻거나 정찰벌에게 줄 목표를 쓴다. 실행을 만들지 않는다.
+	// goal.chat {project, chat, messages}: 되묻거나 계획에 쓸 목표를 쓴다. 실행을 만들지 않는다.
 	s.Handle("goal.chat", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
 		var in struct {
 			Chat     string              `json:"chat"`

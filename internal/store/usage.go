@@ -51,7 +51,7 @@ type Tokens struct {
 }
 
 // Cost는 실행(또는 프로젝트 전체) 사용량 요약이다.
-// Wax(밀랍) = 판단 호출(계획·리뷰 등 role judge.*), Honey(꿀) = 작업자(role worker).
+// Wax는 판단(계획·리뷰 등 judge.*), Honey는 작업(worker) 토큰이다.
 type Cost struct {
 	RunID  int64             `json:"run_id,omitempty"`
 	Wax    Tokens            `json:"wax"`

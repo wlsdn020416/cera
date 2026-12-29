@@ -53,7 +53,7 @@ func checkTerminal(hcPath, address string) error {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
 	if ctx.Err() != nil {
-		return errors.New("hc가 5초 안에 답하지 않았습니다. Herdr 앱이 켜져 있는지 확인하세요")
+		return errors.New("hc 응답 시간 초과(5초). Herdr 실행 여부를 확인하세요")
 	}
 	return terminalState(stdout.Bytes(), stderr.Bytes(), err)
 }
@@ -75,7 +75,7 @@ func terminalState(stdout, stderr []byte, err error) error {
 	case out.Error.Message != "":
 		return errors.New("hc: " + out.Error.Message)
 	case errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist):
-		return errors.New("hc를 찾지 못했습니다. 상단의 [환경 점검]에서 설치하세요")
+		return errors.New("hc를 찾지 못했습니다. [환경 점검]에서 설치하세요")
 	case err != nil:
 		return fmt.Errorf("hc: %w %s", err, bytes.TrimSpace(stderr))
 	case out.State == "finished":

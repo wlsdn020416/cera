@@ -167,15 +167,24 @@ func (d *Daemon) engineRoutes(s *api.Server) {
 		return e.StopRun(ctx, id)
 	}))
 
-	// run.list {project}: 최근 실행과 작업
+	// run.list {project, archived}: 최근 실행과 작업. archived면 목록에서 치운 것만.
 	s.Handle("run.list", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
 		runs, err := st.Runs(ctx)
 		if err != nil {
 			return nil, err
 		}
+		var in struct {
+			Archived bool `json:"archived"`
+		}
+		if err := decode(p, &in); err != nil {
+			return nil, err
+		}
 		out := []RunView{}
-		for i, r := range runs {
-			if i >= 20 {
+		for _, r := range runs {
+			if (r.ArchivedMs != 0) != in.Archived {
+				continue
+			}
+			if len(out) >= 20 {
 				break
 			}
 			v, err := d.runView(ctx, e, st, r.ID)
@@ -185,6 +194,23 @@ func (d *Daemon) engineRoutes(s *api.Server) {
 			out = append(out, v)
 		}
 		return out, nil
+	}))
+
+	// run.archive {project, runs, archived}: 끝난 실행이나 초안을 목록에서 치우거나 되돌린다(기록은 남는다).
+	s.Handle("run.archive", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
+		var in struct {
+			Runs     []int64 `json:"runs"`
+			Archived bool    `json:"archived"`
+		}
+		if err := decode(p, &in); err != nil {
+			return nil, err
+		}
+		if err := st.ArchiveRuns(ctx, in.Runs, in.Archived); errors.Is(err, store.ErrStale) {
+			return nil, api.Errorf("not_finished", "진행 중이거나 아직 합치지 않은 실행은 치울 수 없습니다")
+		} else if err != nil {
+			return nil, err
+		}
+		return map[string]bool{"archived": in.Archived}, nil
 	}))
 
 	// report.submit: cera report가 부른다

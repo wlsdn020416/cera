@@ -146,6 +146,10 @@ CREATE INDEX stages_goal ON stages(goal_id, seq);
 ALTER TABLE runs ADD COLUMN stage_id INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX runs_stage ON runs(stage_id);
 `,
+	`
+-- 목록에서 치운 시각(0이면 보인다). 기록은 지우지 않는다.
+ALTER TABLE runs ADD COLUMN archived_ms INTEGER NOT NULL DEFAULT 0;
+`,
 }
 
 // Open은 dir(.cera 폴더)을 만들고 DB를 열어 최신 스키마로 올린다.

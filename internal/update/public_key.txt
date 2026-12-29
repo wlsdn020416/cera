@@ -1,0 +1,3 @@
+# Ed25519 public key (base64) that signs cera-update.json. Never put the private key here.
+# Create one with: go run ./scripts/update-sign keygen -key <private key file outside the repository>
+ejx7yZAJH3vMHN2ydiFRNNFpgRZxeTc4x0yqGzGbm4k=

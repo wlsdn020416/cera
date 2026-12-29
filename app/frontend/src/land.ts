@@ -1,9 +1,10 @@
 import { AbortSync, Land, LandPreview, SyncRun } from '../wailsjs/go/main/App'
 import { errorText } from './bridge'
+import { popup } from './popup'
 import { byId, element } from './ui'
 
 export function landDialog(refresh: () => Promise<void>) {
-  const dialog = byId<HTMLDialogElement>('land-dialog')
+  const pop = popup(byId<HTMLDialogElement>('land-dialog'), { busy: () => close.disabled })
   const summary = byId('land-summary')
   const commits = byId('land-commits')
   const files = byId('land-files')
@@ -15,8 +16,7 @@ export function landDialog(refresh: () => Promise<void>) {
   const sync = byId<HTMLButtonElement>('sync-land')
   const abort = byId<HTMLButtonElement>('abort-sync')
 
-  close.onclick = () => dialog.close()
-  dialog.oncancel = e => { if (close.disabled) e.preventDefault() }
+  close.onclick = () => pop.close()
 
   let project = ''
   let run = 0
@@ -53,8 +53,8 @@ export function landDialog(refresh: () => Promise<void>) {
           ...(p.resolving ? [] : (p.conflict_files ?? []).map(path => '충돌: ' + path)),
           ...(p.dirty ?? []).map(path => '커밋 안 된 파일: ' + path),
         )
-        if (!sync.hidden) lines.push('→ "main 받아와 충돌 풀기"를 누르면 Claude 작업자가 실행 worktree에서 충돌을 풉니다. main은 건드리지 않습니다.')
-        if (p.resolving) lines.push('해결 작업자 터미널은 위쪽 터미널 목록의 "충돌 해결 #' + run + '"입니다. 작업자가 묻는 창은 가운데 팝업으로 뜹니다.')
+        if (!sync.hidden) lines.push('[main 받아와 충돌 풀기]는 Claude가 실행 worktree에서 풉니다. main은 바뀌지 않습니다.')
+        if (p.resolving) lines.push('진행 상황은 설정의 [터미널]에서 "충돌 해결 #' + run + '"을 열어 확인하세요.')
       }
       error.textContent = lines.join('\n')
     } catch (e) {
@@ -72,8 +72,8 @@ export function landDialog(refresh: () => Promise<void>) {
       const r = await SyncRun(project, run, 'claude')
       void refresh()
       if (r.already) await load(r.target + ' 최신 내용이 이미 들어 있습니다.')
-      else if (!r.conflicts?.length) await load(r.target + ' 최신 내용을 충돌 없이 받아왔습니다. 이제 합칠 수 있습니다.')
-      else await load('충돌 ' + r.conflicts.length + '개를 Claude 작업자가 푸는 중입니다: ' + r.conflicts.join(', '))
+      else if (!r.conflicts?.length) await load(r.target + ' 최신 내용을 충돌 없이 받아왔습니다.')
+      else await load('충돌 ' + r.conflicts.length + '개 푸는 중: ' + r.conflicts.join(', '))
     } catch (e) {
       error.textContent = errorText(e)
       pending(false)
@@ -86,7 +86,7 @@ export function landDialog(refresh: () => Promise<void>) {
     pending(true)
     try {
       await AbortSync(project, run)
-      await load('받아오던 병합을 취소했습니다. 해결 작업자 터미널은 직접 닫아 주세요.')
+      await load('받아오던 병합을 취소했습니다. 충돌 해결 터미널은 직접 닫으세요.')
     } catch (e) {
       error.textContent = errorText(e)
       pending(false)
@@ -99,7 +99,7 @@ export function landDialog(refresh: () => Promise<void>) {
     error.textContent = ''
     try {
       await Land(project, run, cleanup.checked, crypto.randomUUID())
-      dialog.close()
+      pop.close()
       void refresh()
     } catch (e) {
       error.textContent = errorText(e)
@@ -110,10 +110,10 @@ export function landDialog(refresh: () => Promise<void>) {
   }
 
   return async (p: string, r: number) => {
+    if (!pop.open()) return
     project = p
     run = r
     cleanup.checked = true
-    dialog.showModal()
     await load()
   }
 }

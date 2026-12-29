@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/gif"
+	"image/png"
 	"log"
 	"math"
 )
@@ -30,11 +31,11 @@ var letters = [][]string{
 }
 
 // comb은 도트 (x, y)의 벌집 바탕색이다. 가장 가까운 두 칸의 중심까지 거리가 비슷하면 칸 사이의 선이다.
-func comb(x, y int) color.NRGBA {
+func comb(x, y, rows, cols int) color.NRGBA {
 	const r = 9.0
 	near, next, id := math.Inf(1), math.Inf(1), 0
-	for row := range 7 {
-		for col := range 18 {
+	for row := range rows {
+		for col := range cols {
 			cx, cy := (float64(col)+float64(row%2)/2)*r*math.Sqrt(3), float64(row)*r*1.5
 			d := math.Hypot(float64(x)-cx, float64(y)-cy)
 			if d < near {
@@ -53,13 +54,18 @@ func comb(x, y int) color.NRGBA {
 	return bannerColors[0].(color.NRGBA)
 }
 
-// banner는 CERA 글자 양옆에서 꿀벌들이 날갯짓하는 반복 GIF다.
-func banner() []byte {
+// banner는 CERA 글자 양옆에서 꿀벌들이 날갯짓하는 반복 GIF와 그 첫 장면(PNG)이다.
+// clear면 앱 첫 화면의 벌집 위에 얹을 수 있게 바탕을 비운다.
+func banner(clear bool) (moving, still []byte) {
 	out := gif.GIF{}
+	colors := bannerColors
+	if clear {
+		colors = append(color.Palette{color.NRGBA{}}, bannerColors...)
+	}
 	for f := range bannerFrames {
-		img := image.NewPaletted(image.Rect(0, 0, bannerW*bannerDot, bannerH*bannerDot), bannerColors)
+		img := image.NewPaletted(image.Rect(0, 0, bannerW*bannerDot, bannerH*bannerDot), colors)
 		dot := func(x, y int, c color.Color) {
-			i := uint8(bannerColors.Index(c))
+			i := uint8(colors.Index(c))
 			for dy := range bannerDot {
 				for dx := range bannerDot {
 					img.SetColorIndex(x*bannerDot+dx, y*bannerDot+dy, i)
@@ -68,7 +74,9 @@ func banner() []byte {
 		}
 		for y := range bannerH {
 			for x := range bannerW {
-				dot(x, y, comb(x, y))
+				if !clear { // 비우면 0번 색(투명) 그대로다
+					dot(x, y, comb(x, y, 7, 18))
+				}
 			}
 		}
 		const unit = 4
@@ -106,9 +114,32 @@ func banner() []byte {
 			}
 		}
 		out.Image, out.Delay = append(out.Image, img), append(out.Delay, 9)
+		if clear {
+			out.Disposal = append(out.Disposal, gif.DisposalBackground) // 앞 장면의 날개가 남지 않게 한다
+		}
 	}
 	var b bytes.Buffer
 	if err := gif.EncodeAll(&b, &out); err != nil {
+		log.Fatal(err)
+	}
+	var first bytes.Buffer
+	if err := png.Encode(&first, out.Image[0]); err != nil {
+		log.Fatal(err)
+	}
+	return b.Bytes(), first.Bytes()
+}
+
+// honeycomb은 앱 첫 화면의 바탕에 까는 벌집이다. 도트 한 칸이 1픽셀이고 화면에서 키운다.
+func honeycomb() []byte {
+	const w, h = 640, 400
+	img := image.NewPaletted(image.Rect(0, 0, w, h), bannerColors[:3])
+	for y := range h {
+		for x := range w {
+			img.Set(x, y, comb(x, y, 32, 43))
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
 		log.Fatal(err)
 	}
 	return b.Bytes()
