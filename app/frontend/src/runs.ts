@@ -8,7 +8,9 @@ import { planner } from './plan'
 import { settingsDialog } from './settings'
 import { sessionNotices } from './session'
 import { folderOpener, projectRemover } from './folder'
-import { answerBar, goalBox, type Recipient } from './prompt'
+import { menu, panels } from './layout'
+import { onIdle } from './popup'
+import { answerBar, type Recipient } from './prompt'
 import { saveChoice, savedChoice, type Choice } from './remember'
 import { shortcuts } from './shortcuts'
 import { approvalPopup } from './approval'
@@ -44,9 +46,11 @@ export function workspace() {
     const index = run.tasks.findIndex(t => t.id === task?.id)
     for (let step = 1; step <= run.tasks.length; step++) {
       const next = (index + step) % run.tasks.length
-      if (needsInput(run.tasks[next])) { choose(next); return }
+      if (needsInput(run.tasks[next])) { open(next); return }
     }
   }
+  const layout = panels()
+  menu(byId<HTMLButtonElement>('project-menu'), byId('project-menu-list'))
   const prompt = answerBar()
   const terminal = terminalBar()
   const blockedAsk = blockedPopup()
@@ -54,7 +58,7 @@ export function workspace() {
     recipients()
     blockedAsk.check(workers.blocked(project))
   })
-  const canvas = hive(choose)
+  const canvas = hive(open)
   const plan = planner(canvas.planning, useRun, updateRun)
   const settings = settingsDialog()
   const milestones = goalsDialog((stage, title) => plan.start(title, '', stage), id => {
@@ -63,16 +67,31 @@ export function workspace() {
     pendingFocus = undefined
     show(found, true)
     remember()
+    layout.showSide()
+    layout.showWork()
   })
-  const chat = goalChat((text, id) => plan.start(text, id), text => milestones.design(text))
-  const goal = goalBox(text => plan.start(text), text => chat.open(text))
+  const chat = goalChat((text, id, done) => plan.start(text, id, 0, done), milestones.design)
   sessionNotices()
   // 확인 대기 작업이 생기면 가운데 팝업으로 알린다. 팝업을 띄울 때 그 작업을 골라 둔다.
   const approval = approvalPopup(id => {
     const i = run?.tasks.findIndex(t => t.id === id) ?? -1
     if (i >= 0 && run?.tasks[i].id !== task?.id) choose(i)
-  }, () => window.setTimeout(() => byId<HTMLButtonElement>('reject').click(), 150))
+  }, layout.showWork, () => {
+    layout.showWork()
+    byId<HTMLButtonElement>('reject').click()
+  })
   const resume = resumePopup(() => void refresh())
+  // 팝업이 떠 있어 미룬 것을 닫힌 뒤에 띄운다. 승인 팝업을 막 닫았으면 그 작업을 보거나 반려하는 중이므로 다음 승인은 미룬다.
+  onIdle(closed => {
+    if (!project || !online) return
+    blockedAsk.check(workers.blocked(project))
+    if (closed.id !== 'approval-dialog') askApproval()
+    resume.check(project, runs)
+  })
+  function askApproval() {
+    // 반려 의견을 쓰는 중이면 다른 작업으로 넘어가 의견을 지우지 않는다.
+    if (!byId<HTMLInputElement>('comment').value.trim()) approval.check(project, run)
+  }
   folderOpener()
   projectRemover()
   const closeSession = byId<HTMLButtonElement>('close-session')
@@ -125,8 +144,12 @@ export function workspace() {
     stop.hidden = state === 'draft'
     dropdown.disabled = !runs.length || busy
     plan.project(online ? project : '')
-    goal.project(online ? project : '')
-    chat.project(online ? project : '')
+    chat.project(project)
+    chat.ready(online)
+    // 연결을 확인하기 전에는 프로젝트가 없는지 알 수 없다.
+    const none = online && !project
+    byId('no-project').hidden = !none
+    byId('chat').hidden = none
     milestones.project(online ? project : '')
     if (online) settings(project)
     byId('run-state').textContent = runStates.get(state) || state
@@ -139,10 +162,11 @@ export function workspace() {
     bar.value = merged
     attention.hidden = !waiting
     attention.textContent = '확인 필요 ' + waiting + ' ›'
-    note.textContent = failure || (busy ? '처리 중…' :
+    byId('run-error').textContent = failure
+    note.textContent = busy ? '처리 중…' :
       run?.landed_commit ? '✓ ' + (run.landed_into || target) + '에 합침 · ' + run.landed_commit.slice(0, 8) :
-      state === 'draft' ? '계획 확인 후 실행' :
-      online && !project ? '등록된 프로젝트가 없습니다.' : '')
+      state === 'draft' ? '계획 확인 후 실행' : ''
+    layout.run(!!run, waiting)
   }
 
   // 실행이 끝나거나 작업이 실패하면 Windows 알림(켜져 있고 창을 안 보고 있을 때). 처음 읽은 상태는 알리지 않는다.
@@ -211,7 +235,7 @@ export function workspace() {
     canvas.render(tasks, tasks.findIndex(t => t.id === task?.id))
     void panel.select(project, task)
     controls()
-    approval.check(project, run)
+    askApproval()
   }
 
   // 사람이 고른 것만 기억한다.
@@ -228,6 +252,13 @@ export function workspace() {
     task = next
     remember()
     render()
+    return true
+  }
+
+  // 사람이 작업을 골랐으면 작업 패널도 열어 보여 준다.
+  function open(index: number) {
+    if (!choose(index)) return false
+    layout.showWork()
     return true
   }
 
@@ -278,6 +309,7 @@ export function workspace() {
     runs = [result, ...runs.filter(r => r.id !== result.id)].sort((a, b) => b.id - a.id)
     show(result, true)
     remember()
+    layout.showSide() // 계획 확인·전체 실행 버튼과 진행 상황이 사이드바에 있다
     void refresh()
   }
 
@@ -345,16 +377,16 @@ export function workspace() {
     render()
   }
 
-  shortcuts(choose, () => {
+  shortcuts(open, () => {
     const tasks = run?.tasks ?? []
     const index = tasks.findIndex(t => t.id === task?.id)
     for (let offset = 1; offset <= tasks.length; offset++) {
       const i = (index + offset) % tasks.length
       const state = tasks[i].state
-      if (['blocked', 'send_failed', 'timed_out', 'interrupted'].includes(state) || canDecide(state)) return choose(i)
+      if (['blocked', 'send_failed', 'timed_out', 'interrupted'].includes(state) || canDecide(state)) return open(i)
     }
     return false
-  })
+  }, layout.showWork)
   show()
   return {
     update: workers.update, remove: workers.remove, tasks: refresh,
@@ -374,7 +406,6 @@ export function workspace() {
     ready(value: boolean) {
       online = value
       prompt.ready(value)
-      goal.ready(value)
       panel.ready(value)
       controls()
       if (value) void refresh()

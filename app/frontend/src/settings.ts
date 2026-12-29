@@ -3,20 +3,28 @@ import type { claudeinv, engine } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import { notifyEnabled, setNotifyEnabled } from './notify'
 import { skillsSection } from './skills'
+import { popup } from './popup'
 import { byId, element } from './ui'
+
+interface SettingsView { settings: engine.WorkerSettings, inventory: claudeinv.Inventory, connector_error?: string }
 
 // 작업자 설정창: auto mode, 도구, 스킬·플러그인·MCP를 체크박스로 켜고 끈다.
 // 기본은 모두 꺼서 작업자를 가볍게 띄운다. 저장하면 다음에 띄우는 작업자부터 적용된다.
 // 동시 작업 수만 프로젝트마다 따로 저장한다.
 export function settingsDialog() {
-  const dialog = byId<HTMLDialogElement>('settings-dialog')
+  const pop = popup(byId<HTMLDialogElement>('settings-dialog'), { busy: () => close.disabled, closed: keep })
   const open = byId<HTMLButtonElement>('settings')
   const body = byId('settings-body')
   const status = byId('settings-status')
   const save = byId<HTMLButtonElement>('save-settings')
   const refresh = byId<HTMLButtonElement>('refresh-settings')
   const close = byId<HTMLButtonElement>('close-settings')
-  close.onclick = () => dialog.close()
+  const undo = byId<HTMLButtonElement>('undo-settings')
+  close.onclick = () => pop.close()
+  let view: SettingsView | undefined // 마지막으로 읽은 설정
+  let base = '' // 저장된 설정을 그렸을 때의 선택
+  let kept: engine.WorkerSettings | undefined // 저장하지 않고 닫은 선택. 다시 열면 이어서 보여 준다.
+  const keptCounts = new Map<string, string>() // 프로젝트마다 저장하지 않은 동시 작업 수
   let project = ''
   let current: engine.WorkerSettings | undefined
   let busy = false
@@ -60,10 +68,47 @@ export function settingsDialog() {
   const skillBox = skillsSection(async () => {
     const request = opened
     try {
-      const view = await WorkerSettings(path, false)
-      if (request === opened && current && !busy) render({ ...view, settings: { ...collect(), known_connectors: view.settings.known_connectors } as engine.WorkerSettings })
+      const next = await WorkerSettings(path, false)
+      if (request === opened && current && !busy) fill(next)
     } catch { /* 설정창을 다시 열면 읽는다 */ }
   })
+
+  const countChanged = () => saved !== undefined && count.value !== String(saved)
+  const changed = () => !!current && JSON.stringify(collect()) !== base
+  const controls = () => { undo.hidden = !changed() && !countChanged() }
+
+  // 저장하지 않은 선택을 챙긴다. 아직 읽는 중이면 전에 챙긴 것을 그대로 둔다.
+  function keep() {
+    if (current) kept = changed() ? collect() : undefined
+    if (countChanged()) keptCounts.set(path, count.value)
+    else if (saved !== undefined) keptCounts.delete(path)
+  }
+
+  // 읽은 설정을 그리고, 저장하지 않은 선택이 있으면 그 위에 되살린다.
+  function fill(next: SettingsView) {
+    keep()
+    const before: string[] = view?.settings.allow ?? []
+    view = next
+    render(next)
+    base = JSON.stringify(collect())
+    if (kept) {
+      // 허용한 명령은 지운 것만 되살린다. 그 사이 새로 허용한 명령을 지우지 않기 위해서다.
+      const removed = before.filter(rule => !kept!.allow?.includes(rule))
+      const allow = (next.settings.allow ?? []).filter(rule => !removed.includes(rule))
+      render({ ...next, settings: { ...kept, allow, known_connectors: next.settings.known_connectors } as engine.WorkerSettings })
+      if (changed()) status.textContent = '저장하지 않은 선택을 이어서 보여 줍니다.'
+    }
+    controls()
+  }
+
+  undo.onclick = () => {
+    kept = undefined
+    keptCounts.delete(path)
+    if (saved !== undefined) showCount(saved)
+    if (view && current) render(view)
+    controls()
+  }
+  body.addEventListener('change', controls)
 
   function showCount(value?: number) {
     saved = value
@@ -77,7 +122,10 @@ export function settingsDialog() {
     countError.textContent = ''
     try {
       const value = await Concurrency(path)
-      if (request === opened) showCount(value)
+      if (request !== opened) return
+      showCount(value)
+      count.value = keptCounts.get(path) ?? count.value
+      controls()
     } catch (e) {
       if (request === opened) countError.textContent = '동시 작업 수를 읽지 못했습니다 · ' + errorText(e)
     }
@@ -126,7 +174,7 @@ export function settingsDialog() {
     return box
   }
 
-  function render(view: { settings: engine.WorkerSettings, inventory: claudeinv.Inventory, connector_error?: string }) {
+  function render(view: SettingsView) {
     const ws = view.settings
     const inv = view.inventory
     current = ws
@@ -147,7 +195,7 @@ export function settingsDialog() {
         row.dataset.rule = rule
         const remove = element('button', '지우기')
         remove.type = 'button'
-        remove.onclick = () => row.remove()
+        remove.onclick = () => { row.remove(); controls() }
         row.append(rule + ' ', remove)
         return row
       })),
@@ -189,8 +237,8 @@ export function settingsDialog() {
     save.disabled = refresh.disabled = true
     status.textContent = fresh ? 'MCP 서버를 다시 확인하는 중… (몇 초 걸립니다)' : '불러오는 중…'
     try {
-      const view = await WorkerSettings(path, fresh)
-      if (request === opened) render(view)
+      const next = await WorkerSettings(path, fresh)
+      if (request === opened) fill(next)
     } catch (e) {
       if (request === opened) status.textContent = errorText(e)
     } finally {
@@ -202,17 +250,17 @@ export function settingsDialog() {
   }
 
   open.onclick = () => {
+    if (!pop.open()) return
     opened++
     path = project
     current = undefined
+    undo.hidden = true
     body.replaceChildren(countBox)
-    dialog.showModal()
     void loadCount()
     void load(false)
     skillBox.load()
   }
   refresh.onclick = () => void load(true)
-  dialog.oncancel = e => { if (busy) e.preventDefault() }
   save.onclick = async () => {
     if (busy) return
     // 작업자 설정을 못 읽었으면 빈 화면을 저장해 기존 설정을 지우지 않는다.
@@ -223,18 +271,24 @@ export function settingsDialog() {
     }
     const request = opened
     busy = true
-    save.disabled = refresh.disabled = close.disabled = true
+    save.disabled = refresh.disabled = close.disabled = undo.disabled = true
     try {
       await saveCount()
-      if (workers) current = await SaveWorkerSettings(workers)
+      if (workers) {
+        current = await SaveWorkerSettings(workers)
+        base = JSON.stringify(workers)
+        kept = undefined
+        if (view) view = { ...view, settings: current }
+      }
       status.textContent = workers ? '저장했습니다. 다음에 띄우는 작업자부터 적용됩니다.'
         : '동시 작업 수만 저장했습니다. 작업자 설정은 읽지 못해 그대로 두었습니다.'
-      if (workers) window.setTimeout(() => { if (request === opened && dialog.open && !busy) dialog.close() }, 700)
+      if (workers) window.setTimeout(() => { if (request === opened && pop.isOpen() && !busy) pop.close() }, 700)
     } catch (e) {
       status.textContent = errorText(e)
     } finally {
       busy = false
-      save.disabled = refresh.disabled = close.disabled = false
+      save.disabled = refresh.disabled = close.disabled = undo.disabled = false
+      controls()
     }
   }
 

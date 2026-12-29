@@ -26,7 +26,7 @@ export function terminalBar() {
     select(next?: string, name?: string, note?: string) {
       address = next || ''
       label = name || ''
-      watching.textContent = address ? label : note || '작업자나 터미널을 고르면 터미널 창으로 열 수 있습니다.'
+      watching.textContent = address ? '' : note || '' // 이름은 바로 위 선택 상자에 보인다
       watching.title = watching.textContent
       for (const b of openers) b.disabled = !address
     },
