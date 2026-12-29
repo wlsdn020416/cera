@@ -77,29 +77,29 @@ test('프로젝트를 바꿨다 돌아와도 대화와 적던 글이 남는다',
   type('prompt', '')
 })
 
-test('고친 목표로 계획을 세우다 실패하면 고친 글이 대화로 돌아온다', async () => {
+test('고친 목표로 계획을 세우다 실패하면 [목표 고치기]로 고친 글이 대화로 돌아온다', async () => {
   app.Plan = async () => { throw new Error('계획 실패') }
   type('chat-goal', '고친 목표')
   $('chat-send').click()
-  await until(() => $('plan-error').textContent === '계획 실패')
+  const failed = () => window.document.querySelector('.card[data-state=failed]')
+  await until(failed)
+  assert.equal(failed().querySelector('[role=alert]').textContent, '계획 실패')
   assert.equal(calls.findLast(c => c[0] === 'Plan')[2], '고친 목표')
-  type('goal', '창에서 더 고친 목표')
-  esc('planner')
-  await until(() => !opened().length)
-  assert.equal($('chat-goal').value, '창에서 더 고친 목표')
+  press(failed(), '목표 고치기')
+  assert.equal($('chat-goal').value, '고친 목표')
   assert.equal($('chat-log').children.length, 2)
-  assert.equal(window.document.activeElement.id, 'chat-send')
+  assert.equal(window.document.activeElement.id, 'chat-goal')
 })
 
 test('단계로 나누기는 목표를 큰 목표 창으로 넘기고, 닫아도 대화가 남는다', async () => {
   $('chat-stages').click()
   assert.deepEqual(opened(), ['goals-dialog'])
-  assert.equal($('goals-text').value, '창에서 더 고친 목표')
+  assert.equal($('goals-text').value, '고친 목표')
   esc('goals-dialog')
   assert.equal($('chat-log').children.length, 2)
   assert.equal($('chat-draft').hidden, false)
   $('goals').click()
-  assert.equal($('goals-text').value, '창에서 더 고친 목표')
+  assert.equal($('goals-text').value, '고친 목표')
   esc('goals-dialog')
   assert.equal(window.document.activeElement.id, 'prompt') // 사이드바가 닫혀 있어 버튼이 보이지 않는다
 })
@@ -130,11 +130,13 @@ test('바로 계획은 대화 없이 계획을 세우고, 성공하면 입력창
   const talks = count('GoalChat')
   type('prompt', '바로 할 일')
   $('direct-plan').click()
-  assert.deepEqual(opened(), ['planner'])
-  await until(() => $('submit-plan').textContent === '이대로 실행')
   assert.equal($('prompt').value, '')
+  await until(() => card('run1'))
+  assert.deepEqual(opened(), []) // 팝업은 저절로 열리지 않는다
   assert.equal(count('GoalChat'), talks)
   assert.equal(calls.findLast(c => c[0] === 'Plan')[2], '바로 할 일')
+  press(card('run1'), '자세히')
+  assert.deepEqual(opened(), ['planner'])
   // 고친 칸은 닫을 때 저장한다.
   const title = window.document.querySelector('#proposal input')
   title.value = '새 제목'
@@ -500,10 +502,8 @@ test('대화로 만든 목표는 계획을 세우면 결과만 남고, 다음 �
   app.Plan = async () => run({ id: 5 })
   app.Runs = async () => [run({ id: 5 })]
   $('chat-send').click()
-  await until(() => $('submit-plan').textContent === '이대로 실행')
-  esc('planner')
-  await until(() => !opened().length)
   assert.equal($('chat-draft').hidden, true)
+  await until(() => card('run5'))
   const goal = window.document.querySelector('#chat-log [data-role=goal]')
   assert.match(goal.textContent, /계획을 세웠습니다/)
   assert.equal(goal.querySelector('button'), null)
@@ -557,17 +557,21 @@ test('로고는 팝업과 겹친 패널을 닫고 메인 대화로 가며, 처�
   assert.equal($('side').hidden, true)
   assert.equal(window.document.activeElement.id, 'prompt')
   ui.narrow(false)
-  // 계획을 세우는 동안에는 Esc처럼 닫히지 않는다. 끝나면 초안을 남기고 닫힌다.
-  let made
-  app.Plan = () => new Promise(resolve => { made = () => resolve(run({ id: 31 })) })
+  // 실행을 시작하는 동안에는 Esc처럼 닫히지 않는다. 실패하면 초안을 남기고 닫힌다.
+  app.Plan = async () => run({ id: 31 })
   app.Runs = async () => [run({ id: 31 })]
   type('prompt', '할 일')
   $('direct-plan').click()
-  await until(() => made)
+  await until(() => card('run31'))
+  let fail
+  app.StartPlannedRun = () => new Promise((_, reject) => { fail = () => reject(new Error('시작 실패')) })
+  press(card('run31'), '자세히')
+  $('submit-plan').click()
+  await until(() => fail)
   logo('planner').click()
   assert.deepEqual(opened(), ['planner'])
-  made()
-  await until(() => $('submit-plan').textContent === '이대로 실행')
+  fail()
+  await until(() => $('plan-error').textContent === '시작 실패')
   logo('planner').click()
   await until(() => !opened().length)
   assert.equal(window.document.activeElement.id, 'prompt')

@@ -13,6 +13,7 @@ import { landDialog } from './land'
 import { menu, panels } from './layout'
 import { notify } from './notify'
 import { planner } from './plan'
+import { planJobs } from './planjobs'
 import { saveChoice, savedChoice, type Choice } from './remember'
 import { reviewDialog } from './review'
 import { sessionNotices } from './session'
@@ -47,6 +48,8 @@ export function workspace() {
   let restored = false // 이 프로젝트의 지난 선택을 되살렸는지
   let waiting: Attention[] = []
   const handled = new Map<string, Set<string>>() // 프로젝트마다 이번에 버튼이 있었던 카드. 처리가 끝나도 결과를 남긴다
+  const watched = new Map<string, number>() // 프로젝트마다 사람이 고른 실행. 프로젝트를 바꿨다 돌아와도 남는다
+  const fresh = new Map<string, Set<string>>() // 프로젝트마다 이번에 세운 계획의 카드
 
   const openLand = landDialog(refresh)
   const layout = panels(() => { nextAttention() })
@@ -60,19 +63,33 @@ export function workspace() {
   const canvas = hive(t => { reviewTask(t) })
   const plan = planner(useRun, updateRun, lay)
   const settings = settingsDialog()
-  const milestones = goalsDialog((stage, title) => plan.start(title, '', stage), id => {
+  const jobs = planJobs(planned, path => {
+    if (path !== project) return
+    lay()
+    milestones.lock()
+  })
+  const planning = () => jobs.planning(project)
+  const milestones = goalsDialog({
+    planning,
+    stage(goal, stage, title) {
+      if (!jobs.start(project, { goal: title, stage, back: () => milestones.open(goal) })) return false
+      layout.home() // 대화를 가린 패널을 닫아 카드를 보인다
+      return true
+    },
+  }, id => {
     const found = runs.find(r => r.id === id)
     if (!found) return
     pendingFocus = undefined
-    picked = found.id
+    pick(found.id)
     show(found, true)
     remember()
     if (isLive(found)) layout.showWork()
     else layout.showSide()
   })
-  const chat = goalChat((text, id, done) => plan.start(text, id, 0, done), milestones.design, () => {
-    // 새 대화: 처리가 끝난 카드를 치운다. 아직 할 일이 있는 카드는 남는다.
-    handled.delete(project)
+  const chat = goalChat({ planning, start: order => jobs.start(project, order) }, milestones.design, () => {
+    // 새 대화: 처리가 끝난 카드를 치운다. 아직 할 일이 있는 카드와 이번에 세운 계획은 남는다.
+    const drafts = runs.filter(r => r.state === 'draft').map(r => 'run' + r.id)
+    handled.set(project, new Set(drafts.filter(key => fresh.get(project)?.has(key))))
     leavePast()
     lay()
   })
@@ -97,7 +114,7 @@ export function workspace() {
   const list = runList(next => {
     if (busy) return
     pendingFocus = undefined
-    picked = next.id
+    pick(next.id)
     show(next, true)
     remember()
     chat.reveal('run' + next.id)
@@ -105,13 +122,19 @@ export function workspace() {
     const path = project
     await ArchiveRuns(path, ids, archived)
     if (path !== project) return
-    if (archived && run && ids.includes(run.id)) picked = undefined
+    if (archived && run && ids.includes(run.id)) pick()
     await Promise.all([refresh(), readArchived()])
   })
 
+  function pick(id?: number) {
+    picked = id
+    if (id === undefined) watched.delete(project)
+    else watched.set(project, id)
+  }
+
   // 지난 실행을 보던 것을 그만두고 진행 중인 실행으로 돌아간다.
   function leavePast() {
-    picked = undefined
+    pick()
     if (busy || !run || isLive(run) || run.state === 'draft') return
     show(panelRun(runs), true)
     remember()
@@ -195,7 +218,7 @@ export function workspace() {
     const selected = run && (run.state === 'draft' || picked === run.id) ? run.id : undefined
     const models = cards(runs, selected, shown, plan.auto, new Set(asks.live().flatMap(q => q.task ?? [])))
     for (const m of models) if (m.actions.length) shown.add(m.key)
-    chat.place([...views.render(models), ...asks.cards(project)])
+    chat.place(() => [...views.render(models), ...asks.cards(project), ...jobs.cards(project)])
     const target = panelRun(runs, run)
     const needs = new Map<number, number>()
     for (const a of waiting) if (a.run) needs.set(a.run.id, (needs.get(a.run.id) ?? 0) + 1)
@@ -230,6 +253,7 @@ export function workspace() {
     bar.max = tasks.length || 1
     bar.value = merged
     plan.project(online ? project : '')
+    jobs.ready(online)
     chat.project(project)
     chat.ready(online)
     views.ready(online)
@@ -353,7 +377,27 @@ export function workspace() {
     }
   }
 
-  // 새 계획이나 막 시작한 실행을 고른다. 시작했으면 작업 패널을 연다.
+  // 계획이 만들어졌다: 세우는 중이던 카드 자리에 계획 카드를 놓는다. 그 프로젝트를 보고 있지 않으면 돌아왔을 때 보인다.
+  // 사람이 고른 실행이나 터미널을 보고 있으면 선택은 그대로 둔다.
+  function planned(path: string, result: daemon.RunView, card: string, focused: boolean) {
+    const key = 'run' + result.id
+    for (const keys of [handled, fresh]) keys.set(path, (keys.get(path) ?? new Set()).add(key))
+    chat.swap(path, card, key)
+    if (path !== project) return
+    generation++
+    failure = ''
+    runs = [result, ...runs.filter(r => r.id !== result.id)].sort((a, b) => b.id - a.id)
+    // 지난 선택을 아직 되살리지 않았으면 다시 읽을 때 되살린다.
+    if (!restored || other || (run && run.id === watched.get(project))) render()
+    else {
+      show(result, true)
+      remember()
+    }
+    if (focused) document.querySelector<HTMLElement>('[data-card="' + key + '"]')?.focus({ preventScroll: true })
+    void refresh()
+  }
+
+  // 막 시작한 실행을 고르고 작업 패널을 연다.
   function useRun(path: string, result: daemon.RunView) {
     if (project !== path) return
     generation++
@@ -411,6 +455,7 @@ export function workspace() {
       other = undefined
       run = owner
       task = owner.tasks.find(t => t.id === target.task)
+      watched.set(project, owner.id)
       remember()
       show(owner)
       return

@@ -2,6 +2,7 @@ import { ArchiveGoal, DesignGoal, Goals, PickDocs, SaveGoal, StageDone } from '.
 import { store, type daemon } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import type { Done } from './chat'
+import { planningNote } from './planjobs'
 import { popup } from './popup'
 import { sideRow } from './side'
 import { arrange, byId, element } from './ui'
@@ -12,7 +13,8 @@ interface Card { id: number, title: HTMLInputElement, goal: HTMLTextAreaElement,
 
 // 사이드바의 큰 목표 목록과 큰 목표 창: 단계로 나누고, 사람이 고쳐 확정하고, 단계마다 따로 계획한다.
 // 진행률은 데몬이 DB에서 센 값이라 토큰을 쓰지 않는다. 다음 단계를 저절로 시작하지 않는다.
-export function goalsDialog(planStage: (stage: number, title: string) => boolean, showRun: (id: number) => void) {
+// 단계 계획을 시작하면(plan.stage가 true) 창을 닫고, 진행은 대화의 카드로 보인다.
+export function goalsDialog(plan: { stage(goal: number, stage: number, title: string): boolean, planning(): boolean }, showRun: (id: number) => void) {
   // 적던 큰 목표와 고치던 단계는 닫거나 바뀌어도 들고 있다가 다시 열면 이어서 보여 준다.
   const pop = popup(byId<HTMLDialogElement>('goals-dialog'), { busy: () => busy, closed() { handed = undefined } })
   const button = byId<HTMLButtonElement>('goals') // 사이드바의 [새 큰 목표]
@@ -42,6 +44,7 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
   const drafts = new Map<number, { name: HTMLInputElement, cards: Card[], stages: string, before: string }>() // 목표마다 고치던 칸과 고치기 전 내용
   let handed: Done | undefined // 대화에서 넘어온 글이면 단계를 만든 뒤 알린다
   let given = '' // 대화에서 마지막으로 넘어온 글
+  let starts: HTMLButtonElement[] = [] // 단계마다 있는 계획 버튼
   const text = element('textarea')
   text.rows = 6
   text.id = 'goals-text'
@@ -64,7 +67,27 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
     for (const b of [add, edit, archive, close]) b.disabled = busy
     pick.disabled = busy
     button.disabled = !project || !ready
+    lock()
     side()
+  }
+
+  // 이미 계획을 세우는 중이면 다른 단계도 계획하지 못한다.
+  function lock() {
+    const planning = plan.planning()
+    for (const b of starts) {
+      b.disabled = busy || planning
+      b.title = planning ? planningNote : ''
+    }
+  }
+
+  // 목표를 연다. 고치다가 닫았으면 이어서 고친다.
+  function openGoal(id: number) {
+    const resume = mode === 'edit' && current === id
+    if (!ready || !pop.open()) return false
+    current = id
+    enter(resume ? 'edit' : 'view')
+    void refresh()
+    return true
   }
 
   // 사이드바 목록: 목표마다 진행 막대와 완료한 단계 수. 누르면 그 목표를 연다.
@@ -78,13 +101,7 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
         bar.setAttribute('aria-label', '단계 진행률')
         made.title.after(bar)
         made.node.dataset.goal = String(g.id)
-        made.node.onclick = () => {
-          const resume = mode === 'edit' && current === g.id // 고치다가 닫았으면 이어서 고친다
-          if (!ready || !pop.open()) return
-          current = g.id
-          enter(resume ? 'edit' : 'view')
-          void refresh()
-        }
+        made.node.onclick = () => { openGoal(g.id) }
         rows.set(g.id, row = { ...made, bar })
       }
       const waiting = g.stages.flatMap(s => s.runs).reduce((n, r) => n + r.waiting, 0)
@@ -107,6 +124,7 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
 
   function view() {
     const g = goal()
+    starts = []
     if (!g) return body.replaceChildren(element('p', '단계로 나누고, 단계마다 계획해 실행합니다.', 'hint'))
     const head = element('div', undefined, 'goal-head')
     const bar = element('progress')
@@ -133,7 +151,13 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
       const actions = element('div', undefined, 'stage-actions')
       if (g.state === 'active' && s.done_ms) actions.append(small('완료 취소', () => void done(s.id, false)))
       if (g.state === 'active' && !s.done_ms) {
-        if (s.ready) actions.append(small(s.runs.length ? '작업 더 계획하기' : '이 단계 계획하기', () => { planStage(s.id, g.title + ' · ' + s.seq + '단계 ' + s.title) }, s.runs.length ? '' : 'cyan'))
+        if (s.ready) {
+          const start = small(s.runs.length ? '작업 더 계획하기' : '이 단계 계획하기', () => {
+            if (plan.stage(g.id, s.id, g.title + ' · ' + s.seq + '단계 ' + s.title)) pop.close()
+          }, s.runs.length ? '' : 'cyan')
+          starts.push(start)
+          actions.append(start)
+        }
         const sure = landed || confirming === 'done' + s.id
         actions.append(small(confirming === 'done' + s.id ? '합친 실행이 없습니다. 그래도 완료' : '완료로 표시', () => {
           if (sure) return void done(s.id, true)
@@ -408,6 +432,9 @@ export function goalsDialog(planStage: (stage: number, title: string) => boolean
       controls()
     },
     refresh: () => void refresh(),
+    open: openGoal,
+    /** 계획을 세우기 시작하거나 끝나면 계획 버튼을 끄고 켠다. */
+    lock,
     // 대화로 다듬은 목표를 단계 설계로 넘긴다.
     design(value: string, done: Done) {
       if (!compose()) return false
