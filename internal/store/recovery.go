@@ -46,8 +46,17 @@ func ValidateDependencies(deps [][]int) error {
 func (s *Store) ApplyReport(ctx context.Context, r Report, c Change) (bool, error) {
 	var applied bool
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := insertReport(ctx, tx, r); err != nil {
+		inserted, err := insertReport(ctx, tx, r)
+		if err != nil {
 			return err
+		}
+		if !inserted && r.Status == "blocked" {
+			// 답을 받고 다시 일하다 또 막히거나 사유가 바뀐 보고는 중복이 아니다. 최신 사유로 다시 반영한다.
+			if _, err := tx.ExecContext(ctx, `UPDATE reports SET applied=0, ms=?, summary=?, file=? WHERE task_id=? AND attempt=? AND status='blocked' AND applied=1
+				AND EXISTS (SELECT 1 FROM tasks WHERE tasks.id=reports.task_id AND (tasks.state='working' OR tasks.state='blocked' AND reports.summary<>?))`,
+				nowMs(), r.Summary, nullStr(r.File), r.TaskID, r.Attempt, r.Summary); err != nil {
+				return err
+			}
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE reports SET applied=1 WHERE task_id=? AND attempt=? AND status=? AND COALESCE(commit_sha,'')=? AND applied=0`, r.TaskID, r.Attempt, r.Status, r.Commit)
 		if err != nil {
