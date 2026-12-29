@@ -28,7 +28,7 @@ body { display: flex; flex-direction: column; height: 100vh; min-width: 760px; m
 header, footer, button, label, .composer, .readonly, .hud h1 {
   display: flex; align-items: center; gap: 8px;
 }
-body > header, #notices, .monitor, .panel > header { flex: none; }
+body > header, #notices, .monitor { flex: none; }
 h2 { font-size: 14px; }
 button, select, textarea, input {
   color: inherit;
@@ -120,31 +120,24 @@ svg { width: 100%; shape-rendering: crispEdges; }
 main { flex: 1; min-height: 0; display: flex; position: relative; }
 #side, #work { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--surface); }
 #side { width: clamp(296px, 23vw, 354px); border-right: 1px solid var(--line); }
-#side > .hive { flex: 1; }
-#work { width: clamp(380px, 42vw, 760px); border-left: 1px solid var(--line); }
-#work > .editor { flex: 3; }
-#work > .info { flex: 2; border-top: 1px solid var(--line); }
+#side > .past { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#work { width: 300px; border-left: 1px solid var(--line); }
 #center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.panel { background: var(--surface); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.panel > header {
-  padding: 0 15px;
-  height: 40px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
-}
+/* 사람이 봐야 할 것의 수. 작업 패널, 진행 줄, 위쪽 줄 가운데 한 곳에 보인다. */
+.need { flex: none; color: var(--base); background: var(--honey); border-color: var(--honey); font-weight: 700; }
+.need:enabled:hover { background: #ffbb4a; border-color: var(--wax); }
 .badge, #run-state, #count { font: bold 12px/1.6 var(--font-pixel); color: var(--wax); }
 .badge { white-space: nowrap; }
 [data-state=working] .badge, .badge[data-state=working] { color: var(--honey); }
 [data-state=tested] .badge, .badge[data-state=tested] { color: var(--scout); }
 :is([data-state=waiting_user], [data-state=merged]) .badge,
 .badge:is([data-state=waiting_user], [data-state=merged]) { color: var(--green); }
-:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=interrupted], [data-state=conflict]) .badge,
-.badge:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=interrupted], [data-state=conflict]) { color: var(--red); }
+:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=timed_out], [data-state=interrupted], [data-state=conflict]) .badge,
+.badge:is([data-state=blocked], [data-state=failed], [data-state=send_failed], [data-state=timed_out], [data-state=interrupted], [data-state=conflict]) { color: var(--red); }
 
-/* 좁은 창에서는 작업 패널이 대화를 밀지 않고 위에 겹친다. */
-@media (max-width: 1100px) {
-  #work { position: absolute; inset: 0 0 0 auto; width: min(560px, 74vw); z-index: 3; box-shadow: -14px 0 40px #0008; }
-  .panel > header { padding: 0 10px; }
+/* 좁은 창에서 사이드바까지 펴면 대화가 너무 좁아지므로 사이드바를 위에 겹친다. */
+@media (max-width: 1000px) {
+  #side:has(~ #work:not([hidden])) { position: absolute; inset: 0 auto 0 0; z-index: 3; box-shadow: 14px 0 40px #0008; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

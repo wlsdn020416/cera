@@ -3,26 +3,31 @@ import { BrowserOpenURL } from '../wailsjs/runtime/runtime'
 import { chatAnswer } from './chatAnswer'
 import { judge } from '../wailsjs/go/models'
 import { errorText } from './bridge'
+import type { Placed } from './cards'
 import { composer } from './prompt'
 import { bee } from './sprites'
-import { byId, element } from './ui'
+import { arrange, byId, element } from './ui'
 
 /** 넘긴 글로 계획이나 단계를 만들었는지 알린다. 만들지 못했으면 그 창에서 고친 글이 돌아온다. */
 export type Done = (made: boolean, text: string) => void
 
+// shown: 화면에 보일 글(없으면 text). sent: 이미 계획으로 넘긴 대화라 다시 보내지 않는다.
+interface Message { role: string, text: string, shown?: string, sent?: boolean }
+
 interface Session {
   id: string
-  messages: { role: string, text: string, shown?: string }[] // shown: 화면에 보일 글(없으면 text)
+  messages: Message[]
   goal: string
   written: string // AI가 마지막으로 쓴 목표(사용자가 고쳤는지 비교)
   tokens: number
   busy: boolean
   error: string
+  marks: Map<string, { after: number, order: number, live: boolean }> // 카드가 대화의 몇 번째 말 뒤에 나왔는지
 }
 
-const fresh = (): Session => ({ id: crypto.randomUUID(), messages: [], goal: '', written: '', tokens: 0, busy: false, error: '' })
+const fresh = (): Session => ({ id: crypto.randomUUID(), messages: [], goal: '', written: '', tokens: 0, busy: false, error: '', marks: new Map() })
 
-// 메인 대화: 말로 주고받으며 정찰벌에게 줄 목표를 쓴다. 계획을 세우면 대화는 끝나고 이후는 엔진이 진행한다.
+// 메인 대화: 말로 주고받으며 정찰벌에게 줄 목표를 쓰고, 이후 실행의 카드도 같은 자리에 차례로 놓는다.
 // 대화는 프로젝트마다 하나씩 이 화면이 들고 있고, 말할 때마다 짧은 호출 한 번만 한다(띄워 두는 세션이 없다).
 export function goalChat(plan: (goal: string, chat: string, done: Done) => boolean, design: (goal: string, done: Done) => boolean) {
   const scroller = byId('chat')
@@ -37,6 +42,9 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
   const stages = byId<HTMLButtonElement>('chat-stages')
   const sessions = new Map<string, Session>()
   const inputs = new Map<string, string>() // 프로젝트마다 적다 만 글
+  const rows = new WeakMap<Message, HTMLElement>()
+  let placed: Placed[] = []
+  let order = 0
   let project = ''
   let ready = false
   let session = fresh()
@@ -48,23 +56,57 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
     reset.hidden = !session.messages.length
     reset.title = '새 대화' + (session.tokens ? ' · 이 대화에 ' + session.tokens.toLocaleString('ko-KR') + ' 토큰을 썼습니다' : '')
     draft.hidden = !session.goal && !session.written
-    empty.hidden = !!session.messages.length
+    empty.hidden = !!session.messages.length || !!placed.length
     status.hidden = !session.busy
     error.textContent = session.error
   }
 
-  function draw() {
-    log.replaceChildren(...session.messages.map(m => {
-      const text = m.shown ?? m.text
-      const row = element('div', undefined, 'message')
-      row.dataset.role = m.role
+  function rowOf(m: Message) {
+    let row = rows.get(m)
+    if (row) return row
+    const text = m.shown ?? m.text
+    if (m.role === 'goal') {
+      // 처리가 끝난 목표 카드: 버튼 없이 결과만 남긴다.
+      row = element('section', undefined, 'card')
+      row.append(element('h3', '목표'), element('p', text, 'card-status'), element('p', m.text, 'goal-text'))
+    } else {
+      row = element('div', undefined, 'message')
       if (m.role === 'assistant') {
         const answer = chatAnswer(text, BrowserOpenURL)
         answer.className = 'answer'
         row.append(bee(''), answer)
       } else row.append(element('p', text))
-      return row
-    }))
+    }
+    row.dataset.role = m.role
+    rows.set(m, row)
+    return row
+  }
+
+  // 말과 카드를 나온 순서대로 놓는다. 다시 할 일이 생긴 카드는 맨 아래로 온다.
+  function lay() {
+    const count = session.messages.length
+    const { marks } = session
+    let added = false
+    for (const { id, live } of placed) {
+      const mark = marks.get(id)
+      if (!mark || (live && !mark.live)) {
+        marks.set(id, { after: count, order: ++order, live })
+        added = true
+      } else mark.live = live
+    }
+    const sorted = placed.map(p => ({ node: p.node, mark: marks.get(p.id)! })).sort((a, b) => a.mark.order - b.mark.order)
+    const nodes: HTMLElement[] = []
+    const put = (index: number) => {
+      for (const { node, mark } of sorted) if (Math.min(mark.after, count) === index) nodes.push(node)
+    }
+    put(0)
+    session.messages.forEach((m, i) => { nodes.push(rowOf(m)); put(i + 1) })
+    arrange(log, nodes)
+    return added
+  }
+
+  function draw() {
+    lay()
     goal.value = session.goal
     render()
     scroller.scrollTop = scroller.scrollHeight
@@ -94,7 +136,7 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
     const asked = mine.goal
     let answered = false
     try {
-      const r = await GoalChat(path, mine.id, mine.messages.map(({ role, text }) => judge.ChatMessage.createFrom({ role, text })))
+      const r = await GoalChat(path, mine.id, mine.messages.filter(m => !m.sent).map(({ role, text }) => judge.ChatMessage.createFrom({ role, text })))
       if (sessions.get(path) !== mine) return // 새 대화를 시작한 뒤 늦게 온 답
       mine.tokens += r.tokens
       mine.messages = [...mine.messages, { role: 'assistant', text: r.goal ? (r.message ? r.message + '\n\n' : '') + '[쓴 목표]\n' + r.goal : r.message, shown: r.message || '아래에 목표를 썼습니다.' }]
@@ -116,8 +158,8 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
     draw()
     if (caret !== undefined) goal.setSelectionRange(caret, caret)
     // 긴 답은 처음부터 읽게 한다.
-    const row = log.lastElementChild as HTMLElement | null
-    if (answered && row) scroller.scrollTop = row.offsetTop - 12
+    const row = answered ? rows.get(mine.messages[mine.messages.length - 1]) : undefined
+    if (row) scroller.scrollTop = row.offsetTop - 12
   }
 
   // 새 대화로 바꾼다. 이미 다른 대화가 시작됐으면 그대로 둔다.
@@ -129,6 +171,15 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
       session = next
       draw()
     }
+  }
+
+  // 목표를 넘겼으면 결과만 남기고, 다음 말은 새 대화로 보낸다. 화면의 지난 말은 그대로 둔다.
+  function finish(mine: Session, text: string, result: string) {
+    mine.messages = [...mine.messages.map(m => ({ ...m, sent: true })), { role: 'goal', text, shown: result, sent: true }]
+    mine.id = crypto.randomUUID()
+    mine.goal = mine.written = ''
+    mine.tokens = 0
+    if (mine === session) draw()
   }
 
   function refuse() {
@@ -147,13 +198,17 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
     })) refuse()
   }
 
-  function handOver(action: (goal: string, done: Done) => boolean) {
+  function handOver(action: (goal: string, done: Done) => boolean, result: string) {
     const path = project
     const mine = session
+    const text = mine.goal.trim()
     mine.error = ''
     render()
-    if (!action(mine.goal.trim(), (made, last) => {
-      if (made) return clear(path, mine)
+    if (!action(text, (made, last) => {
+      if (made) {
+        if (sessions.get(path) === mine) finish(mine, last || text, result)
+        return
+      }
       mine.goal = last
       if (mine === session) { goal.value = last; render() }
     })) refuse()
@@ -161,9 +216,9 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
 
   goal.oninput = () => { session.goal = goal.value; render() }
   reset.onclick = () => { clear(project, session); input.focus() }
-  send.onclick = () => handOver((text, done) => plan(text, session.id, done))
+  send.onclick = () => handOver((text, done) => plan(text, session.id, done), '✓ 계획을 세웠습니다')
   // 여러 번에 나눠 할 만큼 크면 단계 설계로 넘긴다.
-  stages.onclick = () => handOver(design)
+  stages.onclick = () => handOver(design, '✓ 단계로 나눴습니다')
 
   draw()
   return {
@@ -174,9 +229,18 @@ export function goalChat(plan: (goal: string, chat: string, done: Done) => boole
       project = value
       session = sessions.get(value) ?? fresh()
       sessions.set(value, session)
+      placed = [] // 새 프로젝트의 카드는 곧 다시 놓인다
       input.set(inputs.get(value) ?? '')
       draw()
     },
     ready(value: boolean) { ready = value; render() },
+    /** 실행·작업·질문 카드를 대화에 놓는다. 지난 말을 읽는 중이면 화면을 움직이지 않는다. */
+    place(cards: Placed[]) {
+      const bottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60
+      placed = cards
+      const added = lay()
+      render()
+      if (added && bottom) scroller.scrollTop = scroller.scrollHeight
+    },
   }
 }

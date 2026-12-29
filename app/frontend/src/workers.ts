@@ -1,6 +1,15 @@
 import type { daemon } from '../wailsjs/go/models'
 import { sameProject, type HcTerminal } from './bridge'
-import type { Recipient } from './prompt'
+import type { BlockedWorker } from './blocked'
+
+/** 사이드바 터미널 목록에서 고르는 작업자나 터미널 */
+export interface Recipient {
+  project: string
+  task?: number
+  address?: string
+  session?: boolean // 앱에서 직접 띄운 터미널
+  label: string
+}
 
 // 작업 목록에 없는 터미널도 기존 필터와 동일한 기준으로 수신자에 추가한다.
 export function workerList(changed: () => void) {
@@ -42,7 +51,7 @@ export function workerList(changed: () => void) {
       const session = w.labels?.['cera.session'] === '1'
       recipients.push({
         label: [session ? '⌨ ' + (w.labels?.['cera.title'] || w.name || w.address) : w.name || w.address, !session && w.agent, task && '#' + task, w.address].filter(Boolean).join(' · '),
-        address: w.address, task, project: owner, blocked: w.status === 'blocked', session,
+        address: w.address, task, project: owner, session,
       })
     }
     return recipients
@@ -52,9 +61,9 @@ export function workerList(changed: () => void) {
     workers.clear()
     for (const w of next) workers.set(w.address, w)
   }
-  // 이 프로젝트에서 답을 기다리는 작업자들(가운데 팝업용).
+  // 이 프로젝트에서 답을 기다리는 작업자와 터미널(질문 카드용).
   function blocked(project: string) {
-    const list: { address: string, project: string, task?: number, label: string, agent?: string, kind: string, msg: string }[] = []
+    const list: BlockedWorker[] = []
     for (const w of workers.values()) {
       const owner = w.labels?.['cera.project'] || ''
       if (w.status !== 'blocked' || !owner || (project && !sameProject(owner, project))) continue

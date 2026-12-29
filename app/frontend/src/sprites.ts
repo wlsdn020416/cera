@@ -32,8 +32,6 @@ const body = [
   '................',
 ]
 
-export const restingBee = [...wings[0], ...body]
-
 export function bee(agent: string) {
   const sprite = element('span', undefined, 'bee')
   sprite.setAttribute('aria-hidden', 'true')

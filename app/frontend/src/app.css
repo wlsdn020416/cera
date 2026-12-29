@@ -1,18 +1,29 @@
-.editor { background: var(--base); }
-.editor header { padding-left: 0; gap: 0; }
+/* 검토 팝업: 왼쪽은 변경·보고·지시·기록, 오른쪽은 작업 정보와 리뷰 결과, 결정 버튼. */
+#review { width: min(1080px, 95vw); height: 92vh; max-height: none; overflow: hidden; }
+#review[open] { display: flex; flex-direction: column; }
+#review > header { flex: none; padding: 9px 12px 9px 18px; border-bottom: 1px solid var(--line); }
+#review > header h2 { color: var(--text); font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#review > header .badge { flex: none; margin-right: auto; padding: 2px 9px; border-radius: 5px; background: var(--base); }
+#review > header button { flex: none; }
+#review-body { flex: 1; min-height: 0; display: flex; }
+.editor { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--base); }
+.info { width: 340px; flex: none; min-height: 0; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line); }
+.tabs { flex: none; height: 36px; display: flex; background: var(--surface); border-bottom: 1px solid var(--line); }
+#review-question { flex: none; max-height: 45%; overflow: auto; }
+#review-question .card { margin: 10px; }
+#review-findings { flex: 0 1 auto; min-height: 60px; max-height: 45%; overflow: auto; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--base); font-size: 13px; overflow-wrap: anywhere; }
+#review-findings:empty { display: none; }
+#review-findings h3 { color: var(--wax); font-size: 13px; }
+#review-findings code { display: block; margin-top: 8px; color: var(--honey); font-size: 12px; }
+#review-findings p { white-space: pre-wrap; }
+#review-findings code + p + p { margin-top: 8px; }
+#decision-error { margin-inline: 14px; }
 [role=tab] {
   border: 0; border-bottom: 2px solid transparent; border-radius: 0; height: 100%;
   background: transparent; color: var(--muted); padding: 0 clamp(10px, 1.5vw, 24px);
 }
 [role=tab][aria-selected=true] { color: var(--honey); background: var(--raised); border-color: var(--honey); }
-#context, #watching { font-size: 12px; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
-#context { margin-left: auto; padding-left: 10px; }
-#welcome {
-  flex: 1; min-height: 0; overflow: auto; text-align: center;
-  display: flex; flex-direction: column; align-items: center; justify-content: safe center;
-  padding: 22px; gap: 8px; color: var(--muted); font-size: 13px;
-}
-[data-pixel=scene] { width: 168px; margin-bottom: 8px; }
+#watching { font-size: 12px; color: var(--muted); }
 #content { flex: 1; overflow: auto; container-type: inline-size; }
 article { max-width: 900px; padding: 22px 28px; overflow-wrap: anywhere; line-height: 1.8; }
 article :is(h1,h2,h3,h4,h5,h6) { color: var(--wax); margin: 24px 0 6px; }
@@ -50,8 +61,7 @@ article code { color: var(--honey); padding: 2px 4px; }
   .files button { justify-content: flex-start; }
 }
 
-#badge:not(:empty) { margin-left: auto; background: var(--base); padding: 2px 9px; border-radius: 5px; }
-#details { padding: 16px; overflow: auto; flex: 1; min-height: 0; overflow-wrap: anywhere; font-size: 13px; }
+#details { padding: 14px; overflow: auto; flex: 1 1 0; min-height: 80px; overflow-wrap: anywhere; font-size: 13px; }
 #details > h3 { display: flex; align-items: center; gap: 9px; font-size: 15px; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 14px; margin: 16px 0; }
 dd, dt { font-size: 12px; }
@@ -63,8 +73,11 @@ dd { font-family: var(--font-mono); }
 #details code { display: block; margin: 10px 0 2px; color: var(--honey); font-size: 12px; }
 .note { padding: 8px 10px; border-left: 2px solid var(--honey); background: var(--raised); }
 #decision { padding: 14px; border-top: 1px solid var(--line); flex-shrink: 0; }
-#actions, #rejection { display: flex; gap: 8px; }
+#actions { display: flex; flex-wrap: wrap; gap: 8px; }
 #actions button { padding: 8px 12px; flex: 1; }
+#rejection { display: grid; gap: 8px; }
+#rejection > div { display: flex; justify-content: flex-end; gap: 8px; }
+#resolve:enabled { color: var(--honey); border-color: #7a5a1e; }
 #approve:enabled {
   flex: 1.4;
   background: var(--green);
@@ -75,11 +88,13 @@ dd { font-family: var(--font-mono); }
 #approve:enabled:hover { background: #93e48a; }
 #retry-task:enabled { color: var(--honey); border-color: #7a5a1e; background: #2a2114; }
 #retry-task:enabled:hover { border-color: var(--honey); }
-#comment { flex: 1; font-size: 13px; }
+#comment { font-size: 13px; }
 [role=alert]:not(:empty) { color: var(--red); font-size: 13px; overflow-wrap: anywhere; max-height: 68px; overflow: auto; margin: 6px 0; }
 
 .side-tools { flex: none; display: flex; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .side-tools button { flex: 1; }
+.past #runs { flex: none; margin: 10px 12px; }
+.past + .gauges { border-block: 1px solid var(--line); }
 .monitor { border-top: 1px solid var(--line); padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
 .monitor-title { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; color: var(--text); }
 .monitor #recipient { flex: 1 0 100%; height: 26px; padding-block: 0; font-size: 12px; }
@@ -96,14 +111,36 @@ dd { font-family: var(--font-mono); }
 #chat { flex: 1; min-height: 0; overflow: auto; position: relative; padding: 20px max(16px, calc(50% - 360px)); display: flex; flex-direction: column; gap: 14px; }
 #chat > * { flex: none; }
 #dock { flex: none; padding: 8px max(16px, calc(50% - 360px)) 14px; }
-#blocked {
-  margin-bottom: 8px; padding: 7px 12px; display: flex; align-items: center; gap: 8px;
-  background: #331f17; color: var(--honey); border-left: 4px solid var(--red);
+/* 작업 패널을 닫았을 때의 진행 줄 */
+#rail { display: flex; gap: 8px; margin-bottom: 8px; }
+#rail-open { flex: 1; min-width: 0; height: 32px; justify-content: flex-start; font-weight: 400; color: var(--wax); background: var(--surface); }
+#rail-bees { display: flex; gap: 2px; }
+#rail-bees:empty { display: none; }
+#rail-bees .bee { width: 20px; height: 20px; }
+#rail-bees canvas { animation: wings .2s steps(1) infinite; }
+#rail-bees canvas + canvas { animation-delay: -.1s; }
+#rail-text { overflow: hidden; text-overflow: ellipsis; }
+/* 대화 속 카드: 제목 한 줄, 상태 한 줄, 버튼 */
+.card {
+  display: grid; gap: 4px; min-width: 0; padding: 11px 14px; border: 1px solid var(--line); border-left: 3px solid var(--line);
+  border-radius: 8px; background: var(--surface); line-height: 1.5;
 }
-#blocked strong { margin-right: auto; font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#yes { color: var(--green); }
-#feedback:not(:empty) { overflow: auto; max-height: 45px; margin-bottom: 6px; color: var(--green); font-size: 13px; overflow-wrap: anywhere; }
-#feedback.failed:not(:empty) { color: var(--red); }
+#chat-log > .card { margin-left: 34px; }
+.card h3 { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-status { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.card-actions button { padding: 5px 13px; }
+.card[data-card] { grid-template-columns: minmax(0, 1fr) auto; column-gap: 14px; }
+.card[data-card] > :is(h3, .card-status) { grid-column: 1; }
+.card[data-card] .card-actions { grid-area: 1 / 2 / 3 / 3; align-self: center; margin: 0; flex-wrap: nowrap; }
+.card[data-card] .card-error { grid-column: 1 / -1; }
+.card .card-error:empty { display: none; }
+.card .card-error { white-space: pre-wrap; }
+.card:is([data-state=draft], [data-state=running], [data-state=waiting_user], [data-state=done]) { border-left-color: var(--honey); }
+.card:is([data-state=merged], [data-state=landed], [data-state=answered]) { border-left-color: var(--green); }
+.card:is([data-state=blocked], [data-state=conflict], [data-state=failed], [data-state=send_failed], [data-state=timed_out], [data-state=interrupted]) { border-left-color: var(--red); }
+.card pre { max-height: 30vh; overflow: auto; margin-top: 4px; padding: 9px 11px; font: 12px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; background: var(--base); border: 1px solid var(--line); border-radius: 6px; }
+.goal-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; font-size: 13px; user-select: text; }
 .composer { gap: 8px; align-items: flex-end; }
 .composer button { height: 38px; flex: none; }
 #recipient { color: var(--wax); }
@@ -150,8 +187,7 @@ dialog footer button { padding: 7px 16px; }
 }
 @media (max-height: 580px) {
   #dock { padding-block: 6px; }
-  #blocked { padding-block: 3px; }
-  #feedback:not(:empty) { max-height: 21px; }
+  #rail { margin-bottom: 5px; }
 }
 
 /* 작업자 설정창 */
@@ -167,28 +203,6 @@ dialog.wide { width: min(720px, 92vw); }
 #settings-body .opt small { grid-column: 2; color: var(--muted, #a99f8d); font-size: 12px; line-height: 1.4; }
 #settings-dialog footer { gap: 8px; align-items: center; }
 #settings-status { margin: 0 auto 0 0; font-size: 12px; color: var(--scout); }
-#blocked-dialog footer { flex-wrap: wrap; }
-#blocked-dialog { width: min(560px, 90vw); }
-#blocked-body { padding: 16px 20px; display: grid; gap: 10px; overflow-wrap: anywhere; min-width: 0; }
-#blocked-body > * { margin: 0; }
-#blocked-body > :empty { display: none; }
-#blocked-who { font-size: 16px; font-weight: 600; color: var(--text); }
-#blocked-what { color: var(--honey); font-size: 13px; }
-#blocked-msg { font: 12px/1.6 var(--font-mono); background: var(--base); border: 1px solid var(--line); padding: 10px 12px; max-height: 30vh; overflow: auto; white-space: pre-wrap; }
-#blocked-yes:enabled { background: var(--scout); border-color: var(--scout); color: #0e1414; font-weight: 600; }
-#blocked-yes kbd, #approval-approve kbd { color: inherit; background: transparent; border-color: currentColor; }
-#resume-body { padding:16px 20px; display:grid; gap:10px; overflow-wrap:anywhere }
-#resume-body .hint { padding:0; text-align:left }
-#resume-list { margin:0; padding-left:20px; max-height:30vh; overflow:auto }
-#resume-error { white-space:pre-wrap }
-#resume-error:empty { display:none }
-#approval-dialog { width: min(500px, 90vw); }
-#approval-body { padding: 16px 20px; display: grid; gap: 10px; overflow-wrap: anywhere; min-width: 0; }
-#approval-body > * { margin: 0; }
-#approval-body > :empty { display: none; }
-#approval-task { font-size: 16px; font-weight: 600; color: var(--text); }
-#approval-meta, #approval-more { font-size: 12px; color: var(--muted); }
-#approval-approve:enabled { background: var(--scout); border-color: var(--scout); color: #0e1414; font-weight: 600; }
 #land-body { padding: 16px 20px; display: grid; gap: 12px; overflow-wrap: anywhere; }
 #land-body > * { margin: 0; min-width: 0; }
 #land-body > :empty { display: none; }
@@ -214,19 +228,12 @@ dialog.wide { width: min(720px, 92vw); }
 .menu { position: absolute; top: calc(100% + 5px); right: 0; z-index: 5; min-width: 150px; padding: 5px; display: grid; gap: 3px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 34px #0008; }
 .menu button { justify-content: flex-start; background: transparent; border-color: transparent; padding: 6px 10px; }
 #remove-project:enabled { color: #ff8a7a; }
-#work-count { font: bold 12px/1.4 var(--font-pixel); color: var(--base); background: var(--honey); border-radius: 4px; padding: 0 5px; }
 #remove-confirm:enabled { background: #ff8a7a; border-color: #ff8a7a; color: #1a0e0c; font-weight: 600; }
 
 #plan-policy { flex:none; padding:12px 20px; border-top:1px solid var(--line); background:var(--surface) }
 #plan-policy label {display:flex;align-items:center;gap:7px;font-size:14px;color:var(--wax);cursor:pointer}
 #policy-info {display:block;margin:4px 0 0 24px;color:var(--muted);font-size:12px}
 #proposal textarea.check-cmd {min-height:40px;font:13px/1.5 Menlo,monospace;color:var(--scout)}
-#run-meter {margin:0 12px 9px;font-size:12px;color:var(--wax)}
-#run-meter>div {display:flex;align-items:center;justify-content:space-between;gap:4px}
-#run-meter button {padding:2px 6px;color:var(--honey);font-size:12px}
-#run-bar {display:block;width:100%;height:6px;appearance:none;margin:7px 0 0;border:none}
-#run-bar::-webkit-progress-bar {background:var(--raised);border-radius:5px;overflow:hidden}
-#run-bar::-webkit-progress-value {background:var(--green);transition:width .25s}
 
 .skill-share table { width:100%; border-collapse:collapse; font-size:12px }
 .skill-share th, .skill-share td { padding:5px 6px; border-bottom:1px solid var(--line); text-align:left; font-weight:400 }

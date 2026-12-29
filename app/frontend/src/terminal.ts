@@ -6,7 +6,7 @@ import { byId } from './ui'
 // 진짜 터미널 창(Windows Terminal)을 열어 같은 hc 터미널에 붙인다. 창을 닫아도 에이전트는 계속 돈다.
 export function terminalBar() {
   const watching = byId('watching')
-  const openers = [byId<HTMLButtonElement>('open-terminal'), byId<HTMLButtonElement>('show-terminal')]
+  const opener = byId<HTMLButtonElement>('open-terminal')
   let address = ''
   let label = ''
 
@@ -18,17 +18,16 @@ export function terminalBar() {
       window.dispatchEvent(new CustomEvent('cera:notice', { detail: '터미널 열기 실패 · ' + errorText(e) }))
     }
   }
-  for (const b of openers) b.onclick = () => void open()
+  opener.onclick = () => void open()
 
   return {
-    open,
     // 터미널이 아직 없거나(배정 전) 정리됐으면 note를 보여 준다.
     select(next?: string, name?: string, note?: string) {
       address = next || ''
       label = name || ''
       watching.textContent = address ? '' : note || '' // 이름은 바로 위 선택 상자에 보인다
       watching.title = watching.textContent
-      for (const b of openers) b.disabled = !address
+      opener.disabled = !address
     },
   }
 }

@@ -1,28 +1,26 @@
-import { Runs, StartRun, StopRun, StopSession } from '../wailsjs/go/main/App'
+import { Retry, Runs, StartRun, StopRun, StopSession } from '../wailsjs/go/main/App'
 import { useCost } from './cost'
 import type { daemon, store } from '../wailsjs/go/models'
+import { questions } from './blocked'
 import { errorText, sameProject } from './bridge'
+import { cardViews } from './cards'
+import { goalChat } from './chat'
+import { folderOpener, projectRemover } from './folder'
+import { goalsDialog } from './goals'
 import { hive } from './hive'
 import { landDialog } from './land'
-import { planner } from './plan'
-import { settingsDialog } from './settings'
-import { sessionNotices } from './session'
-import { folderOpener, projectRemover } from './folder'
 import { menu, panels } from './layout'
-import { onIdle } from './popup'
-import { answerBar, type Recipient } from './prompt'
-import { saveChoice, savedChoice, type Choice } from './remember'
-import { shortcuts } from './shortcuts'
-import { approvalPopup } from './approval'
-import { blockedPopup } from './blocked'
 import { notify } from './notify'
-import { goalChat } from './chat'
-import { resumePopup } from './resume'
-import { goalsDialog } from './goals'
-import { taskPanel } from './taskpanel'
+import { planner } from './plan'
+import { saveChoice, savedChoice, type Choice } from './remember'
+import { reviewDialog } from './review'
+import { sessionNotices } from './session'
+import { settingsDialog } from './settings'
+import { shortcuts } from './shortcuts'
+import { attention, beePlace, cards, isLive, panelRun, type Action, type Attention, type CardModel } from './state'
 import { terminalBar } from './terminal'
-import { byId, canDecide } from './ui'
-import { workerList } from './workers'
+import { byId, element, statusText } from './ui'
+import { workerList, type Recipient } from './workers'
 
 const runStates = new Map(Object.entries({
   draft: '초안', queued: '대기', paused: '멈춤', running: '실행 중', done: '완료', cancelled: '취소',
@@ -32,69 +30,62 @@ export function workspace() {
   const dropdown = byId<HTMLSelectElement>('runs')
   const recipient = byId<HTMLSelectElement>('recipient')
   const start = byId<HTMLButtonElement>('start')
-  const land = byId<HTMLButtonElement>('land')
-  const openLand = landDialog(refresh)
-  land.onclick = () => { if (run) void openLand(project, run.id) }
   const stop = byId<HTMLButtonElement>('stop')
-  const note = byId('run-note')
-  const meter = byId('run-meter')
+  const land = byId<HTMLButtonElement>('land')
   const bar = byId<HTMLProgressElement>('run-bar')
-  const attention = byId<HTMLButtonElement>('focus-waiting')
-  const needsInput = (t: store.TaskRow) => ['waiting_user', 'blocked', 'conflict', 'failed', 'timed_out', 'send_failed', 'interrupted'].includes(t.state)
-  attention.onclick = () => {
-    if (!run) return
-    const index = run.tasks.findIndex(t => t.id === task?.id)
-    for (let step = 1; step <= run.tasks.length; step++) {
-      const next = (index + step) % run.tasks.length
-      if (needsInput(run.tasks[next])) { open(next); return }
-    }
-  }
-  const layout = panels()
+  const past = byId('past-tasks')
+  const closeSession = byId<HTMLButtonElement>('close-session')
+
+  let project = ''
+  let runs: daemon.RunView[] = []
+  let run: daemon.RunView | undefined // 사이드바에서 고른 실행
+  let picked: number | undefined // 이번에 사람이 직접 고른 실행
+  let task: store.TaskRow | undefined // 터미널 목록에서 고른 작업
+  let other: string | undefined
+  let targets: Recipient[] = []
+  let last: Recipient | undefined
+  let online = false
+  let busy = false
+  let generation = 0
+  let failure = ''
+  let pendingFocus: string | undefined // 새로 띄웠거나 다시 나타날 터미널: 목록에 나타나면 고른다
+  let restored = false // 이 프로젝트의 지난 선택을 되살렸는지
+  let waiting: Attention[] = []
+  const handled = new Map<string, Set<string>>() // 프로젝트마다 이번에 버튼이 있었던 카드. 처리가 끝나도 결과를 남긴다
+
+  const openLand = landDialog(refresh)
+  const layout = panels(() => { nextAttention() })
   menu(byId<HTMLButtonElement>('project-menu'), byId('project-menu-list'))
-  const prompt = answerBar()
   const terminal = terminalBar()
-  const blockedAsk = blockedPopup()
+  const asks = questions()
   const workers = workerList(() => {
     recipients()
-    blockedAsk.check(workers.blocked(project))
+    asked()
   })
-  const canvas = hive(open)
-  const plan = planner(canvas.planning, useRun, updateRun)
+  const canvas = hive(t => { reviewTask(t) })
+  const plan = planner(useRun, updateRun, lay)
   const settings = settingsDialog()
   const milestones = goalsDialog((stage, title) => plan.start(title, '', stage), id => {
     const found = runs.find(r => r.id === id)
     if (!found) return
     pendingFocus = undefined
+    picked = found.id
     show(found, true)
     remember()
-    layout.showSide()
-    layout.showWork()
+    if (isLive(found)) layout.showWork()
+    else layout.showSide()
   })
   const chat = goalChat((text, id, done) => plan.start(text, id, 0, done), milestones.design)
+  const views = cardViews(act)
+  const review = reviewDialog(asks, (path, updated) => {
+    if (path !== project) return
+    adoptTask(updated)
+    void refresh()
+  }, () => { nextAttention() })
   sessionNotices()
-  // 확인 대기 작업이 생기면 가운데 팝업으로 알린다. 팝업을 띄울 때 그 작업을 골라 둔다.
-  const approval = approvalPopup(id => {
-    const i = run?.tasks.findIndex(t => t.id === id) ?? -1
-    if (i >= 0 && run?.tasks[i].id !== task?.id) choose(i)
-  }, layout.showWork, () => {
-    layout.showWork()
-    byId<HTMLButtonElement>('reject').click()
-  })
-  const resume = resumePopup(() => void refresh())
-  // 팝업이 떠 있어 미룬 것을 닫힌 뒤에 띄운다. 승인 팝업을 막 닫았으면 그 작업을 보거나 반려하는 중이므로 다음 승인은 미룬다.
-  onIdle(closed => {
-    if (!project || !online) return
-    blockedAsk.check(workers.blocked(project))
-    if (closed.id !== 'approval-dialog') askApproval()
-    resume.check(project, runs)
-  })
-  function askApproval() {
-    // 반려 의견을 쓰는 중이면 다른 작업으로 넘어가 의견을 지우지 않는다.
-    if (!byId<HTMLInputElement>('comment').value.trim()) approval.check(project, run)
-  }
   folderOpener()
   projectRemover()
-  const closeSession = byId<HTMLButtonElement>('close-session')
+
   closeSession.onclick = async () => {
     const t = last
     if (!t?.session || !t.address) return
@@ -108,68 +99,123 @@ export function workspace() {
       closeSession.disabled = false
     }
   }
-  const panel = taskPanel((path, updated) => {
-    if (path !== project) return
-    if (updated && run?.id === updated.run_id) {
-      run.tasks = run.tasks.map(t => t.id === updated.id && !(t.updated_ms > updated.updated_ms) ? updated : t)
-      task = run.tasks.find(t => t.id === task?.id)
-      render()
+
+  // 결정 직후 받은 작업을 목록을 다시 읽기 전에 먼저 보인다.
+  function adoptTask(updated?: store.TaskRow) {
+    const owner = updated && runs.find(r => r.id === updated.run_id)
+    if (!updated || !owner) return
+    owner.tasks = owner.tasks.map(t => t.id === updated.id && !(t.updated_ms > updated.updated_ms) ? updated : t)
+    if (task?.id === updated.id) task = owner.tasks.find(t => t.id === updated.id)
+    render()
+  }
+
+  // 카드 버튼. 실패하면 던진 오류를 카드가 보여 준다.
+  function act(card: CardModel, action: Action): Promise<void> | void {
+    if (action === 'detail') plan.edit(card.run)
+    else if (action === 'review') reviewTask(card.task!)
+    else if (action === 'land') void openLand(project, card.run.id)
+    else return send(card, action)
+  }
+
+  async function send(card: CardModel, action: Action) {
+    const path = project
+    if (action === 'run') await plan.launch(card.run)
+    else if (action === 'start') useRun(path, await StartRun(path, card.run.id))
+    else if (action === 'retry') {
+      const updated = await Retry(path, card.task!.id, crypto.randomUUID())
+      if (path === project) adoptTask(updated)
+      void refresh()
+    } else if (action === 'resume-all') {
+      const failed: string[] = []
+      for (const t of card.run.tasks.filter(t => t.state === 'interrupted')) {
+        try {
+          await Retry(path, t.id, crypto.randomUUID())
+        } catch (e) {
+          failed.push('#' + t.id + ' ' + errorText(e))
+        }
+      }
+      void refresh()
+      if (failed.length) throw new Error(failed.join('\n'))
     }
-    void refresh()
-  })
-  let project = ''
-  let runs: daemon.RunView[] = []
-  let run: daemon.RunView | undefined
-  let task: store.TaskRow | undefined
-  let other: string | undefined
-  let targets: Recipient[] = []
-  let last: Recipient | undefined
-  let online = false
-  let busy = false
-  let generation = 0
-  let failure = ''
-  let pendingFocus: string | undefined // 새로 띄웠거나 다시 나타날 터미널: 목록에 나타나면 고른다
-  let restored = false // 이 프로젝트의 지난 선택을 되살렸는지
+  }
+
+  function reviewTask(t: store.TaskRow) {
+    const owner = runs.find(r => r.tasks.some(x => x.id === t.id))
+    if (!owner) return false
+    review.open(project, owner, t)
+    review.sync(project, runs, others())
+    return true
+  }
+
+  const others = () => waiting.filter(a => a.task && a.task.id !== review.current()).length
+
+  // 확인 필요: 지금 보던 작업 다음 것을 연다. 실행에 속하지 않은 터미널의 질문이면 대화의 그 카드로 간다.
+  function nextAttention() {
+    const now = review.current()
+    const list = now === undefined ? waiting : waiting.filter(a => a.task)
+    const next = list[(list.findIndex(a => a.task?.id === now && now !== undefined) + 1) % list.length]
+    if (!next) return false
+    if (next.task) return reviewTask(next.task)
+    asks.focus(next.question!)
+    return true
+  }
+
+  // 대화의 카드와 "확인 필요" 수를 지금 상태에 맞춘다.
+  function lay() {
+    waiting = attention(runs, asks.live())
+    const shown = handled.get(project) ?? new Set<string>()
+    handled.set(project, shown)
+    // 이미 끝난 실행은 직접 고른 때만 보인다. 앱을 켤 때 저절로 골라진 것이면 빈 대화를 보인다.
+    const selected = run && (run.state === 'draft' || picked === run.id) ? run.id : undefined
+    const models = cards(runs, selected, shown, plan.auto, new Set(asks.live().flatMap(q => q.task ?? [])))
+    for (const m of models) if (m.actions.length) shown.add(m.key)
+    chat.place([...views.render(models), ...asks.cards(project)])
+    const target = panelRun(runs, run)
+    layout.update(target && {
+      agents: target.tasks.filter(t => beePlace(t) === 'fly').map(t => t.agent),
+      merged: target.tasks.filter(t => t.state === 'merged').length, total: target.tasks.length,
+    }, waiting.length)
+    review.sync(project, runs, others())
+  }
+
+  function asked() {
+    asks.sync(project, workers.blocked(project))
+    lay()
+  }
 
   function controls() {
-    const state = run?.state || ''
-    start.textContent = state === 'draft' ? '계획 확인' : '▶ 전체 실행'
-    start.disabled = !online || busy || !['draft', 'queued', 'paused'].includes(state)
-    const target = run?.base_branch || 'main'
-    land.hidden = state !== 'done' || !!run?.landed_commit
+    const target = panelRun(runs, run)
+    const state = target?.state || ''
+    const tasks = target?.tasks ?? []
+    const merged = tasks.filter(t => t.state === 'merged').length
+    const base = target?.base_branch || 'main'
+    start.hidden = !['queued', 'paused'].includes(state)
+    start.disabled = !online || busy
+    stop.hidden = state !== 'running'
+    stop.disabled = !online || busy
+    land.hidden = state !== 'done'
     land.disabled = !online || busy
-    land.textContent = '⤴ ' + target + '에 합치기'
-    stop.disabled = !online || busy || state !== 'running'
-    // 초안은 멈출 것이 없다. 계획은 [계획 확인] 버튼으로 연다.
-    stop.hidden = state === 'draft'
+    land.textContent = base + '에 합치기'
+    byId('run-state').textContent = target ? '#' + target.id + ' ' + (runStates.get(state) || state) : ''
+    byId('run-progress').textContent = '합침 ' + merged + '/' + tasks.length + (target?.auto_merge ? ' · 조건부 자동' : '')
+    bar.max = tasks.length || 1
+    bar.value = merged
     dropdown.disabled = !runs.length || busy
     plan.project(online ? project : '')
     chat.project(project)
     chat.ready(online)
+    views.ready(online)
+    asks.ready(online)
     // 연결을 확인하기 전에는 프로젝트가 없는지 알 수 없다.
     const none = online && !project
     byId('no-project').hidden = !none
     byId('chat').hidden = none
     milestones.project(online ? project : '')
     if (online) settings(project)
-    byId('run-state').textContent = runStates.get(state) || state
-    const tasks = run?.tasks ?? []
-    meter.hidden = !run || !tasks.length || state === 'draft'
-    const merged = tasks.filter(t => t.state === 'merged').length
-    const waiting = tasks.filter(needsInput).length
-    byId('run-progress').textContent = merged + '/' + tasks.length + ' 병합 · ' + (run?.auto_merge ? '조건부 자동' : '직접 승인')
-    bar.max = tasks.length || 1
-    bar.value = merged
-    attention.hidden = !waiting
-    attention.textContent = '확인 필요 ' + waiting + ' ›'
     byId('run-error').textContent = failure
-    note.textContent = busy ? '처리 중…' :
-      run?.landed_commit ? '✓ ' + (run.landed_into || target) + '에 합침 · ' + run.landed_commit.slice(0, 8) :
-      state === 'draft' ? '계획 확인 후 실행' : ''
-    layout.run(!!run, waiting)
   }
 
-  // 실행이 끝나거나 작업이 실패하면 Windows 알림(켜져 있고 창을 안 보고 있을 때). 처음 읽은 상태는 알리지 않는다.
+  // OS 알림(켜져 있고 창을 안 보고 있을 때). 확인할 것은 처음 본 것도 알리고, 완료·실패는 바뀔 때만 알린다.
   const seen = new Map<string, string>()
   function announce(latest: daemon.RunView[]) {
     for (const r of latest) {
@@ -179,29 +225,33 @@ export function workspace() {
         notify('done:' + rk, '실행 #' + r.id + ' 완료', '모든 작업이 병합됐습니다. ' + (r.base_branch || 'main') + '에 합칠 수 있습니다.')
       }
       seen.set(rk, r.state)
+      const active = r.state === 'running' || r.state === 'paused'
+      const stopped: string[] = []
       for (const t of r.tasks ?? []) {
         const tk = project + '|task|' + t.id + '|' + t.attempt
         const was = seen.get(tk)
         if (was !== undefined && was !== t.state && t.state === 'failed') {
           notify('failed:' + tk, '작업 #' + t.id + ' 실패', t.title + (t.note ? ' · ' + t.note : ''))
         }
+        if (active && was !== t.state && t.state === 'waiting_user') {
+          notify('approval:' + tk, '확인이 필요합니다', '#' + t.id + ' ' + t.title + ' · ' + [t.agent, t.check?.trim() ? '검사 통과' : '검사 없음', t.note || '직접 확인'].join(' · '))
+        }
+        if (active && was !== t.state && t.state === 'interrupted') stopped.push(tk)
         seen.set(tk, t.state)
       }
+      if (stopped.length) notify('resume:' + stopped[0], '중단된 작업이 있습니다', stopped.length + '개를 이어서 할 수 있습니다.')
     }
   }
 
   function recipients() {
     const tasks = run?.tasks ?? []
     const known = new Set<string>()
-    // 병합된 작업의 작업자 터미널은 엔진이 정리했으므로 터미널 목록에서 뺀다(작업은 왼쪽 작업 목록에서 고른다).
+    // 병합된 작업의 작업자 터미널은 엔진이 정리했으므로 터미널 목록에서 뺀다.
     targets = []
     tasks.forEach((t, i) => {
       if (t.terminal) known.add(t.terminal)
       if (t.state === 'merged') return
-      targets.push({
-        project, task: t.id, address: t.terminal, blocked: t.state === 'blocked',
-        label: '일벌 ' + (i + 1) + ' · ' + t.agent + ' · ' + t.title,
-      })
+      targets.push({ project, task: t.id, address: t.terminal, label: '일벌 ' + (i + 1) + ' · ' + t.agent + ' · ' + t.title })
     })
     const merged = !other && task?.state === 'merged'
     targets.push(...workers.others(project, known))
@@ -223,19 +273,32 @@ export function workspace() {
     recipient.value = target ? String(index) : ''
     recipient.title = target?.label || ''
     recipient.disabled = !targets.length
-    terminal.select(target?.address, target?.label, merged ? '병합이 끝나 작업자 터미널을 정리했습니다. 작업 기록은 기록 탭에 있습니다.' : undefined)
-    prompt.select(target)
+    terminal.select(target?.address, target?.label, merged ? '병합이 끝나 작업자 터미널을 정리했습니다. 작업 기록은 검토 팝업의 기록 탭에 있습니다.' : undefined)
     closeSession.hidden = !target?.session
     last = target
   }
 
+  // 작업 패널에 없는 실행(초안, 지난 실행)을 골랐으면 그 작업을 사이드바에서 열어 볼 수 있게 한다.
+  function pastTasks(target?: daemon.RunView) {
+    const list = run && run.id !== target?.id ? run.tasks : []
+    past.hidden = !list.length
+    past.replaceChildren(...list.map(t => {
+      const row = element('button', t.title)
+      row.title = t.title
+      row.append(element('span', statusText(t.state, t.depends_on), 'badge'))
+      row.dataset.state = t.state
+      row.onclick = () => { reviewTask(t) }
+      return row
+    }))
+  }
+
   function render() {
-    const tasks = run?.tasks ?? []
     recipients() // 기다리던 터미널이 나타나면 task가 바뀌므로 먼저 한다
-    canvas.render(tasks, tasks.findIndex(t => t.id === task?.id))
-    void panel.select(project, task)
+    const target = panelRun(runs, run)
+    canvas.render(target?.tasks ?? [])
+    pastTasks(target)
     controls()
-    askApproval()
+    lay()
   }
 
   // 사람이 고른 것만 기억한다.
@@ -243,23 +306,6 @@ export function workspace() {
     restored = true
     pendingFocus = undefined
     if (project) saveChoice(project, { run: run?.id, task: task?.id, address: other })
-  }
-
-  function choose(index: number) {
-    const next = run?.tasks[index]
-    if (!next) return false
-    other = undefined
-    task = next
-    remember()
-    render()
-    return true
-  }
-
-  // 사람이 작업을 골랐으면 작업 패널도 열어 보여 준다.
-  function open(index: number) {
-    if (!choose(index)) return false
-    layout.showWork()
-    return true
   }
 
   function show(next?: daemon.RunView, reset = false, choice?: Choice) {
@@ -293,7 +339,6 @@ export function workspace() {
         show(runs.find(r => r.id === saved.run) ?? runs[0], true, saved)
       } else show(runs.find(r => r.id === run?.id) ?? runs[0])
       plan.sync(project, runs)
-      resume.check(project, runs)
       milestones.refresh()
     } catch (e) {
       if (request !== generation) return
@@ -302,14 +347,15 @@ export function workspace() {
     }
   }
 
+  // 새 계획이나 막 시작한 실행을 고른다. 시작했으면 작업 패널을 연다.
   function useRun(path: string, result: daemon.RunView) {
     if (project !== path) return
     generation++
     failure = ''
     runs = [result, ...runs.filter(r => r.id !== result.id)].sort((a, b) => b.id - a.id)
+    if (result.state === 'running') layout.showWork()
     show(result, true)
     remember()
-    layout.showSide() // 계획 확인·전체 실행 버튼과 진행 상황이 사이드바에 있다
     void refresh()
   }
 
@@ -318,24 +364,24 @@ export function workspace() {
     if (project !== path) return
     generation++ // 저장하기 전에 읽기 시작한 목록이 새 계획을 덮지 않게 한다
     runs = runs.map(r => r.id === result.id ? result : r)
-    if (run?.id === result.id) show(result)
+    show(run?.id === result.id ? result : run)
     void refresh()
   }
 
+  // 작업 패널의 시작·멈춤
   async function execute(action: typeof StartRun) {
-    if (!run || busy || !online) return
+    const target = panelRun(runs, run)
+    if (!target || busy || !online) return
     const path = project
-    const id = run.id
     busy = true
     failure = ''
     controls()
     try {
-      if (action === StartRun && !await plan.saved()) throw new Error('계획을 저장하지 못해 실행하지 않았습니다. 계획을 확인하고 다시 실행하세요.')
-      const result = await action(path, id)
+      const result = await action(path, target.id)
       if (path !== project) return
       generation++
-      runs = runs.map(r => r.id === id ? result : r)
-      show(result)
+      runs = runs.map(r => r.id === target.id ? result : r)
+      show(run?.id === target.id ? result : run)
       void refresh()
     } catch (e) {
       if (path === project) failure = errorText(e)
@@ -345,31 +391,29 @@ export function workspace() {
     }
   }
 
-  start.onclick = () => {
-    if (run?.state === 'draft') plan.edit(run)
-    else void execute(StartRun)
-  }
+  start.onclick = () => void execute(StartRun)
   stop.onclick = () => void execute(StopRun)
+  land.onclick = () => {
+    const target = panelRun(runs, run)
+    if (target) void openLand(project, target.id)
+  }
   dropdown.onchange = () => {
     pendingFocus = undefined
-    show(runs.find(r => r.id === Number(dropdown.value)), true)
+    picked = Number(dropdown.value)
+    show(runs.find(r => r.id === picked), true)
     remember()
   }
   recipient.onchange = () => {
     if (!recipient.value) return
     const target = targets[Number(recipient.value)]
-    const inRun = target.task ? run?.tasks.findIndex(t => t.id === target.task) ?? -1 : -1
-    if (inRun >= 0 && choose(inRun)) return
-    if (target.task && sameProject(target.project, project)) {
-      const owner = runs.find(r => r.tasks.some(t => t.id === target.task))
-      if (owner) {
-        other = undefined
-        run = owner
-        task = owner.tasks.find(t => t.id === target.task)
-        remember()
-        show(owner)
-        return
-      }
+    const owner = target.task && sameProject(target.project, project) ? runs.find(r => r.tasks.some(t => t.id === target.task)) : undefined
+    if (owner) {
+      other = undefined
+      run = owner
+      task = owner.tasks.find(t => t.id === target.task)
+      remember()
+      show(owner)
+      return
     }
     other = target.address
     task = undefined
@@ -377,36 +421,33 @@ export function workspace() {
     render()
   }
 
-  shortcuts(open, () => {
-    const tasks = run?.tasks ?? []
-    const index = tasks.findIndex(t => t.id === task?.id)
-    for (let offset = 1; offset <= tasks.length; offset++) {
-      const i = (index + offset) % tasks.length
-      const state = tasks[i].state
-      if (['blocked', 'send_failed', 'timed_out', 'interrupted'].includes(state) || canDecide(state)) return open(i)
-    }
-    return false
-  }, layout.showWork)
+  shortcuts(index => {
+    const t = panelRun(runs, run)?.tasks[index]
+    return !!t && reviewTask(t)
+  }, nextAttention)
   show()
   return {
     update: workers.update, remove: workers.remove, tasks: refresh,
     replace(next: daemon.Worker[], path: string) {
       workers.replace(next)
-      blockedAsk.check(workers.blocked(path))
       if (path !== project) {
         project = path
         restored = false
+        picked = undefined
         pendingFocus = undefined
         generation++
         runs = []
         failure = ''
+        asks.sync(project, workers.blocked(project))
         show(undefined, true)
-      } else recipients()
+      } else {
+        recipients()
+        asked()
+      }
     },
     ready(value: boolean) {
       online = value
-      prompt.ready(value)
-      panel.ready(value)
+      review.ready(value)
       controls()
       if (value) void refresh()
       else generation++
