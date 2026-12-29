@@ -20,9 +20,9 @@
 
 ## 설치
 
-**macOS 13 이상** — [Cera.dmg 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.2.0/Cera.dmg) (v0.2.0)
+**macOS 13 이상** — [Cera.dmg 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.2.1/Cera.dmg) (v0.2.1)
 
-**Windows 10 이상** — [Cera-amd64-installer.exe 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.2.0/Cera-amd64-installer.exe) (v0.2.0)
+**Windows 10 이상** — [Cera-amd64-installer.exe 내려받기](https://github.com/wlsdn020416/cera/releases/download/v0.2.1/Cera-amd64-installer.exe) (v0.2.1)
 
 macOS에서는 `Cera.dmg`를 열어 Cera를 Applications로 옮긴 뒤 Applications에서 켭니다. Windows에서는 설치파일을 실행합니다. Go, Node.js, Wails는 필요 없습니다. 직접 만들려면 [설치파일 만들기](docs/manual.md#설치파일-만들기)를 보세요.
 
@@ -39,7 +39,7 @@ macOS에서는 `Cera.dmg`를 열어 Cera를 Applications로 옮긴 뒤 Applicati
 
 ### 업데이트
 
-앱을 켤 때와 24시간마다 새 버전을 확인합니다. 위쪽 줄의 **새 버전** 버튼을 누르고 **업데이트**를 누르면 설치한 뒤 앱이 다시 켜집니다. 설치에 실패하면 기존 버전이 유지됩니다. v0.1.0에는 이 기능이 없으므로 v0.2.0은 설치파일로 직접 설치하세요. [자세히](docs/manual.md#업데이트)
+앱을 켤 때와 24시간마다 새 버전을 확인합니다. 위쪽 줄의 **새 버전** 버튼을 누르고 **업데이트**를 누르면 설치한 뒤 앱이 다시 켜집니다. 설치에 실패하면 기존 버전이 유지됩니다. v0.1.0에는 이 기능이 없으므로 최신 버전을 설치파일로 직접 설치하세요. [자세히](docs/manual.md#업데이트)
 
 ## 빠른 시작
 
