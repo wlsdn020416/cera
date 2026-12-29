@@ -58,6 +58,7 @@ func (d *Daemon) engineFor(ctx context.Context, project string) (string, *engine
 		d.mu.Unlock()
 	}
 	e := engine.New(cfg, st, gitAdapter{repo}, judgeAdapter{j}, &hcRuntime{d: d}, d.log, notify)
+	e.Hold() // 등록하기 전에 걸어야 resetTerms가 푼 것을 다시 막지 않는다
 
 	d.mu.Lock()
 	if old := d.engines[abs]; old != nil { // 동시에 만든 다른 호출이 이겼다
@@ -70,12 +71,14 @@ func (d *Daemon) engineFor(ctx context.Context, project string) (string, *engine
 		d.stops = map[string]context.CancelFunc{}
 	}
 	d.stops[abs] = stop
-	live := d.liveWorkersLocked(abs)
+	workers, known := d.workersLocked(abs), d.termsKnown
 	d.mu.Unlock()
 
 	d.loops.Go(func() { e.Loop(ectx) })
 	d.loops.Go(func() { d.meterLoop(ectx, abs, st) })
-	e.Reconcile(ctx, live)
+	if known { // 아직 hc에 붙지 않았으면 목록을 받은 뒤 resetTerms가 맞춘다
+		e.Reconcile(ctx, workers)
+	}
 	return abs, e, nil
 }
 
@@ -99,10 +102,11 @@ func (d *Daemon) startEngines(ctx context.Context) {
 	}
 }
 
-func (d *Daemon) liveWorkersLocked(project string) []engine.Worker {
+// workersLocked는 hc가 아는 이 프로젝트의 작업자 전부다(끝난 이유를 알 수 있게 끝난 것도 넣는다).
+func (d *Daemon) workersLocked(project string) []engine.Worker {
 	var out []engine.Worker
 	for _, t := range d.terms {
-		if t.Labels["cera.task"] != "" && sameProject(t.Labels["cera.project"], project) && t.State == "live" {
+		if t.Labels["cera.task"] != "" && sameProject(t.Labels["cera.project"], project) {
 			out = append(out, toEngineWorker(t))
 		}
 	}
@@ -127,12 +131,14 @@ func (d *Daemon) workerChanged(t hc.Terminal, live bool) {
 		return
 	}
 	w := toEngineWorker(t)
-	w.Live = live && t.State == "live"
+	if !live { // 목록에서 사라졌다
+		w.Live, w.Lost = false, t.State == "live" || w.Lost
+	}
 	go e.OnWorker(ctx, w)
 }
 
 func toEngineWorker(t hc.Terminal) engine.Worker {
-	w := engine.Worker{Address: t.Address, Live: t.State == "live", Turn: t.Turn, Labels: t.Labels}
+	w := engine.Worker{Address: t.Address, Live: t.State == "live", Lost: t.Lost(), Turn: t.Turn, StatusMs: t.StatusMs, Labels: t.Labels}
 	if t.Status != nil {
 		w.Status, w.Kind = t.Status.State, t.Status.Kind
 	}
@@ -147,7 +153,7 @@ func (r *hcRuntime) client() (*hc.Client, error) {
 	r.d.mu.Lock()
 	defer r.d.mu.Unlock()
 	if r.d.hcc == nil {
-		return nil, errors.New("not connected to herdr-core")
+		return nil, engine.ErrOffline
 	}
 	return r.d.hcc, nil
 }
@@ -180,6 +186,22 @@ func (r *hcRuntime) FindByKey(ctx context.Context, key string) (*engine.Worker, 
 		}
 	}
 	return nil, nil
+}
+
+func (r *hcRuntime) Get(ctx context.Context, addr string) (*engine.Worker, error) {
+	c, err := r.client()
+	if err != nil {
+		return nil, err
+	}
+	t, err := c.Get(ctx, addr)
+	if hc.IsKind(err, "not_found") {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	w := toEngineWorker(t)
+	return &w, nil
 }
 
 // Send는 설계 6.1의 전송 규칙을 따른다: started=false면 Enter를 한 번 더 보낸다. blocked면 보내지 않는다.

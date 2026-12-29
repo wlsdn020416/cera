@@ -10,6 +10,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/api"
 	"github.com/wlsdn020416/cera/internal/claudeinv"
 	"github.com/wlsdn020416/cera/internal/engine"
+	"github.com/wlsdn020416/cera/internal/skillshare"
 )
 
 func (d *Daemon) workerFile() string { return filepath.Join(d.cfg.Home, "worker.json") }
@@ -44,6 +45,25 @@ type WorkerView struct {
 }
 
 func (d *Daemon) workerRoutes(s *api.Server) {
+	skills := skillshare.New()
+	// skills.get: AI 도구별 스킬과 동기화하면 바뀔 내용(파일은 바꾸지 않는다).
+	s.Handle("skills.get", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
+		return skills.Load(ctx), nil
+	})
+	// skills.sync {key}: skills.get에서 본 내용 그대로일 때만 동기화한다.
+	s.Handle("skills.sync", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
+		var in struct {
+			Key string `json:"key"`
+		}
+		if err := decode(p, &in); err != nil {
+			return nil, err
+		}
+		v, err := skills.Sync(ctx, in.Key)
+		if err != nil {
+			return nil, api.Errorf("sync_failed", "%v", err)
+		}
+		return v, nil
+	})
 	// worker.get {project?, refresh?}: 작업자 설정과 고를 수 있는 목록.
 	s.Handle("worker.get", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
 		var in struct {

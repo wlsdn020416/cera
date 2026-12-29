@@ -107,6 +107,14 @@ func (s schema) decode(data []byte, dst, input any) error {
 		return fmt.Errorf("%w: %v", ErrBadOutput, err)
 	}
 	switch v := dst.(type) {
+	case *StagePlan:
+		if err := store.CheckStages(v.Inputs()); err != nil || v.Title == "" {
+			return fmt.Errorf("%w: %v", ErrBadOutput, err)
+		}
+	case *ChatReply:
+		if !v.valid(input.(ChatInput)) {
+			return ErrBadOutput
+		}
 	case *Plan:
 		deps := make([][]int, len(v.Tasks))
 		for i, t := range v.Tasks {

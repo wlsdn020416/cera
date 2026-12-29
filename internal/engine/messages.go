@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -60,7 +61,14 @@ func (e *Engine) recoverMessage(ctx context.Context, t store.TaskRow) bool {
 			if t.Terminal == "" {
 				m.Delivered = "failed"
 			} else {
-				out, err := e.rt.Send(ctx, t.Terminal, m.Text)
+				out, err := e.sendWorker(ctx, t, m.Text)
+				if errors.Is(err, ErrGone) {
+					// 의견은 이어서 할 때 첫 지시로 다시 전한다.
+					_ = e.st.SetMessage(ctx, m.ID, "failed", 0)
+					_, err := e.st.UpdateTask(ctx, t.ID, store.Change{From: []string{t.State}, Attempt: &t.Attempt, To: StInterrupted,
+						Set: map[string]any{"note": "수정 요청을 받을 작업자가 없음. 이어서 하면 의견부터 처리합니다"}})
+					return err == nil
+				}
 				m.Delivered, m.Turn = out.Delivered, out.Turn
 				if err != nil {
 					m.Delivered = "failed"

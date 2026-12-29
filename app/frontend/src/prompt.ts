@@ -66,9 +66,10 @@ export function answerBar() {
 }
 
 // 아래 입력창: 정찰벌에게 맡길 일. Enter를 누르면 정찰벌 창이 열리며 바로 계획을 세운다.
-export function goalBox(plan: (goal: string) => boolean) {
+export function goalBox(plan: (goal: string) => boolean, chat: (text: string) => boolean) {
   const input = byId<HTMLTextAreaElement>('prompt')
   const button = byId<HTMLButtonElement>('send')
+  const talk = byId<HTMLButtonElement>('talk')
   let composing = false
   let ready = false
   let project = ''
@@ -81,10 +82,11 @@ export function goalBox(plan: (goal: string) => boolean) {
     input.disabled = !project
     input.placeholder = project ? '정찰벌에게 맡길 일을 적으세요. Enter를 누르면 계획을 세웁니다.' : '먼저 폴더를 열어 프로젝트를 고르세요.'
     button.disabled = !ready || !project || !input.value.trim()
+    talk.disabled = !ready || !project
   }
-  function submit() {
-    if (button.disabled || composing) return
-    if (plan(input.value.trim())) {
+  function submit(send = plan) {
+    if (composing) return
+    if (send(input.value.trim())) {
       input.value = ''
       fit()
       render()
@@ -97,9 +99,11 @@ export function goalBox(plan: (goal: string) => boolean) {
     if (event.key !== 'Enter' || event.shiftKey) return
     if (composing || event.isComposing || event.keyCode === 229) return
     event.preventDefault()
-    if (!event.repeat) submit()
+    if (!event.repeat && !button.disabled) submit()
   })
-  button.onclick = submit
+  button.onclick = () => submit()
+  // 적던 글이 있으면 대화의 첫 말로 넘긴다.
+  talk.onclick = () => submit(chat)
 
   return {
     project(value: string) { project = value; render() },

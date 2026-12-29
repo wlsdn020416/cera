@@ -13,6 +13,9 @@ import (
 	"github.com/wlsdn020416/cera/internal/api"
 	"github.com/wlsdn020416/cera/internal/daemon"
 	"github.com/wlsdn020416/cera/internal/engine"
+	"github.com/wlsdn020416/cera/internal/envsetup"
+	"github.com/wlsdn020416/cera/internal/judge"
+	"github.com/wlsdn020416/cera/internal/skillshare"
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
@@ -28,9 +31,10 @@ type App struct {
 	mu    sync.Mutex
 	cli   *api.Client
 	notes notifier
+	setup *envsetup.Checker
 }
 
-func NewApp() *App { return &App{} }
+func NewApp() *App { return &App{setup: envsetup.New(openWindow)} }
 
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }
 
@@ -148,22 +152,29 @@ func (a *App) Send(address, text, key string) (daemon.SendResult, error) {
 	return r, err
 }
 
-// findCera는 데몬을 띄울 cera 실행 파일을 찾는다: CERA_BIN, 앱 옆, 개발 중이면 저장소 bin/, PATH.
+// findCera는 데몬을 띄울 cera 실행 파일을 찾는다: CERA_BIN, 앱 옆(설치된 앱), 개발 중이면 저장소 bin/, PATH.
 func findCera() string {
+	exe, _ := os.Executable()
+	return findCeraFor(exe)
+}
+
+// findCeraFor는 앱 자신(self)은 고르지 않는다. 대소문자를 구분하지 않는 파일시스템에서 앱 이름이 Cera이면
+// cera로도 열려서, 앱이 데몬 대신 자기 자신을 끝없이 띄우게 된다.
+func findCeraFor(self string) string {
 	name := "cera"
 	if os.PathSeparator == '\\' {
 		name = "cera.exe"
 	}
-	if p := os.Getenv("CERA_BIN"); p != "" {
+	if p := os.Getenv("CERA_BIN"); p != "" && !sameFile(p, self) {
 		return p
 	}
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		if p := filepath.Join(dir, name); fileExists(p) {
+	if self != "" {
+		dir := filepath.Dir(self)
+		if p := filepath.Join(dir, name); fileExists(p) && !sameFile(p, self) {
 			return p
 		}
 		for d := dir; ; d = filepath.Dir(d) {
-			if p := filepath.Join(d, "bin", name); fileExists(p) && fileExists(filepath.Join(d, "go.mod")) {
+			if p := filepath.Join(d, "bin", name); fileExists(p) && fileExists(filepath.Join(d, "go.mod")) && !sameFile(p, self) {
 				return p
 			}
 			if filepath.Dir(d) == d {
@@ -171,10 +182,16 @@ func findCera() string {
 			}
 		}
 	}
-	if p, err := exec.LookPath(name); err == nil {
+	if p, err := exec.LookPath(name); err == nil && !sameFile(p, self) {
 		return p
 	}
 	return ""
+}
+
+func sameFile(a, b string) bool {
+	x, errA := os.Stat(a)
+	y, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(x, y)
 }
 
 func fileExists(p string) bool {
@@ -201,10 +218,17 @@ func (a *App) Runs(project string) ([]daemon.RunView, error) {
 	return out, err
 }
 
-// Plan은 목표로 계획을 세운다(판단 호출, 수십 초). key는 화면이 만든 멱등성 키.
-func (a *App) Plan(project, goal, key string) (daemon.RunView, error) {
+// GoalChat은 목표를 다듬는 대화에 답한다. chat은 화면이 만든 대화 ID.
+func (a *App) GoalChat(project, chat string, messages []judge.ChatMessage) (daemon.ChatView, error) {
+	var out daemon.ChatView
+	err := a.call(3*time.Minute, "goal.chat", map[string]any{"project": project, "chat": chat, "messages": messages}, &out)
+	return out, err
+}
+
+// Plan은 목표로 계획을 세운다(판단 호출, 수십 초). key는 화면이 만든 멱등성 키, chat은 목표를 다듬은 대화 ID(없으면 "").
+func (a *App) Plan(project, goal, key, chat string) (daemon.RunView, error) {
 	var out daemon.RunView
-	err := a.call(10*time.Minute, "plan.create", map[string]any{"project": project, "goal": goal, "key": key}, &out)
+	err := a.call(10*time.Minute, "plan.create", map[string]any{"project": project, "goal": goal, "key": key, "chat": chat}, &out)
 	return out, err
 }
 
@@ -226,6 +250,13 @@ func (a *App) Concurrency(project string) (int, error) {
 func (a *App) SetConcurrency(project string, concurrency int) (int, error) {
 	var out int
 	err := a.call(time.Minute, "concurrency.set", map[string]any{"project": project, "concurrency": concurrency}, &out)
+	return out, err
+}
+
+// StartPlannedRun은 화면에서 명시적으로 선택한 이번 실행의 정책을 전달한다.
+func (a *App) StartPlannedRun(project string, run int64, auto bool) (daemon.RunView, error) {
+	var out daemon.RunView
+	err := a.call(time.Minute, "run.start", map[string]any{"project": project, "run": run, "auto_merge": auto}, &out)
 	return out, err
 }
 
@@ -332,6 +363,33 @@ func (a *App) SaveWorkerSettings(settings engine.WorkerSettings) (engine.WorkerS
 	return out, err
 }
 
+// CheckSetup은 Cera가 쓰는 프로그램의 설치·로그인 상태다. 데몬이 없어도 동작한다.
+func (a *App) CheckSetup() []envsetup.Item { return a.setup.Check(a.ctx) }
+
+// FixSetup은 항목 하나를 한 단계 설정하고 새 상태를 돌려준다. 실행할 명령은 화면이 아니라 envsetup이 정한다.
+func (a *App) FixSetup(id string) ([]envsetup.Item, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, 20*time.Minute)
+	defer cancel()
+	if err := a.setup.Fix(ctx, id); err != nil {
+		return nil, err
+	}
+	return a.setup.Check(ctx), nil
+}
+
+// Skills는 AI 도구별 스킬 표와 skillshare로 동기화하면 바뀔 내용이다.
+func (a *App) Skills() (skillshare.View, error) {
+	var out skillshare.View
+	err := a.call(30*time.Second, "skills.get", map[string]any{}, &out)
+	return out, err
+}
+
+// SyncSkills는 화면에서 확인한 내용(key)이 그대로일 때만 동기화한다.
+func (a *App) SyncSkills(key string) (skillshare.View, error) {
+	var out skillshare.View
+	err := a.call(90*time.Second, "skills.sync", map[string]any{"key": key}, &out)
+	return out, err
+}
+
 // FolderInfo는 열려는 폴더의 상태다.
 type FolderInfo struct {
 	Path   string `json:"path"`
@@ -340,6 +398,51 @@ type FolderInfo struct {
 	Cera   bool   `json:"cera"`
 	// ClaudeTrusted: Claude Code가 이 폴더를 이미 신뢰하는지(아니면 처음 띄울 때 신뢰 창이 뜬다)
 	ClaudeTrusted bool `json:"claude_trusted"`
+}
+
+// Goals는 프로젝트의 큰 목표와 진행 상황이다.
+func (a *App) Goals(project string) ([]daemon.GoalView, error) {
+	var out []daemon.GoalView
+	err := a.call(20*time.Second, "goal.list", map[string]any{"project": project}, &out)
+	return out, err
+}
+
+// DesignGoal은 큰 목표를 단계로 나눈 초안을 만든다(판단 호출, 수십 초). docs는 함께 읽을 문서 경로.
+func (a *App) DesignGoal(project, goal string, docs []string, key string) (daemon.GoalView, error) {
+	var out daemon.GoalView
+	err := a.call(10*time.Minute, "goal.design", map[string]any{"project": project, "goal": goal, "docs": docs, "key": key}, &out)
+	return out, err
+}
+
+// SaveGoal은 고친 단계를 저장하고 확정한다.
+func (a *App) SaveGoal(project string, goal int64, title string, stages []store.StageInput) (daemon.GoalView, error) {
+	var out daemon.GoalView
+	err := a.call(20*time.Second, "goal.save", map[string]any{"project": project, "goal": goal, "title": title, "stages": stages}, &out)
+	return out, err
+}
+
+// ArchiveGoal은 큰 목표를 목록에서 뺀다(실행 기록은 남는다).
+func (a *App) ArchiveGoal(project string, goal int64) error {
+	return a.call(20*time.Second, "goal.archive", map[string]any{"project": project, "goal": goal}, nil)
+}
+
+// StageDone은 단계를 완료로 표시하거나 되돌린다.
+func (a *App) StageDone(project string, stage int64, done bool) (daemon.GoalView, error) {
+	var out daemon.GoalView
+	err := a.call(20*time.Second, "stage.done", map[string]any{"project": project, "stage": stage, "done": done}, &out)
+	return out, err
+}
+
+// PlanStage는 단계 하나를 작업으로 나눈다(판단 호출, 수십 초).
+func (a *App) PlanStage(project string, stage int64, key string) (daemon.RunView, error) {
+	var out daemon.RunView
+	err := a.call(10*time.Minute, "stage.plan", map[string]any{"project": project, "stage": stage, "key": key}, &out)
+	return out, err
+}
+
+// PickDocs는 프로젝트 폴더에서 문서를 고르는 창을 띄운다(취소하면 빈 목록).
+func (a *App) PickDocs(project string) ([]string, error) {
+	return runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "단계 설계에 참고할 문서 고르기", DefaultDirectory: project})
 }
 
 // PickFolder는 폴더 고르기 창을 띄운다(취소하면 빈 문자열).

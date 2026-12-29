@@ -60,7 +60,7 @@ func (e *Engine) runTaskCheck(ctx context.Context, t store.TaskRow) {
 		c.Data = nil
 	case !ok:
 		c.Data = map[string]any{"check": "fail", "commit": r.Commit, "output": path}
-		if t.Attempt+1 < e.cfg.MaxAttempts {
+		if t.Tries()+1 < e.cfg.MaxAttempts {
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			c.Type = "task.test_failed"
@@ -88,13 +88,15 @@ func (e *Engine) checkCommit(ctx context.Context, t store.TaskRow, sha, path str
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return false, err
 	}
+	// 실패는 일시적일 수 있으므로 통과한 결과만 재사용한다(이미 저장된 실패 항목도 무시).
 	cached, passed, err := e.st.CheckResult(ctx, key)
-	if err == nil {
-		if b, err := os.ReadFile(cached); err == nil {
-			return passed, os.WriteFile(path, b, 0644)
-		}
-	} else if !errors.Is(err, store.ErrNotFound) {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return false, err
+	}
+	if err == nil && passed {
+		if b, err := os.ReadFile(cached); err == nil {
+			return true, os.WriteFile(path, b, 0644)
+		}
 	}
 
 	checkCtx, cancel := context.WithTimeout(ctx, timeout)

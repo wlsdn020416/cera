@@ -1,77 +1,133 @@
-﻿# Cera
+<div align="center">
 
-Cera는 Claude Code와 Codex에 코딩 작업을 나눠 맡기는 데스크톱 앱과 CLI입니다. 정찰벌이 목표를 작업으로 나누고, 일벌이 각자 분리된 Git worktree에서 코드를 수정합니다. 사용자는 작업별 변경 내용을 검토하고 승인한 결과를 시작 브랜치에 합칩니다.
+# <img src="docs/banner.gif" alt="Cera" width="960">
 
-## 설치와 빌드
+**Claude Code와 Codex에 코딩 작업을 나눠 맡기고, 결과를 검토해 합치는 데스크톱 앱과 CLI입니다.**
 
-Git, Go 1.26 이상, Node.js와 npm, Wails v2 CLI, herdr-core(`hc`)가 필요합니다. Herdr 앱은 선택 사항입니다. 계획과 작업에 사용할 Claude Code(`claude`)와 Codex(`codex`)를 설치하고 각 CLI에서 로그인하세요. 기본 충돌 해결 작업자는 Claude입니다.
+![macOS 13+](https://img.shields.io/badge/macOS-13%2B-f5a623)
+![Windows 10+ 시험 중](https://img.shields.io/badge/Windows%2010%2B-시험%20중-ad6518)
+![Go 1.26+](https://img.shields.io/badge/Go-1.26%2B-4a3314)
+[![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
 
-저장소 루트에서 다음 명령을 한 줄씩 실행합니다. Wails가 이미 설치돼 있으면 첫 줄은 건너뜁니다.
+[설치](#설치) · [빠른 시작](#빠른-시작) · [CLI](#cera-cli) · [사용 설명서](docs/manual.md)
 
-```powershell
-go install github.com/wailsapp/wails/v2/cmd/wails@latest
-wails doctor
-go build -o bin/cera.exe ./cmd/cera
-./bin/cera.exe daemon status
-cd app
-wails dev
-```
+</div>
 
-`wails doctor`에서 누락된 빌드 도구를 확인하고, 데몬 상태에서 hc 연결을 확인하세요. Wails가 프런트엔드 의존성을 설치합니다. 개발 모드 대신 앱을 빌드하려면 `app`에서 `wails build`를 실행하세요. 앱은 CLI 실행 파일을 환경 변수 `CERA_BIN`, 앱 옆, 개발 저장소의 `bin/`, PATH 순으로 찾습니다.
+- **정찰벌**이 목표를 작업으로 나누고, 작업마다 담당 에이전트와 검사 명령을 정합니다.
+- **일벌**이 각자 분리된 Git 브랜치와 worktree에서 동시에 코드를 수정합니다.
+- 작업이 끝나면 검사 명령을 돌리고 변경 내용을 리뷰합니다. 합칠지는 사용자가 정합니다.
+- 조율은 상주하는 AI 세션이 아니라 데몬이 맡습니다. AI는 계획과 리뷰처럼 판단이 필요할 때만 짧게 부릅니다.
 
-## 첫 프로젝트에서 변경 사항 합치기
+## 설치
 
-1. **폴더 열기**로 커밋이 있는 Git 저장소를 등록합니다. 합칠 브랜치(예를 들어 main)를 먼저 체크아웃하고 작업 내용을 커밋해 두세요. Git 저장소가 없는 폴더에서는 터미널만 쓸 수 있습니다.
-2. 하단 입력창에 “검색어가 비었을 때 안내 문구를 표시하고 회귀 테스트를 추가해 줘”처럼 목표를 적고 Enter를 누릅니다.
-3. **정찰벌 계획**에서 작업별 지시, 담당 에이전트와 검사 명령을 확인하고 **이대로 실행**을 누릅니다. 편집 내용은 자동 저장되며 닫으면 초안으로 남습니다.
-4. 작업자가 권한을 요청하면 명령을 읽고 **예** 또는 **아니오**로 답합니다. **터미널 열기**로 문맥을 확인하거나 **나중에**로 미룰 수 있습니다.
-5. 작업 완료 후 승인 팝업에서 **검토하기**를 눌러 Diff와 보고를 확인합니다. 승인하면 해당 작업이 실행 브랜치에 합쳐집니다. 수정할 부분이 있으면 의견과 함께 반려하세요.
-6. 실행이 끝나면 **main에 합치기**를 누르고 내용을 확인한 뒤 **합치기**를 누릅니다. 충돌이 있으면 **main 받아와 충돌 풀기**를 선택하세요. Claude가 실행 worktree에서 충돌을 해결하면 결과를 검토하고 다시 합칩니다.
+아직 배포된 설치파일이 없어 [직접 만들어야](#설치파일-만들기) 합니다. 만든 설치파일로 설치한 앱은 Go, Node.js, Wails 없이 실행됩니다.
 
-## 작업자 설정과 Windows 알림
+| | 필요한 것 |
+|---|---|
+| 필수 | Git, [Herdr](https://herdr.dev/)(`hc`), 로그인한 Claude Code |
+| 선택 | Codex, [skillshare](https://github.com/runkids/skillshare) |
 
-**⚙ 설정**에서 동시 작업 수와 Claude 작업자의 권한, 도구, 스킬, 플러그인, MCP 서버를 고릅니다. 작업자 옵션은 저장 후 새로 시작하는 작업자부터 적용됩니다.
+앱을 처음 켜면 **환경 점검**이 빠진 프로그램과 로그인을 알려 줍니다. macOS에 Homebrew가 있으면 고른 항목을 대신 설치합니다.
 
-일부 Claude 명령에는 **항상 허용**이 표시됩니다. 예를 들어 PowerShell에서 `npx tsc --noEmit -p .`를 항상 허용하면 이번 요청에 예로 답하고, 이후 **모든 프로젝트**에서 새 Claude 작업자가 `PowerShell(npx tsc:*)` 규칙을 받습니다. 뒤의 인수가 달라도 허용되므로 범위를 확인하세요. **설정 → 항상 허용한 명령 → 지우기 → 저장**으로 취소합니다. Windows 설정 파일은 `%AppData%\cera\worker.json`입니다.
+인증서로 서명하지 않은 앱이라 처음 열 때 보안 경고가 나옵니다. [경고를 넘기는 방법](docs/manual.md#설치파일로-설치)을 확인하세요.
 
-**설정 → Windows 알림 받기**를 켜면 창을 보고 있지 않을 때 답변 대기, 확인 요청, 실행 완료를 알려 줍니다. 즉시 적용되며 처음 켤 때 현재 사용자 레지스트리에 Cera 알림을 등록합니다.
+> macOS는 Apple Silicon에서 설치와 실행을 확인했습니다. Intel Mac에서의 실행과 Windows 설치파일의 빌드·설치·실행은 아직 확인하지 못했습니다.
 
-## worktree 준비
+## 빠른 시작
 
-Git이 추적하지 않는 의존성이나 생성 파일이 필요하면 실행 전에 프로젝트의 `.cera/config.json`에 다음과 같이 설정하세요. 기존 파일이 있으면 `worktree` 항목만 추가합니다. 아래는 원본에 프런트엔드 의존성이 설치된 Wails 프로젝트의 예입니다.
+1. **폴더 열기**로 커밋이 있는 Git 저장소를 엽니다. 결과를 합칠 브랜치를 먼저 체크아웃해 두세요.
+2. 아래 입력창에 목표를 적습니다.
 
-```json
-{
-  "worktree": {
-    "links": ["app/frontend/node_modules"],
-    "run": ["cd app && wails generate module"]
-  }
-}
-```
+   ```text
+   검색어가 비었을 때 안내 문구를 표시하고 회귀 테스트를 추가해 줘
+   ```
 
-실행·작업·검사 worktree를 만들 때 원본의 상대 경로를 먼저 연결하고 준비 명령을 순서대로 실행합니다. 폴더는 원본과 공유하고 파일은 복사합니다. 원본에 경로가 없으면 준비가 실패합니다. 체크아웃마다 따로 설정하세요. Cera 자체의 빌드 결과 폴더 준비 예시는 [설계 문서](docs/02-설계.md)의 10B절에 있습니다.
+3. **정찰벌 계획**에서 작업과 검사 명령을 확인하고 **이대로 실행**을 누릅니다.
+4. 작업이 끝나면 **검토하기**에서 변경 내용을 보고 승인하거나 의견과 함께 반려합니다.
+5. 모두 끝나면 결과를 시작 브랜치에 합칩니다.
 
-## CLI 빠른 참조
+## 주요 기능
 
-아래는 `cera help`의 주요 명령입니다. PATH에 추가하지 않았다면 `cera` 대신 빌드한 실행 파일의 경로를 사용하세요. 프로젝트 명령은 해당 저장소에서 실행합니다.
+| 기능 | 하는 일 |
+|---|---|
+| 대화로 다듬기 | 막연한 목표를 짧은 대화로 구체화 |
+| 큰 목표 | 한 번에 끝나지 않는 일을 단계로 나눠 추적 |
+| 검사와 리뷰 | 작업마다 검사 명령을 실행하고, 실패하면 정해진 횟수까지 수정 요청 |
+| 조건부 자동 병합 | 검사와 리뷰를 통과한 작업만 실행 브랜치에 자동으로 합치기. 기본값은 꺼짐 |
+| 충돌 풀기 | 시작 브랜치의 변경을 받아와 Claude가 충돌 해결 |
+| 이어서 하기 | 재부팅으로 중단된 작업을 같은 폴더와 커밋에서 재개 |
+| 토큰 측정 | 작업자(꿀)와 판단 호출(밀랍)의 사용량을 나눠 표시 |
+
+자세한 사용법은 [사용 설명서](docs/manual.md)에 있습니다.
+
+## 토큰을 얼마나 쓰나요?
+
+상주 오케스트레이터를 쓰는 전작 [herchestra](https://github.com/wlsdn020416/herchestra)와 작은 과제 하나를 한 번씩 돌려 비교했습니다.
+
+| | Cera | herchestra |
+|---|---|---|
+| 조율 토큰 | 8천 | 56만 4천 |
+| 작업자 토큰 | 28만 8천 | 74만 5천 |
+| 걸린 시간 | 1분 40초 | 1분 50초 |
+| 사람 개입 | 5번 | 1번 |
+
+표본이 하나이고 모델, 권한 설정, 나눈 작업 수가 서로 달라 일반적인 절감률로 볼 수는 없습니다. 조건과 한계는 [측정 기록](docs/bench/2026-12-24-herchestra.md)에 있습니다.
+
+## cera CLI
+
+앱에서 하는 일은 대부분 터미널에서도 할 수 있습니다. 작업할 Git 저장소에서 실행하세요.
 
 | 명령 | 하는 일 |
-| --- | --- |
-| `daemon`, `daemon status`, `daemon stop` | 데몬을 앞에서 실행하거나 상태 확인, 종료. 보통은 자동 시작 |
-| `init [폴더]`, `remove [폴더]` | 등록 또는 목록에서 제거. 제거해도 폴더와 기록은 유지 |
-| `status [--all] [--json]`, `runs [--json]` | 작업자 상태와 실행 목록 조회 |
-| `plan "목표" [--yes]` | 계획 수립 후 확인하고 실행 |
-| `run [실행]`, `stop [실행]` | 시작·재개 또는 새 배정 중지. 기존 작업자는 계속 실행 |
-| `task <작업> [diff]`, `send <작업> "글"` | 작업 상세·변경 조회 또는 지시 전달 |
-| `approve <작업>`, `reject <작업> --comment "의견"`, `retry <작업>` | 승인, 반려, 실패한 작업 재배정 |
-| `sync <실행> [--agent claude\|codex\|none] [--abort]` | 시작 브랜치 변경을 실행으로 가져오거나 취소 |
-| `land [실행] [--yes] [--keep]` | 시작 브랜치에 합치기. --keep은 worktree와 브랜치 유지 |
-| `cost [실행] [--json]` | 작업자와 판단 호출의 토큰 사용량 조회 |
-| `report <작업> --status done\|blocked\|failed --summary "한 줄" [--file 보고.md]` | 작업자가 상태와 결과 보고 |
-| `version` | 버전 확인 |
+|---|---|
+| `cera init` | 현재 저장소 등록 |
+| `cera plan "<목표>"` | 계획을 세우고 확인 후 실행 |
+| `cera status` | 작업과 작업자 상태 확인 |
+| `cera task <작업> diff` | 작업의 변경 내용 확인 |
+| `cera approve <작업>` | 승인하고 실행 브랜치에 합치기 |
+| `cera reject <작업> --comment "<의견>"` | 의견과 함께 돌려보내기 |
+| `cera retry <작업>` | 실패한 작업을 다시 배정 |
+| `cera land <실행>` | 결과를 시작 브랜치에 합치기 |
+| `cera cost` | 토큰 사용량 확인 |
 
-## macOS
+CLI는 앱 안에 들어 있지만 PATH에는 추가되지 않습니다. 설치 위치와 [전체 명령](docs/manual.md#cli-빠른-참조)은 설명서를 참고하세요.
 
-macOS 동작은 아직 확인하지 못했습니다. CLI 빌드 경로는 `bin/cera`로 지정하세요. 터미널 열기를 쓰려면 macOS의 개인정보 보호 및 보안 설정에서 Cera가 터미널을 제어하도록 허용해야 합니다.
+## 안전장치
 
-[기획서](docs/01-기획서.md) · [설계](docs/02-설계.md) · [조사 자료](docs/research/)
+- 작업자는 별도 worktree에서 일합니다. 승인한 작업만 실행 브랜치에 들어가고, 시작 브랜치에 합치기는 따로 확인합니다.
+- 작업자가 권한을 요청하면 명령을 읽고 직접 답하세요. **항상 허용**은 모든 프로젝트의 새 Claude 작업자에게 적용됩니다.
+- 지정한 범위 밖의 파일을 고친 작업은 자동으로 합치지 않습니다.
+- 실행 기록은 프로젝트의 `.cera/`에 저장되고 Git에는 올라가지 않습니다. 작업 내용은 사용하는 AI 서비스로 전송됩니다.
+
+## 설치파일 만들기
+
+Go 1.26 이상, Node.js와 npm, [Wails v2 CLI](https://wails.io/)가 필요합니다. 각 운영체제에서 만드세요.
+
+```sh
+# macOS (Xcode Command Line Tools 필요) → dist/Cera.dmg
+bash scripts/build-macos.sh
+```
+
+```powershell
+# Windows (NSIS 3 필요) → dist\Cera-amd64-installer.exe
+powershell -ExecutionPolicy Bypass -File scripts/build-windows.ps1
+```
+
+## 개발
+
+```sh
+go build -o bin/cera ./cmd/cera
+go test ./internal/... ./cmd/...
+cd app && wails dev
+```
+
+[개발 환경](docs/manual.md#개발-환경) · [기획서](docs/01-기획서.md) · [설계](docs/02-설계.md) · [조사 자료](docs/research/)
+
+## 고지
+
+> 개인이 만든 **비공식** 프로젝트입니다. Herdr, Anthropic(Claude Code), OpenAI(Codex)의 공식 프로젝트가 아니며, 이들과 제휴하거나 보증받은 관계가 없습니다. 각 이름과 상표는 해당 소유자에게 있습니다.
+
+<div align="center">
+
+[MIT License](LICENSE) · Made with Claude Code & Codex
+
+</div>

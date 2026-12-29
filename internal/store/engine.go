@@ -20,6 +20,7 @@ var ErrNotFound = errors.New("store: not found")
 
 // Run은 runs 표의 한 줄이다.
 type Run struct {
+	AutoMerge  bool   `json:"auto_merge"`
 	ID         int64  `json:"id"`
 	Goal       string `json:"goal"`
 	Summary    string `json:"summary"`
@@ -55,6 +56,8 @@ type TaskRow struct {
 	Model            string   `json:"model,omitempty"` // 마지막으로 띄운 작업자의 모델 표시
 	State            string   `json:"state"`
 	Attempt          int      `json:"attempt"`
+	Resumes          int      `json:"resumes,omitempty"` // 중단 뒤 이어서 한 횟수. 시도 번호에는 들어가지만 실패로 세지 않는다
+	Resume           bool     `json:"-"`                 // 다음 배정에서 이전 대화를 이어 간다
 	Worktree         string   `json:"worktree,omitempty"`
 	Branch           string   `json:"branch,omitempty"`
 	Terminal         string   `json:"terminal,omitempty"`
@@ -62,7 +65,11 @@ type TaskRow struct {
 	StartTurn        uint64   `json:"start_turn"`
 	Note             string   `json:"note,omitempty"`
 	Updated          int64    `json:"updated_ms"`
+	ReportedBlock    bool     `json:"reported_block,omitempty"` // 작업자가 막힘을 보고함(터미널에서 답을 기다리는 막힘은 false). 읽을 때 정한다
 }
+
+// ReportNote는 작업자가 직접 보고한 사유 앞에 붙는다. 승인 대기 같은 터미널 상태의 막힘과 구분하는 데도 쓴다.
+const ReportNote = "작업자 보고: "
 
 // Sizes는 작업 크기 순서다(작은 것부터).
 var Sizes = []string{"small", "medium", "large"}
@@ -149,11 +156,11 @@ func nonNil(v []string) []string {
 	return v
 }
 
-const runCols = `id, goal, summary, repo, COALESCE(base_commit,''), COALESCE(branch,''), state, created_ms, COALESCE(finished_ms,0), base_branch, landed_into, landed_commit, landed_ms`
+const runCols = `id, goal, summary, repo, COALESCE(base_commit,''), COALESCE(branch,''), state, created_ms, COALESCE(finished_ms,0), base_branch, landed_into, landed_commit, landed_ms, auto_merge`
 
 func scanRun(sc interface{ Scan(...any) error }) (Run, error) {
 	var r Run
-	err := sc.Scan(&r.ID, &r.Goal, &r.Summary, &r.Repo, &r.BaseCommit, &r.Branch, &r.State, &r.CreatedMs, &r.FinishedMs, &r.BaseBranch, &r.LandedInto, &r.LandedCommit, &r.LandedMs)
+	err := sc.Scan(&r.ID, &r.Goal, &r.Summary, &r.Repo, &r.BaseCommit, &r.Branch, &r.State, &r.CreatedMs, &r.FinishedMs, &r.BaseBranch, &r.LandedInto, &r.LandedCommit, &r.LandedMs, &r.AutoMerge)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -195,7 +202,7 @@ func (s *Store) Runs(ctx context.Context, states ...string) ([]Run, error) {
 func (s *Store) SetRun(ctx context.Context, id int64, from []string, to string, fields map[string]any, data any) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		set, args := "state = ?", []any{to}
-		for _, col := range []string{"base_commit", "branch", "finished_ms", "summary", "base_branch"} {
+		for _, col := range []string{"base_commit", "branch", "finished_ms", "summary", "base_branch", "auto_merge"} {
 			if v, ok := fields[col]; ok {
 				set += ", " + col + " = ?"
 				args = append(args, v)
@@ -236,19 +243,23 @@ func (s *Store) MarkLanded(ctx context.Context, id int64, into, commit string, d
 }
 
 const taskCols = `id, run_id, seq, title, spec_path, scope, depends_on, agent, check_cmd, state, attempt,
- COALESCE(worktree,''), COALESCE(branch,''), COALESCE(terminal,''), COALESCE(session_id,''), start_turn, note, updated_ms, spec_body, dispatch_failures, work_started_ms, size, model`
+ COALESCE(worktree,''), COALESCE(branch,''), COALESCE(terminal,''), COALESCE(session_id,''), start_turn, note, updated_ms, spec_body, dispatch_failures, work_started_ms, size, model, resumes, resume`
+
+// Tries는 중단을 뺀 시도 번호다(0부터). 시도 한도와 모델 크기는 이 값으로 정한다.
+func (t TaskRow) Tries() int { return max(t.Attempt-t.Resumes, 0) }
 
 func scanTask(sc interface{ Scan(...any) error }) (TaskRow, error) {
 	var t TaskRow
 	var scope, deps string
 	err := sc.Scan(&t.ID, &t.RunID, &t.Seq, &t.Title, &t.SpecPath, &scope, &deps, &t.Agent, &t.Check, &t.State, &t.Attempt,
-		&t.Worktree, &t.Branch, &t.Terminal, &t.SessionID, &t.StartTurn, &t.Note, &t.Updated, &t.SpecBody, &t.DispatchFailures, &t.WorkStarted, &t.Size, &t.Model)
+		&t.Worktree, &t.Branch, &t.Terminal, &t.SessionID, &t.StartTurn, &t.Note, &t.Updated, &t.SpecBody, &t.DispatchFailures, &t.WorkStarted, &t.Size, &t.Model, &t.Resumes, &t.Resume)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, ErrNotFound
 	}
 	if err != nil {
 		return t, err
 	}
+	t.ReportedBlock = t.State == "blocked" && strings.HasPrefix(t.Note, ReportNote)
 	_ = json.Unmarshal([]byte(scope), &t.Scope)
 	_ = json.Unmarshal([]byte(deps), &t.DependsOn)
 	if t.Scope == nil {
@@ -295,6 +306,13 @@ func (s *Store) CountTasks(ctx context.Context, states ...string) (int, error) {
 	return n, err
 }
 
+// CountNoted는 해당 상태이면서 note가 prefix로 시작하는 작업 수를 센다.
+func (s *Store) CountNoted(ctx context.Context, state, prefix string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE state = ? AND substr(note, 1, length(?)) = ?`, state, prefix, prefix).Scan(&n)
+	return n, err
+}
+
 // TaskByTerminal은 hc 터미널 주소로 작업을 찾는다(가장 최근 것).
 func (s *Store) TaskByTerminal(ctx context.Context, terminal string) (TaskRow, error) {
 	return scanTask(s.db.QueryRowContext(ctx, `SELECT `+taskCols+` FROM tasks WHERE terminal = ? ORDER BY id DESC LIMIT 1`, terminal))
@@ -312,7 +330,7 @@ type Change struct {
 	Data    any
 }
 
-var taskSettable = []string{"dispatch_failures", "work_started_ms", "attempt", "worktree", "branch", "terminal", "session_id", "start_turn", "note", "agent", "model"}
+var taskSettable = []string{"dispatch_failures", "work_started_ms", "attempt", "worktree", "branch", "terminal", "session_id", "start_turn", "note", "agent", "model", "resumes", "resume"}
 
 // UpdateTask는 조건부 전이를 한 트랜잭션으로 한다. 상태가 기대와 다르면 ErrStale.
 func (s *Store) UpdateTask(ctx context.Context, id int64, c Change) (TaskRow, error) {

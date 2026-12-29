@@ -63,7 +63,7 @@ func TestPrepareWorktree(t *testing.T) {
 }
 
 func TestPrepareWorktreeErrors(t *testing.T) {
-	for _, bad := range []string{"../x", "/abs", "C:/x", ".git/hooks", ".cera", "."} {
+	for _, bad := range []string{"../x", "/abs", "C:/x", `d:\x`, "d:relative", ".git/hooks", ".cera", "."} {
 		if _, err := cleanLink(bad); err == nil {
 			t.Errorf("cleanLink(%q) accepted", bad)
 		}

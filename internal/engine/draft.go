@@ -15,6 +15,7 @@ import (
 // update에서 생략한 필드는 유지하고 depends_on: []는 선행 작업을 모두 지운다.
 // merge는 other를 task에 합치고 task의 작업자와 크기를 유지한다.
 type PlanEdit struct {
+	Check     *string `json:"check,omitempty"`
 	Op        string  `json:"op"` // update | remove | merge
 	Task      int64   `json:"task"`
 	Other     int64   `json:"other,omitempty"`
@@ -111,8 +112,14 @@ func (p PlanEdit) apply(tasks []store.TaskRow) ([]store.TaskRow, int64, error) {
 }
 
 func (p PlanEdit) update(t *store.TaskRow) error {
-	if p.Title == nil && p.Spec == nil && p.Size == nil && p.Agent == nil && p.DependsOn == nil {
+	if p.Check == nil && p.Title == nil && p.Spec == nil && p.Size == nil && p.Agent == nil && p.DependsOn == nil {
 		return errors.New("수정할 항목을 지정하세요")
+	}
+	if p.Check != nil {
+		if strings.ContainsRune(*p.Check, 0) {
+			return errors.New("검사 명령에 NUL 문자를 사용할 수 없습니다")
+		}
+		t.Check = strings.TrimSpace(*p.Check)
 	}
 	if p.Title != nil {
 		t.Title = strings.TrimSpace(*p.Title)

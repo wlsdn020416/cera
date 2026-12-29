@@ -90,7 +90,7 @@ var ErrBadOutput = errors.New("judge: invalid model output")
 
 func (j *Judge) Plan(ctx context.Context, runID int64, in PlanInput) (Plan, Usage, error) {
 	var p Plan
-	u, err := j.evaluate(ctx, runID, "plan", planPrompt, planSchema, in, &p)
+	u, err := j.evaluate(ctx, store.Judgment{RunID: runID, Kind: "plan"}, planPrompt, planSchema, in, &p)
 	if err != nil {
 		return Plan{}, u, err
 	}
@@ -99,7 +99,7 @@ func (j *Judge) Plan(ctx context.Context, runID int64, in PlanInput) (Plan, Usag
 
 func (j *Judge) Review(ctx context.Context, runID int64, items []ReviewItem) (Review, Usage, error) {
 	var r Review
-	u, err := j.evaluate(ctx, runID, "review", reviewPrompt, reviewSchema, items, &r)
+	u, err := j.evaluate(ctx, store.Judgment{RunID: runID, Kind: "review"}, reviewPrompt, reviewSchema, items, &r)
 	if err != nil {
 		return Review{}, u, err
 	}
@@ -114,7 +114,7 @@ type call struct {
 	err  error
 }
 
-func (j *Judge) evaluate(ctx context.Context, runID int64, kind, prompt string, format schema, in, out any) (usage Usage, err error) {
+func (j *Judge) evaluate(ctx context.Context, record store.Judgment, prompt string, format schema, in, out any) (usage Usage, err error) {
 	input, err := json.Marshal(in)
 	if err != nil {
 		return Usage{}, err
@@ -125,7 +125,7 @@ func (j *Judge) evaluate(ctx context.Context, runID int64, kind, prompt string, 
 	}
 	// 고정 앞부분과 스키마 자체를 버전으로 삼는다. runID는 포함하지 않는다.
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s", kind, j.cfg.Agent, j.cfg.Model, prompt, schemaJSON, input)
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s", record.Kind, j.cfg.Agent, j.cfg.Model, prompt, schemaJSON, input)
 	hash := fmt.Sprintf("%x", h.Sum(nil))
 	key := [2]string{j.store.Dir, hash}
 	c := &call{done: make(chan struct{})}
@@ -147,7 +147,7 @@ func (j *Judge) evaluate(ctx context.Context, runID int64, kind, prompt string, 
 		}()
 	}
 
-	path, model, found, err := j.store.JudgmentOutput(ctx, kind, hash)
+	path, model, found, err := j.store.JudgmentOutput(ctx, record.Kind, hash)
 	if err != nil {
 		return Usage{}, err
 	}
@@ -185,11 +185,9 @@ func (j *Judge) evaluate(ctx context.Context, runID int64, kind, prompt string, 
 		if err := format.decode(resp.output, out, in); err != nil {
 			continue
 		}
-		record := store.Judgment{
-			RunID: runID, Kind: kind, InputHash: hash, DurationMS: time.Since(start).Milliseconds(),
-			Model: usage.Model, Input: usage.Input, CacheWrite: usage.CacheWrite,
-			CacheRead: usage.CacheRead, Output: usage.Output, CostUSD: usage.CostUSD, Measured: usage.Measured,
-		}
+		record.InputHash, record.DurationMS = hash, time.Since(start).Milliseconds()
+		record.Model, record.CostUSD, record.Measured = usage.Model, usage.CostUSD, usage.Measured
+		record.Input, record.CacheWrite, record.CacheRead, record.Output = usage.Input, usage.CacheWrite, usage.CacheRead, usage.Output
 		if review, ok := out.(*Review); ok {
 			record.Verdict = review.Verdict
 		}

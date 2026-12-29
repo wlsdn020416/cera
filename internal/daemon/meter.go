@@ -66,6 +66,9 @@ func (d *Daemon) meterLoop(ctx context.Context, project string, st *store.Store)
 			d.broadcastLocked(liveEvent{Type: "cost", Project: project}, project)
 			d.mu.Unlock()
 		}
+		if err := st.Backup(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			d.log.Printf("backup %s: %v", project, err)
+		}
 		t.Reset(meterEvery)
 	}
 }

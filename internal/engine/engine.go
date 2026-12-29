@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wlsdn020416/cera/internal/store"
@@ -25,6 +26,8 @@ type Runtime interface {
 	Start(ctx context.Context, spec StartSpec) (Worker, error)
 	// FindByKey는 멱등성 키 라벨(cera.key)로 이미 띄운 작업자를 찾는다. 없으면 nil.
 	FindByKey(ctx context.Context, key string) (*Worker, error)
+	// Get은 주소의 터미널을 돌려준다. 없으면 nil.
+	Get(ctx context.Context, address string) (*Worker, error)
 	Send(ctx context.Context, address, text string) (SendOutcome, error)
 	Tail(ctx context.Context, address string, lines int) (string, error)
 	// Stop은 작업자 터미널을 끝내고 지운다(병합이 끝난 뒤 정리). 이미 없으면 nil.
@@ -42,12 +45,14 @@ type StartSpec struct {
 
 // Worker는 작업자의 현재 모습이다.
 type Worker struct {
-	Address string
-	Live    bool
-	Status  string // idle, working, done, blocked, error, ""(보고 안 함)
-	Kind    string // blocked일 때 permission, question, auth
-	Turn    uint64
-	Labels  map[string]string
+	Address  string
+	Live     bool
+	Lost     bool   // 살아 있지 않을 때: 프로그램이 스스로 끝난 게 아니라 재부팅 등으로 사라짐
+	Status   string // idle, working, done, blocked, error, ""(보고 안 함)
+	Kind     string // blocked일 때 permission, question, auth
+	StatusMs int64  // 지금 상태가 된 시각(모르면 0)
+	Turn     uint64 // working에서 벗어날 때마다 오른다
+	Labels   map[string]string
 }
 
 // SendOutcome은 전송 결과다.
@@ -58,6 +63,12 @@ type SendOutcome struct {
 
 // ErrBlocked는 작업자가 답을 기다리고 있어 전송하지 않았을 때 Runtime이 돌려준다.
 var ErrBlocked = errors.New("worker is waiting for an answer")
+
+// ErrOffline은 hc에 붙어 있지 않아 작업자를 다룰 수 없을 때 Runtime이 돌려준다.
+var ErrOffline = errors.New("not connected to herdr-core")
+
+// ErrGone은 말을 걸 작업자가 이미 없을 때다.
+var ErrGone = errors.New("작업자 터미널이 없습니다")
 
 // Git은 저장소 조작이다(기본 구현: internal/gitx).
 type Git interface {
@@ -121,12 +132,13 @@ type Finding struct {
 
 // Config는 프로젝트별 엔진 설정이다(.cera/config.json에서 덮어쓴다).
 type Config struct {
-	Root         string              `json:"-"`
-	CeraExe      string              `json:"-"` // 작업자가 cera report에 쓸 실행 파일 경로
-	Concurrency  int                 `json:"concurrency"`
-	MaxAttempts  int                 `json:"max_attempts"`
-	Agents       map[string][]string `json:"agents"` // 에이전트 이름 → 실행 명령(첫 지시는 끝에 붙는다)
-	DefaultAgent string              `json:"default_agent"`
+	AutoMergeChecked bool                `json:"-"`
+	Root             string              `json:"-"`
+	CeraExe          string              `json:"-"` // 작업자가 cera report에 쓸 실행 파일 경로
+	Concurrency      int                 `json:"concurrency"`
+	MaxAttempts      int                 `json:"max_attempts"`
+	Agents           map[string][]string `json:"agents"` // 에이전트 이름 → 실행 명령(첫 지시는 끝에 붙는다)
+	DefaultAgent     string              `json:"default_agent"`
 	// Sizes는 에이전트별·작업 크기별로 실행 명령에 덧붙일 옵션이다(모델 고르기). 예: claude.small = ["--model","haiku"].
 	Sizes           map[string]map[string][]string `json:"sizes"`
 	WorkTimeoutMin  int                            `json:"work_timeout_min"`
@@ -166,6 +178,10 @@ func (c Config) SizeArgs(agent, size string) []string {
 // LoadConfig는 기본 설정 위에 <root>/.cera/config.json을 덮어쓴다(없으면 기본값).
 func LoadConfig(root, ceraExe string) (Config, error) {
 	cfg := DefaultConfig(root, ceraExe)
+	// Only the daemon operator can opt in. Never take this flag from the repository.
+	if target := os.Getenv("CERA_AUTO_MERGE_ROOT"); filepath.IsAbs(target) && filepath.Clean(target) == filepath.Clean(root) {
+		cfg.AutoMergeChecked = true
+	}
 	b, err := os.ReadFile(filepath.Join(root, ".cera", "config.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return cfg, nil
@@ -230,6 +246,9 @@ type Engine struct {
 	notify func() // 상태가 바뀌면 부른다(데몬이 화면에 알린다)
 	now    func() time.Time
 
+	sessionOf func(store.TaskRow, store.Run) string // 이어 갈 수 있는 이전 대화 ID
+	held      atomic.Bool
+
 	kickc     chan struct{}
 	mu        sync.Mutex // step·보고·결정을 한 줄로 세운다
 	busy      map[string]bool
@@ -252,7 +271,7 @@ func New(cfg Config, st *store.Store, git Git, judge Judge, rt Runtime, logger *
 		notify = func() {}
 	}
 	return &Engine{cfg: cfg, st: st, git: git, judge: judge, rt: rt, log: logger, notify: notify, now: time.Now,
-		kickc: make(chan struct{}, 1), busy: map[string]bool{}, runChecks: runCheck, prepared: map[string]string{}}
+		kickc: make(chan struct{}, 1), busy: map[string]bool{}, runChecks: runCheck, sessionOf: findSession, prepared: map[string]string{}}
 }
 
 // Config는 현재 설정이다.
@@ -331,12 +350,17 @@ func runBranch(id int64) string  { return fmt.Sprintf("cera/run-%d", id) }
 
 // CreatePlan은 계획 판단을 부르고 draft 실행으로 남긴다. 지시 파일도 쓴다.
 func (e *Engine) CreatePlan(ctx context.Context, goal string) (store.Run, []store.TaskRow, error) {
+	return e.CreatePlanFor(ctx, goal, goal)
+}
+
+// CreatePlanFor는 brief로 계획하고 실행 목록에는 goal로 남긴다(단계처럼 정찰벌에게 줄 글이 길 때).
+func (e *Engine) CreatePlanFor(ctx context.Context, goal, brief string) (store.Run, []store.TaskRow, error) {
 	goal = strings.TrimSpace(goal)
 	if goal == "" {
 		return store.Run{}, nil, errors.New("goal is empty")
 	}
 	planStart := time.Now().UnixMilli()
-	draft, err := e.judge.Plan(ctx, goal, repoSummary(e.cfg.Root), repoRules(e.cfg.Root))
+	draft, err := e.judge.Plan(ctx, strings.TrimSpace(brief), repoSummary(e.cfg.Root), repoRules(e.cfg.Root))
 	if err != nil {
 		return store.Run{}, nil, fmt.Errorf("plan: %w", err)
 	}
@@ -368,6 +392,12 @@ func (e *Engine) CreatePlan(ctx context.Context, goal string) (store.Run, []stor
 
 // AcceptPlan은 draft 실행을 확정한다(queued). 이미 확정됐으면 그대로 둔다(멱등).
 func (e *Engine) AcceptPlan(ctx context.Context, runID int64) (store.Run, error) {
+	return e.AcceptWithPolicy(ctx, runID, e.cfg.AutoMergeChecked)
+}
+
+// AcceptWithPolicy는 최초 계획 확정과 병합 정책 저장을 같은 트랜잭션으로 처리한다.
+// 중복된 시작 요청이나 일시 정지 후 재개로는 이미 고른 정책을 바꾸지 않는다.
+func (e *Engine) AcceptWithPolicy(ctx context.Context, runID int64, auto bool) (store.Run, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	run, err := e.st.Run(ctx, runID)
@@ -383,7 +413,7 @@ func (e *Engine) AcceptPlan(ctx context.Context, runID int64) (store.Run, error)
 			return run, err
 		}
 	}
-	err = e.st.SetRun(ctx, runID, []string{"draft"}, "queued", nil, nil)
+	err = e.st.SetRun(ctx, runID, []string{"draft"}, "queued", map[string]any{"auto_merge": auto}, map[string]any{"auto_merge": auto})
 	if err != nil && !errors.Is(err, store.ErrStale) {
 		return store.Run{}, err
 	}
@@ -545,6 +575,11 @@ func readFileLimit(path string, max int) string {
 }
 
 // ---- 저장소 개요(계획 입력) ----
+
+// Overview는 정찰벌에게 주는 것과 같은 저장소 개요와 규칙이다.
+func (e *Engine) Overview() (summary, rules string) {
+	return repoSummary(e.cfg.Root), repoRules(e.cfg.Root)
+}
 
 func repoSummary(root string) string {
 	var b strings.Builder

@@ -86,7 +86,7 @@ dd { font-family: var(--font-mono); }
 .monitor { border-top: 1px solid var(--line); }
 .monitor header { height: 34px; font-size: 12px; gap: 16px; white-space: nowrap; color: var(--muted); }
 .monitor-title { display: inline-flex; align-items: center; gap: 6px; color: var(--text); }
-.monitor #recipient { width: clamp(150px, 18vw, 300px); height: 26px; font-size: 12px; }
+.monitor #recipient { width: clamp(150px, 18vw, 300px); height: 26px; padding-block: 0; font-size: 12px; }
 #watching { color: var(--wax); min-width: 0; }
 .filter { margin-left: auto; cursor: pointer; }
 .monitor header #open-terminal { padding: 2px 10px; }
@@ -175,6 +175,11 @@ dialog.wide { width: min(720px, 92vw); }
 #blocked-msg { font: 12px/1.6 var(--font-mono); background: var(--base); border: 1px solid var(--line); padding: 10px 12px; max-height: 30vh; overflow: auto; white-space: pre-wrap; }
 #blocked-yes:enabled { background: var(--scout); border-color: var(--scout); color: #0e1414; font-weight: 600; }
 #blocked-yes kbd, #approval-approve kbd { color: inherit; background: transparent; border-color: currentColor; }
+#resume-body { padding:16px 20px; display:grid; gap:10px; overflow-wrap:anywhere }
+#resume-body .hint { padding:0; text-align:left }
+#resume-list { margin:0; padding-left:20px; max-height:30vh; overflow:auto }
+#resume-error { white-space:pre-wrap }
+#resume-error:empty { display:none }
 #approval-dialog { width: min(500px, 90vw); }
 #approval-body { padding: 16px 20px; display: grid; gap: 10px; overflow-wrap: anywhere; min-width: 0; }
 #approval-body > * { margin: 0; }
@@ -201,7 +206,7 @@ dialog.wide { width: min(720px, 92vw); }
 #start-session:enabled, #folder-git-init:enabled { background: var(--scout); border-color: var(--scout); color: #0e1414; font-weight: 600; }
 .start-actions { display: flex; gap: 8px; justify-content: center; margin: 10px 0; }
 .start-actions button { padding: 8px 16px; }
-#open-folder { padding: 4px 10px; }
+#open-folder { padding: 4px 10px; height: 28px; }
 .monitor header #close-session { padding: 2px 10px; }
 .filter-plain { cursor: pointer; font-size: 12px; }
 /* 프로젝트 선택 상자 오른쪽에 붙인 ✕ */
@@ -210,3 +215,121 @@ dialog.wide { width: min(720px, 92vw); }
 #remove-project { height: 28px; padding: 0 9px; margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; color: var(--muted); }
 #remove-project:enabled:hover { color: #ff8a7a; border-color: #ff8a7a; }
 #remove-confirm:enabled { background: #ff8a7a; border-color: #ff8a7a; color: #1a0e0c; font-weight: 600; }
+
+#plan-policy { flex:none; padding:12px 20px; border-top:1px solid var(--line); background:var(--surface) }
+#plan-policy label {display:flex;align-items:center;gap:7px;font-size:14px;color:var(--wax);cursor:pointer}
+#policy-info {display:block;margin:4px 0 0 24px;color:var(--muted);font-size:12px}
+#proposal textarea.check-cmd {min-height:40px;font:13px/1.5 Menlo,monospace;color:var(--scout)}
+#run-meter {margin:0 12px 9px;font-size:12px;color:var(--wax)}
+#run-meter>div {display:flex;align-items:center;justify-content:space-between;gap:4px}
+#run-meter button {padding:2px 6px;color:var(--honey);font-size:12px}
+#run-bar {display:block;width:100%;height:6px;appearance:none;margin:7px 0 0;border:none}
+#run-bar::-webkit-progress-bar {background:var(--raised);border-radius:5px;overflow:hidden}
+#run-bar::-webkit-progress-value {background:var(--green);transition:width .25s}
+
+.skill-share table { width:100%; border-collapse:collapse; font-size:12px }
+.skill-share th, .skill-share td { padding:5px 6px; border-bottom:1px solid var(--line); text-align:left; font-weight:400 }
+.skill-share tr:first-child th { color:var(--muted) }
+.skill-share td { width:76px }
+.skill-share td[data-state=none] { color:var(--muted); opacity:.6 }
+.skill-share td[data-state=shared] { color:var(--green) }
+.skill-share ul { margin:8px 0 0; padding:0; list-style:none; font-size:12px; line-height:1.7; max-height:180px; overflow:auto }
+.skill-share li[data-action=remove] { color:var(--red) }
+.skill-share li[data-action=keep] { color:var(--muted) }
+#settings-body .skill-share > [role=status] { margin:8px 0; color:var(--scout) }
+.skill-buttons { display:flex; gap:6px }
+
+#setup[data-attention=true] { color:var(--honey); border-color:var(--honey) }
+#setup-list { margin:0; padding:6px 20px; list-style:none; max-height:56vh; overflow:auto }
+#setup-list li { padding:11px 0; border-bottom:1px solid var(--line) }
+#setup-list li:last-child { border-bottom:0 }
+#setup-list label { display:flex; align-items:center; gap:8px }
+#setup-list label small { color:var(--muted); font-size:12px }
+#setup-list label span { margin-left:auto; font-size:13px; color:var(--honey) }
+#setup-list li[data-state=ok] label span { color:var(--green) }
+#setup-list p { margin:5px 0 0; font-size:12px; line-height:1.5; color:var(--muted) }
+#setup-list code { display:block; margin-top:7px; padding:7px 9px; border-radius:5px; background:var(--raised); font:12px/1.5 Menlo,Consolas,monospace; color:var(--scout); overflow-wrap:anywhere; user-select:text }
+#setup-list button { margin-top:7px }
+#setup-error { margin:0 20px; white-space:pre-wrap }
+#setup-dialog footer { gap:8px; align-items:center }
+#setup-status { margin:0 auto 0 0; font-size:12px; color:var(--scout) }
+#setup-apply:enabled { background:var(--scout); border-color:var(--scout); color:#0e1414; font-weight:600 }
+
+#talk { height: 38px; padding: 0 12px; white-space: nowrap }
+#chat-body { padding:14px 20px; display:flex; flex-direction:column; gap:12px }
+#chat-log { height:30vh; overflow:auto; display:flex; flex-direction:column; gap:8px }
+#chat-log > * { flex:none; margin:0; padding:8px 12px; max-width:82%; border-radius:6px; overflow-wrap:anywhere; line-height:1.6; user-select:text; background:var(--raised); align-self:flex-start }
+#chat-log > p { white-space:pre-wrap }
+#chat-log [data-role=assistant] {
+  & > :first-child { margin-top:0 }
+  & :is(h1,h2,h3,h4,h5,h6) { margin-block-end:0; color:var(--wax); font-size:15px }
+  & h1 { font-size:19px }
+  & h2 { font-size:17px }
+  & :is(ul,ol) { margin-block-end:0; padding-left:1.5em }
+  & li :is(ul,ol) { margin-block:0 }
+  & li::marker { color:var(--honey) }
+  & blockquote { margin-inline:0; margin-block-end:0; border-left:3px solid var(--line); padding-left:10px; color:var(--wax) }
+  & a { color:var(--scout); text-decoration:underline; cursor:pointer }
+  & code { background:var(--base); color:var(--honey); padding:2px 4px; border-radius:4px; font-size:13px }
+  & pre, & table { display:block; max-width:100%; overflow-x:auto; background:var(--base); border-radius:5px }
+  & pre { padding:10px; white-space:pre }
+  & pre code { padding:0; color:inherit }
+  & table { border-collapse:collapse; white-space:nowrap }
+  & :is(th,td) { border:1px solid var(--line); padding:4px 8px }
+  & th { color:var(--wax) }
+  & > * + * { margin-top:8px }
+}
+#chat-log p[data-role=user] { align-self:flex-end; border:1px solid var(--line); background:transparent }
+#chat-log p.hint { background:none; padding:0; max-width:none }
+#chat-line { display:flex; gap:8px; align-items:stretch }
+#chat-line textarea { flex:1; resize:none }
+#chat-draft label { display:block; margin-bottom:6px }
+#chat-draft textarea { width:100%; box-sizing:border-box; resize:vertical }
+#chat-error { margin:0; white-space:pre-wrap }
+#chat-error:empty { display:none }
+#chat-dialog footer { gap:8px; align-items:center }
+#chat-status { margin:0 auto 0 0; font-size:12px; color:var(--scout) }
+
+#goals-dialog header select { margin-left:auto; max-width:50% }
+#goals-body { padding:14px 20px; max-height:60vh; overflow:auto; display:flex; flex-direction:column; gap:10px }
+#goals-body > * { flex:none }
+#goals-body ol { margin:0; padding:0; list-style:none; display:grid; gap:10px }
+#goals-body li { padding:11px 13px; border:1px solid var(--line); border-radius:8px; display:grid; gap:7px; min-width:0 }
+#goals-body li[data-state=done] { opacity:.75 }
+#goals-body li[data-state=landed] { border-color:var(--honey) }
+#goals-body p { font-size:13px; line-height:1.6; overflow-wrap:anywhere }
+#goals-body .hint { padding:4px 0; text-align:left }
+#goals-body textarea, #goals-body > input { width:100% }
+#goals-body textarea { resize:vertical }
+.goal-head { display:grid; gap:6px }
+.goal-head h3 { margin:0; font-size:16px }
+.goal-head progress { appearance:none; -webkit-appearance:none; width:100%; height:8px; border:0; border-radius:4px; background:var(--line); overflow:hidden }
+.goal-head progress::-webkit-progress-bar { background:var(--line) }
+.goal-head progress::-webkit-progress-value { background:var(--honey) }
+.goal-summary, .stage-when { color:var(--muted) }
+.goal-draft { color:var(--honey) }
+.goal-docs, .stage-actions, .stage-deps, .stage-top { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+.stage-top { flex-wrap:nowrap }
+.stage-top strong { overflow-wrap:anywhere }
+.stage-top input { flex:1 }
+.stage-top span { margin-left:auto; flex:none; font-size:12px; color:var(--wax) }
+#goals-body li[data-state=done] .stage-top span { color:var(--green) }
+.stage-run { justify-content:flex-start; font-size:12px; font-weight:400; justify-self:start }
+.stage-actions { justify-content:flex-end }
+.stage-deps label { gap:4px; font-size:13px }
+#goals-status, #goals-error { margin:0 20px 8px; font-size:13px; white-space:pre-wrap }
+#goals-status { color:var(--scout) }
+#goals-status:empty, #goals-error:empty { display:none }
+.goal-summary { white-space:pre-wrap }
+/* 좁은 창에서는 연결 상태를 점으로만 보여 위쪽 막대가 겹치지 않게 한다. */
+@media (max-width: 960px) {
+  .hud { gap:7px }
+  .hud > button { padding-inline:8px; flex:none }
+  #hc { font-size:0; gap:0; flex:none }
+  .gauges { gap:7px }
+}
+@media (max-width: 900px) {
+  .gauges div { grid-template-columns:auto; gap:0 }
+  .gauges div::after { display:none }
+  .hud .project { width:104px }
+}

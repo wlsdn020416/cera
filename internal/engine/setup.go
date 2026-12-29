@@ -39,7 +39,9 @@ func (s WorktreeSetup) hash() string {
 // cleanLink는 links 항목을 프로젝트 안의 상대 경로로 확인한다.
 func cleanLink(p string) (string, error) {
 	c := filepath.Clean(filepath.FromSlash(p))
-	if c == "." || filepath.IsAbs(c) || strings.HasPrefix(c, string(filepath.Separator)) || filepath.VolumeName(c) != "" || c == ".." || strings.HasPrefix(c, ".."+string(filepath.Separator)) {
+	// 다른 OS에서 작성한 설정도 드라이브 경로로 연결하지 않는다.
+	drive := len(c) >= 2 && c[1] == ':' && (c[0] >= 'A' && c[0] <= 'Z' || c[0] >= 'a' && c[0] <= 'z')
+	if drive || c == "." || filepath.IsAbs(c) || strings.HasPrefix(c, string(filepath.Separator)) || filepath.VolumeName(c) != "" || c == ".." || strings.HasPrefix(c, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("worktree.links %q: 프로젝트 안의 상대 경로여야 합니다", p)
 	}
 	if first := strings.Split(c, string(filepath.Separator))[0]; first == ".git" || first == ".cera" {

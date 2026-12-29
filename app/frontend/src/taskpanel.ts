@@ -22,13 +22,13 @@ function payload(raw: unknown) {
 function review(events: store.Event[]) {
   const section = element('section')
   section.append(element('h3', '리뷰 결과'))
-  const last = events.filter(e => e.type === 'task.waiting_user').pop()
+  const last = events.filter(e => e.type === 'task.waiting_user' || (e.type === 'task.merging' && payload(e.data).auto_merge === true)).pop()
   if (!last) {
     section.append(element('small', '아직 리뷰 결과가 없습니다.'))
     return section
   }
   const { verdict, summary, findings } = payload(last.data)
-  if (verdict) section.append(element('strong', String(verdict)))
+  if (verdict) section.append(element('strong', last.type === 'task.merging' ? '리뷰 통과 · 조건부 자동 병합' : String(verdict)))
   if (summary) section.append(element('p', String(summary)))
   if (Array.isArray(findings)) for (const finding of findings) {
     const { severity, file, line, reason } = payload(finding)
@@ -92,7 +92,7 @@ export function taskPanel(changed: (project: string, task?: store.TaskRow) => vo
   const approve = byId<HTMLButtonElement>('approve')
   const reject = byId<HTMLButtonElement>('reject')
   const retry = byId<HTMLButtonElement>('retry-task')
-  const canRetry = (state: string) => state === 'failed' || state === 'send_failed' || state === 'timed_out'
+  const canRetry = ({ state, reported_block }: store.TaskRow) => state === 'failed' || state === 'send_failed' || state === 'timed_out' || state === 'interrupted' || !!reported_block
   const comment = byId<HTMLInputElement>('comment')
   const cancel = byId<HTMLButtonElement>('cancel')
   const error = byId('decision-error')
@@ -109,10 +109,11 @@ export function taskPanel(changed: (project: string, task?: store.TaskRow) => vo
   let ready = false
 
   function controls() {
-    const again = !!task && canRetry(task.state)
+    const again = !!task && canRetry(task)
     byId('decision').hidden = !task || !(canDecide(task.state) || again)
     approve.hidden = reject.hidden = again
     retry.hidden = !again
+    retry.textContent = task?.state === 'interrupted' ? '▶ 이어서 하기' : '↻ 다시 시도'
     approve.disabled = reject.disabled = retry.disabled = busy || !ready
     comment.readOnly = cancel.disabled = busy
   }
@@ -153,7 +154,7 @@ export function taskPanel(changed: (project: string, task?: store.TaskRow) => vo
   async function again() {
     const current = task
     const path = project
-    if (!ready || busy || !current || !canRetry(current.state)) return
+    if (!ready || busy || !current || !canRetry(current)) return
     busy = true
     controls()
     error.textContent = ''

@@ -17,10 +17,11 @@ type RunView struct {
 }
 
 type projectParams struct {
-	Project string `json:"project"`
-	Run     int64  `json:"run"`
-	Task    int64  `json:"task"`
-	Key     string `json:"key"`
+	AutoMerge *bool  `json:"auto_merge,omitempty"`
+	Project   string `json:"project"`
+	Run       int64  `json:"run"`
+	Task      int64  `json:"task"`
+	Key       string `json:"key"`
 }
 
 func storeErr(err error) error {
@@ -68,11 +69,15 @@ func (d *Daemon) withEngine(fn func(ctx context.Context, e *engine.Engine, st *s
 }
 
 func (d *Daemon) engineRoutes(s *api.Server) {
-	// plan.create {project, goal, key}: 계획 판단(수십 초 걸릴 수 있다) → draft 실행
+	d.chatRoutes(s)
+	d.goalRoutes(s)
+
+	// plan.create {project, goal, key, chat}: 계획 판단(수십 초 걸릴 수 있다) → draft 실행
 	s.Handle("plan.create", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
 		var in struct {
 			Goal string `json:"goal"`
 			Key  string `json:"key"`
+			Chat string `json:"chat"` // 목표를 다듬은 대화 ID(선택)
 		}
 		if err := decode(p, &in); err != nil {
 			return nil, err
@@ -88,6 +93,9 @@ func (d *Daemon) engineRoutes(s *api.Server) {
 		run, _, err := e.CreatePlan(ctx, in.Goal)
 		if err != nil {
 			return nil, api.Errorf("plan_failed", "%v", err)
+		}
+		if err := st.ClaimChat(ctx, run.ID, in.Chat); err != nil {
+			d.log.Printf("run %d: chat usage: %v", run.ID, err)
 		}
 		v, err := d.runView(ctx, e, st, run.ID)
 		if err == nil && in.Key != "" {
@@ -127,27 +135,37 @@ func (d *Daemon) engineRoutes(s *api.Server) {
 		return in.Concurrency, nil
 	}))
 
-	runOp := func(op func(context.Context, *engine.Engine, int64) (store.Run, error)) api.Handler {
+	runOp := func(op func(context.Context, *engine.Engine, int64, *bool) (store.Run, error)) api.Handler {
 		return d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {
 			var in projectParams
 			_ = decode(p, &in)
 			if in.Run == 0 {
 				return nil, api.Errorf("bad_params", "run is required")
 			}
-			if _, err := op(ctx, e, in.Run); err != nil {
+			if _, err := op(ctx, e, in.Run, in.AutoMerge); err != nil {
 				return nil, api.Errorf("run_failed", "%v", storeErr(err))
 			}
 			return d.runView(ctx, e, st, in.Run)
 		})
 	}
-	s.Handle("plan.accept", runOp(func(ctx context.Context, e *engine.Engine, id int64) (store.Run, error) { return e.AcceptPlan(ctx, id) }))
-	s.Handle("run.start", runOp(func(ctx context.Context, e *engine.Engine, id int64) (store.Run, error) {
-		if _, err := e.AcceptPlan(ctx, id); err != nil { // 확정 안 된 계획이면 함께 확정
+	s.Handle("plan.accept", runOp(func(ctx context.Context, e *engine.Engine, id int64, auto *bool) (store.Run, error) {
+		return e.AcceptPlan(ctx, id)
+	}))
+	s.Handle("run.start", runOp(func(ctx context.Context, e *engine.Engine, id int64, auto *bool) (store.Run, error) {
+		var err error
+		if auto == nil {
+			_, err = e.AcceptPlan(ctx, id)
+		} else {
+			_, err = e.AcceptWithPolicy(ctx, id, *auto)
+		}
+		if err != nil {
 			return store.Run{}, err
 		}
 		return e.StartRun(ctx, id)
 	}))
-	s.Handle("run.stop", runOp(func(ctx context.Context, e *engine.Engine, id int64) (store.Run, error) { return e.StopRun(ctx, id) }))
+	s.Handle("run.stop", runOp(func(ctx context.Context, e *engine.Engine, id int64, auto *bool) (store.Run, error) {
+		return e.StopRun(ctx, id)
+	}))
 
 	// run.list {project}: 최근 실행과 작업
 	s.Handle("run.list", d.withEngine(func(ctx context.Context, e *engine.Engine, st *store.Store, p json.RawMessage) (any, error) {

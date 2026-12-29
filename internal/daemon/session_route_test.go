@@ -2,11 +2,17 @@ package daemon
 
 import (
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestSessionArgv(t *testing.T) {
+	shell := "powershell.exe -NoLogo"
+	if runtime.GOOS != "windows" {
+		t.Setenv("SHELL", "/bin/sh")
+		shell = "/bin/sh -l"
+	}
 	cases := []struct {
 		in   SessionSpec
 		want string
@@ -14,7 +20,7 @@ func TestSessionArgv(t *testing.T) {
 		{SessionSpec{Agent: "claude"}, "claude"},
 		{SessionSpec{Agent: "claude", Model: "opus", Effort: "high", Permission: "auto", Prompt: "안녕\n하세요"}, "claude --model opus --effort high --permission-mode auto 안녕 하세요"},
 		{SessionSpec{Agent: "codex", Model: "gpt-5.5", Effort: "max"}, `codex --no-daemon -m gpt-5.5 -c model_reasoning_effort="xhigh"`},
-		{SessionSpec{Agent: "shell"}, "powershell.exe -NoLogo"},
+		{SessionSpec{Agent: "shell"}, shell},
 	}
 	for _, c := range cases {
 		got, err := sessionArgv(c.in)

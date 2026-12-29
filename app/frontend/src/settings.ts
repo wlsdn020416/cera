@@ -2,6 +2,7 @@ import { Concurrency, SaveWorkerSettings, SetConcurrency, WorkerSettings } from 
 import type { claudeinv, engine } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import { notifyEnabled, setNotifyEnabled } from './notify'
+import { skillsSection } from './skills'
 import { byId, element } from './ui'
 
 // 작업자 설정창: auto mode, 도구, 스킬·플러그인·MCP를 체크박스로 켜고 끈다.
@@ -54,6 +55,15 @@ export function settingsDialog() {
       notifyBox.disabled = false
     }
   }
+
+  // 동기화로 Claude 스킬이 늘거나 줄면 '내 스킬'만 새로 그린다. 저장하지 않은 선택은 그대로 둔다.
+  const skillBox = skillsSection(async () => {
+    const request = opened
+    try {
+      const view = await WorkerSettings(path, false)
+      if (request === opened && current && !busy) render({ ...view, settings: { ...collect(), known_connectors: view.settings.known_connectors } as engine.WorkerSettings })
+    } catch { /* 설정창을 다시 열면 읽는다 */ }
+  })
 
   function showCount(value?: number) {
     saved = value
@@ -146,6 +156,7 @@ export function settingsDialog() {
         check('bundled_skills', '1', 'Claude Code 기본 스킬', ws.bundled_skills, '코드 리뷰, 간소화 등 Claude Code에 들어 있는 스킬.'),
       ]),
       group('내 스킬', '~/.claude/skills와 프로젝트 .claude/skills', mine.map(s => check('skills', s.name, s.name, has(ws.skills, s.name), short(s.description), s.description))),
+      skillBox.box,
       group('claude.ai 스킬', 'claude.ai 계정에서 동기화된 스킬', synced.map(s => {
         const name = s.name.replace(/^anthropic-skills:/, '')
         return check('skills', s.name, name, has(ws.skills, s.name), short(s.description), s.description)
@@ -198,6 +209,7 @@ export function settingsDialog() {
     dialog.showModal()
     void loadCount()
     void load(false)
+    skillBox.load()
   }
   refresh.onclick = () => void load(true)
   dialog.oncancel = e => { if (busy) e.preventDefault() }

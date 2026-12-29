@@ -1,4 +1,4 @@
-import { EditPlan, Plan, Runs, StartRun } from '../wailsjs/go/main/App'
+import { EditPlan, Plan, PlanStage, Runs, StartPlannedRun } from '../wailsjs/go/main/App'
 import { engine, type daemon } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import { planCard, type PlanCard } from './plancard'
@@ -20,10 +20,15 @@ export function planner(
   const flight = dialog.querySelector<HTMLElement>('.flight')!
   const progress = byId('progress')
   const error = byId('plan-error')
+  const auto = byId<HTMLInputElement>('auto-merge')
+  const policy = byId('plan-policy')
+  const info = byId('policy-info')
   const proposal = byId('proposal')
   const list = element('ol')
   let project = ''
   let path = ''
+  let stage = 0 // 큰 목표의 단계를 계획하는 중이면 그 ID
+  let chat = '' // 목표를 다듬은 대화 ID(사용량을 실행에 붙인다)
   let draft: daemon.RunView | undefined
   let cards: PlanCard[] = []
   let busy = false
@@ -35,17 +40,27 @@ export function planner(
 
   function render() {
     close.disabled = busy
-    goal.readOnly = busy || !!draft
+    goal.readOnly = busy || !!draft || !!stage
     submit.textContent = draft ? '이대로 실행' : '계획 세우기'
     submit.disabled = busy || !goal.value.trim() || !project || project !== path ||
       (!!draft && !['draft', 'queued', 'paused'].includes(draft.state))
     planning(busy && !draft)
     flight.hidden = !busy || !!draft
     const locked = busy || !draft || !editable(draft) || project !== path
+    policy.hidden = !draft
+    auto.disabled = locked
+    if (draft && !editable(draft)) auto.checked = draft.auto_merge
+    const candidates = draft?.tasks.filter(t => t.check?.trim() && t.scope?.length).length ?? 0
+    info.textContent = auto.checked
+      ? '후보 ' + candidates + '/' + cards.length + '개 · 범위 밖 변경과 리뷰 지적은 직접 확인합니다. 최종 병합은 별도입니다.'
+      : '작업별 변경 내역을 직접 확인하고 승인합니다.'
     for (const card of cards) card.lock(locked)
   }
 
-  function open(text = '', run?: daemon.RunView) {
+  function open(text = '', run?: daemon.RunView, from = '', of = 0) {
+    chat = from
+    stage = of
+    auto.checked = false
     draft = undefined
     cards = []
     path = project
@@ -144,7 +159,7 @@ export function planner(
     progress.textContent = '정찰벌이 계획을 세우고 있습니다. 수십 초 정도 걸릴 수 있습니다.'
     render()
     try {
-      const run = await Plan(path, goal.value.trim(), crypto.randomUUID())
+      const run = stage ? await PlanStage(path, stage, crypto.randomUUID()) : await Plan(path, goal.value.trim(), crypto.randomUUID(), chat)
       adopt(run, true)
       useRun(path, run)
     } catch (e) {
@@ -163,7 +178,7 @@ export function planner(
     try {
       if (!await flush()) return
       progress.textContent = '실행을 시작하는 중…'
-      useRun(path, await StartRun(path, draft!.id))
+      useRun(path, await StartPlannedRun(path, draft!.id, auto.checked))
       dialog.close()
     } catch (e) {
       const latest = await reload(draft!)
@@ -197,6 +212,7 @@ export function planner(
     button.addEventListener('focus', () => { seen = failures })
   }
 
+  auto.onchange = render
   goal.oninput = render
   dialog.oncancel = e => {
     e.preventDefault()
@@ -216,9 +232,9 @@ export function planner(
       render()
     },
     // 아래 입력창에서 맡긴 일: 정찰벌 창을 열고 바로 계획을 세운다.
-    start(text: string) {
+    start(text: string, from = '', of = 0) {
       if (!project || busy || saving || dialog.open) return false
-      open(text)
+      open(text, undefined, from, of)
       submit.click()
       return true
     },

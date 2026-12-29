@@ -25,6 +25,7 @@ func (s *Store) JudgmentOutput(ctx context.Context, kind, hash string) (path, mo
 type Judgment struct {
 	RunID, DurationMS                    int64
 	Kind, InputHash, Model, Verdict      string
+	Chat                                 string // 목표 대화 ID(kind=chat)
 	Input, CacheWrite, CacheRead, Output int64
 	CostUSD                              *float64
 	Measured                             bool
@@ -43,9 +44,9 @@ func (s *Store) SaveJudgment(ctx context.Context, dir string, j Judgment, input,
 	}
 	defer tx.Rollback()
 	res, err := tx.ExecContext(ctx, `INSERT INTO judgments
-		(run_id,ms,kind,input_hash,model,input_path,output_path,verdict,duration_ms)
-		VALUES(?,?,?,?,?,'','',NULLIF(?,''),?)`,
-		j.RunID, nowMs(), j.Kind, j.InputHash, j.Model, j.Verdict, j.DurationMS)
+		(run_id,ms,kind,input_hash,model,input_path,output_path,verdict,duration_ms,chat)
+		VALUES(?,?,?,?,?,'','',NULLIF(?,''),?,?)`,
+		j.RunID, nowMs(), j.Kind, j.InputHash, j.Model, j.Verdict, j.DurationMS, j.Chat)
 	if err != nil {
 		return err
 	}

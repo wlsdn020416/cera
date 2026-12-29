@@ -36,13 +36,20 @@ type Terminal struct {
 	Agent    string            `json:"agent"`
 	State    string            `json:"state"` // live, finished
 	Status   *Status           `json:"status"`
-	Turn     uint64            `json:"turn"`
+	StatusMs int64             `json:"status_ms"` // 지금 상태가 된 시각
+	Turn     uint64            `json:"turn"`      // 상태가 working에서 벗어날 때마다 오른다
 	Cwd      string            `json:"cwd"`
 	Labels   map[string]string `json:"labels"`
 	Cols     int               `json:"cols"`
 	Rows     int               `json:"rows"`
 	Parent   string            `json:"parent"`
 	ExitCode *int              `json:"exit_code"`
+	Reason   string            `json:"reason"` // 끝난 이유(exited, killed, stopped_by_restart …)
+}
+
+// Lost는 프로그램이 스스로 끝난 게 아니라 재부팅·hc 종료로 사라졌는지다.
+func (t Terminal) Lost() bool {
+	return t.State != "live" && slices.Contains([]string{"server_stop", "host_shutdown", "holder_lost", "stopped_by_restart", "signaled"}, t.Reason)
 }
 
 // StatusWord는 상태 단어를 돌려준다(보고가 없으면 "").
