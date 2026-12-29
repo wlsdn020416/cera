@@ -2,6 +2,7 @@ import { EditPlan, Runs, StartRun, StartRunOnBranch } from '../wailsjs/go/main/A
 import { engine, type daemon } from '../wailsjs/go/models'
 import type { BranchPicks } from './branch'
 import { errorText } from './bridge'
+import { say, WordsError, type Words } from './i18n'
 import { planCard, type PlanCard } from './plancard'
 import { popup } from './popup'
 import { byId, element } from './ui'
@@ -56,9 +57,8 @@ export function planner(
     if (draft) branch.draw(path, draft, locked)
     if (draft && !editable(draft)) auto.checked = draft.auto_merge
     const candidates = draft?.tasks.filter(t => t.check?.trim() && t.scope?.length).length ?? 0
-    info.textContent = auto.checked
-      ? '대상 ' + candidates + '/' + cards.length + '개 · 범위 밖 변경과 리뷰 지적은 직접 확인합니다. 최종 병합은 별도입니다.'
-      : '작업마다 직접 승인합니다.'
+    const count = cards.length
+    say(info, auto.checked ? m => m.plan.policyAuto(candidates, count) : m => m.plan.policyManual)
     for (const card of cards) card.lock(locked)
   }
 
@@ -69,7 +69,8 @@ export function planner(
     cards = []
     path = project
     goal.value = run.goal
-    progress.textContent = error.textContent = ''
+    say(progress, '')
+    say(error, '')
     proposal.replaceChildren()
     adopt(run, true)
   }
@@ -91,8 +92,7 @@ export function planner(
     if (cards.length !== known.length || cards.some((c, i) => c !== known[i])) list.replaceChildren(...cards.map(c => c.node))
     for (const card of cards) card.update(run.tasks, force || !known.includes(card))
     if (!list.isConnected) proposal.replaceChildren(element('p', run.summary), list)
-    progress.textContent = editable(run) ? '고치면 바로 저장되고, 닫으면 초안으로 남습니다.'
-      : '확정된 계획은 고칠 수 없습니다.'
+    say(progress, editable(run) ? m => m.plan.autosave : m => m.plan.confirmed)
     render()
   }
 
@@ -107,13 +107,13 @@ export function planner(
 
   async function send(edit: engine.PlanEdit, settle = () => {}, force = false) {
     const run = draft!
-    error.textContent = ''
-    progress.textContent = '저장하는 중…'
+    say(error, '')
+    say(progress, m => m.saving)
     try {
       const result = await EditPlan(path, run.id, edit)
       settle()
       adopt(result, force)
-      progress.textContent = '저장했습니다.'
+      say(progress, m => m.plan.saved)
       edited(path, result)
       return true
     } catch (e) {
@@ -122,8 +122,9 @@ export function planner(
       adopt(latest)
       if (latest !== run) edited(path, latest)
       failures++
-      error.textContent = '저장하지 못해 저장된 계획으로 되돌렸습니다 · ' + errorText(e)
-      if (!pop.isOpen()) window.dispatchEvent(new CustomEvent('cera:notice', { detail: '계획 저장 실패 · ' + errorText(e) }))
+      say(error, m => m.plan.reverted(errorText(e)))
+      const detail: Words = m => m.plan.unsaved(errorText(e))
+      if (!pop.isOpen()) window.dispatchEvent(new CustomEvent('cera:notice', { detail }))
       return false
     }
   }
@@ -171,18 +172,18 @@ export function planner(
   async function startRun() {
     const start = starter(path, draft!, auto.checked)
     busy = true
-    error.textContent = ''
+    say(error, '')
     render()
     try {
       if (!await flush()) return
-      progress.textContent = '실행을 시작하는 중…'
+      say(progress, m => m.plan.starting)
       useRun(path, await start())
       pop.close()
     } catch (e) {
       const latest = await reload(draft!)
       adopt(latest)
       edited(path, latest)
-      error.textContent = errorText(e)
+      say(error, () => errorText(e))
     } finally {
       busy = false
       render()
@@ -201,13 +202,13 @@ export function planner(
 
   // 창을 열지 않고 카드에서 바로 실행한다. 닫으며 시작한 저장이 남아 있으면 끝난 뒤에 실행한다.
   async function launch(run: daemon.RunView) {
-    if (busy) throw new Error('다른 처리가 끝난 뒤 다시 눌러 주세요.')
+    if (busy) throw new WordsError(m => m.busy)
     const from = project
     const start = starter(from, run, !!autos.get(from + '|' + run.id))
     busy = true
     render()
     try {
-      if (draft && !await flush()) throw new Error('계획을 저장하지 못해 실행하지 않았습니다. 계획을 확인하고 다시 실행하세요.')
+      if (draft && !await flush()) throw new WordsError(m => m.plan.notRun)
       useRun(from, await start())
     } finally {
       busy = false
@@ -251,7 +252,7 @@ export function planner(
       if (!latest || JSON.stringify(latest) === JSON.stringify(draft)) return
       const lost = !editable(latest) && cards.some(c => c.dirty())
       adopt(latest)
-      if (lost) error.textContent = '계획이 이미 확정되어 저장하지 못한 편집을 되돌렸습니다.'
+      if (lost) say(error, m => m.plan.lost)
     },
     launch,
     /** 고른 브랜치나 브랜치 목록이 바뀌었으면 다시 그린다. */

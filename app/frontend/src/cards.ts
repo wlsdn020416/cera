@@ -1,12 +1,13 @@
 import type { BranchPicks } from './branch'
 import { errorText } from './bridge'
-import { isFinished, targetBranch, type Action, type CardModel } from './state'
+import { say, type Words } from './i18n'
+import { isFinished, landLabel, targetBranch, type Action, type CardModel } from './state'
 import { arrange, branchButton, element } from './ui'
 
 /** 대화에 놓는 카드. live면 아직 할 일이 있고, done이면 끝난 실행의 결과만 남은 카드다. */
 export interface Placed { id: string, node: HTMLElement, live: boolean, done?: boolean }
 
-interface View { node: HTMLElement, model: CardModel, busy: boolean, error: string, draw(): void }
+interface View { node: HTMLElement, model: CardModel, busy: boolean, error: Words | '', draw(): void }
 
 // 실행과 작업 카드: 제목 한 줄, 상태 한 줄, 버튼. 버튼이 하는 일은 act가 정하고 실패는 카드에 보인다.
 // 실행 카드에는 합칠 브랜치도 보이고, 초안이면 그 자리에서 고른다.
@@ -38,7 +39,7 @@ export function cardViews(act: (card: CardModel, action: Action) => Promise<void
         if (work) draw() // 팝업만 여는 버튼은 끄지 않아야 닫은 뒤 초점이 돌아온다
         await work
       } catch (e) {
-        view.error = errorText(e)
+        view.error = () => errorText(e)
       } finally {
         view.busy = false
         draw()
@@ -49,21 +50,24 @@ export function cardViews(act: (card: CardModel, action: Action) => Promise<void
       const { model } = view
       const active = node.contains(document.activeElement)
       node.dataset.state = model.state
-      title.textContent = title.title = model.title
-      status.textContent = status.title = model.status
+      for (const slot of ['text', 'title'] as const) {
+        say(title, () => model.title, slot)
+        say(status, () => model.status, slot)
+      }
       branch?.draw(project, model.run, view.busy)
-      alert.textContent = view.error
+      say(alert, view.error)
       actions.hidden = !model.actions.length
       // 버튼을 새로 만들지 않아 다시 그려도 초점이 남는다.
-      arrange(actions, model.actions.map(({ name, label, main }) => {
+      arrange(actions, model.actions.map(action => {
+        const { name, main } = action
         let button = buttons.get(name)
         if (!button) {
           buttons.set(name, button = element('button'))
           button.dataset.action = name
           button.onclick = () => void press(name)
         }
-        if (name === 'land') branchButton(button, label, targetBranch(model.run))
-        else button.textContent = label
+        if (name === 'land') branchButton(button, landLabel, targetBranch(model.run))
+        else say(button, () => action.label)
         button.classList.toggle('cyan', !!main)
         button.disabled = view.busy || !ready
         return button

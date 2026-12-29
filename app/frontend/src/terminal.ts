@@ -11,7 +11,7 @@ export function terminalBar() {
   const opener = byId<HTMLButtonElement>('open-terminal')
   const closer = byId<HTMLButtonElement>('close-session')
   let address = ''
-  let label = ''
+  let label = () => '' // 여는 창의 제목. 열 때의 언어로 만든다
 
   // 메인은 팝업에 가려지므로 오류를 두 곳에 모두 보인다.
   async function run(failed: (m: Messages, error: string) => string, action: () => Promise<void>) {
@@ -25,7 +25,7 @@ export function terminalBar() {
       window.dispatchEvent(new CustomEvent('cera:notice', { detail: text }))
     }
   }
-  opener.onclick = () => void run((m, e) => m.terminal.openFailed(e), () => OpenTerminal(address, label))
+  opener.onclick = () => void run((m, e) => m.terminal.openFailed(e), () => OpenTerminal(address, label()))
   closer.onclick = async () => {
     closer.disabled = true
     window.dispatchEvent(new CustomEvent('cera:session-closing', { detail: address }))
@@ -35,11 +35,11 @@ export function terminalBar() {
 
   return {
     // 터미널이 아직 없거나(배정 전) 정리됐으면 note를 보여 준다. session이면 앱에서 연 터미널이라 닫을 수 있다.
-    select(next?: string, name?: string, note?: string, session = false) {
+    select(next?: string, name = () => '', note: Words | '' = '', session = false) {
       if ((next || '') !== address) say(error, '')
       address = next || ''
-      label = name || ''
-      watching.textContent = address ? '' : note || '' // 이름은 바로 위 선택 상자에 보인다
+      label = name
+      say(watching, address ? '' : note) // 이름은 바로 위 선택 상자에 보인다
       opener.disabled = !address
       closer.hidden = !address || !session
     },

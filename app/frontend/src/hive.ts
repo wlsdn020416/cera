@@ -1,4 +1,5 @@
 import type { store } from '../wailsjs/go/models'
+import { say, worded } from './i18n'
 import { bee } from './sprites'
 import { beeMark, beePlace } from './state'
 import { byId, element, statusText } from './ui'
@@ -20,13 +21,15 @@ function mark(task: store.TaskRow) {
   return text ? [element('span', text, 'bubble')] : []
 }
 
+const tip = <T extends HTMLElement>(node: T, task: store.TaskRow) => say(node, () => task.title + ' · ' + statusText(task.state, task.depends_on), 'title')
+
 function cell(task: store.TaskRow | undefined, number: number) {
   const hex = element('div', undefined, 'cell')
   hex.append(element('span', undefined, 'tile'))
   if (!task) return hex
   hex.dataset.state = task.state
   hex.dataset.place = beePlace(task)
-  hex.title = task.title + ' · ' + statusText(task.state, task.depends_on)
+  tip(hex, task)
   // 나는 벌의 빈 칸에는 번호가 보인다. 움직임을 줄인 화면에서는 칸 안의 벌이 대신 보인다.
   hex.append(element('b', String(number)), bee(task.agent), ...mark(task))
   return hex
@@ -40,7 +43,7 @@ function flyer(task: store.TaskRow, number: number) {
   inner.append(body)
   outer.append(inner)
   outer.dataset.task = String(task.id)
-  outer.title = task.title + ' · ' + statusText(task.state, task.depends_on)
+  tip(outer, task)
   outer.style.setProperty('--start', String(-((number * 0.382) % 1)))
   body.append(bee(task.agent), element('b', String(number)))
   return outer
@@ -96,7 +99,7 @@ export function hive(choose: (task: store.TaskRow) => void) {
         if (beePlace(t) === 'fly') {
           // 이미 날던 벌은 가던 길을 이어 간다.
           const kept = flying.find(node => node.isConnected) as HTMLElement | undefined
-          if (kept) kept.title = hex.title
+          if (kept) tip(kept, t)
           else {
             const node = flyer(t, i + 1)
             node.onclick = pick
@@ -111,10 +114,10 @@ export function hive(choose: (task: store.TaskRow) => void) {
           list.append(row)
         }
         row.dataset.state = t.state
-        row.title = hex.title
+        tip(row, t)
         const title = element('span', t.title)
         title.append(element('small', t.agent))
-        row.replaceChildren(element('b', String(i + 1)), title, element('span', statusText(t.state, t.depends_on), 'badge'))
+        row.replaceChildren(element('b', String(i + 1)), title, worded('span', () => statusText(t.state, t.depends_on), 'badge'))
       })
       while (list.children.length > tasks.length) {
         list.lastElementChild!.remove()

@@ -4,7 +4,8 @@ import { chatAnswer } from './chatAnswer'
 import { judge } from '../wailsjs/go/models'
 import { errorText } from './bridge'
 import type { Placed } from './cards'
-import { planningNote, type Order } from './planjobs'
+import { say, worded, type Words } from './i18n'
+import type { Order } from './planjobs'
 import { composer } from './prompt'
 import { bee } from './sprites'
 import { arrange, byId, element } from './ui'
@@ -12,8 +13,9 @@ import { arrange, byId, element } from './ui'
 /** 넘긴 글로 단계를 만들었는지 알린다. 만들지 못했으면 그 창에서 고친 글이 돌아온다. */
 export type Done = (made: boolean, text: string) => void
 
-// shown: 화면에 보일 글(없으면 text). sent: 이미 계획으로 넘긴 대화라 다시 보내지 않는다.
-interface Message { role: string, text: string, shown?: string, sent?: boolean }
+// text: AI에게 보내는 글. 화면 언어를 바꿔도 그대로다.
+// shown: 화면에 보일 글(없으면 text). 앱이 쓴 글이면 함수다. sent: 이미 계획으로 넘긴 대화라 다시 보내지 않는다.
+interface Message { role: string, text: string, shown?: string | Words, sent?: boolean }
 
 interface Session {
   id: string
@@ -23,7 +25,7 @@ interface Session {
   tokens: number
   busy: boolean
   returned: string // 답을 기다리는 동안 실패한 계획에서 돌아온 목표
-  error: string
+  error: Words | ''
   marks: Map<string, { after: number, order: number, live: boolean }> // 카드가 대화의 몇 번째 말 뒤에 나왔는지
 }
 
@@ -62,13 +64,14 @@ export function goalChat(plan: { start(order: Order): boolean, planning(): boole
     input.state({ project: !!project, ready, busy: session.busy, planning })
     stages.disabled = !ready || !project || session.busy || !session.goal.trim()
     send.disabled = stages.disabled || planning
-    send.title = planning ? planningNote : ''
+    say(send, planning ? m => m.goals.planning : '', 'title')
     reset.hidden = !session.messages.length && !placed.some(p => p.done)
-    reset.title = '새 대화' + (session.tokens ? ' · 이 대화에 ' + session.tokens.toLocaleString('ko-KR') + ' 토큰을 썼습니다' : '')
+    const { tokens } = session
+    say(reset, m => tokens ? m.chat.newChatTokens(tokens) : m.page.newChat, 'title')
     draft.hidden = !session.goal && !session.written
     empty.hidden = !!session.messages.length || !!placed.length
     status.hidden = !session.busy
-    error.textContent = session.error
+    say(error, session.error)
   }
 
   function rowOf(m: Message) {
@@ -78,14 +81,15 @@ export function goalChat(plan: { start(order: Order): boolean, planning(): boole
     if (m.role === 'goal') {
       // 처리가 끝난 목표 카드: 버튼 없이 결과만 남긴다.
       row = element('section', undefined, 'card')
-      row.append(element('h3', '목표'), element('p', text, 'card-status'), element('p', m.text, 'goal-text'))
+      row.append(worded('h3', m => m.page.goal), worded('p', text, 'card-status'), element('p', m.text, 'goal-text'))
     } else {
       row = element('div', undefined, 'message')
       if (m.role === 'assistant') {
-        const answer = chatAnswer(text, BrowserOpenURL)
+        const answer = typeof text === 'string' ? chatAnswer(text, BrowserOpenURL) : element('div')
+        if (typeof text !== 'string') answer.append(worded('p', text))
         answer.className = 'answer'
         row.append(bee(''), answer)
-      } else row.append(element('p', text))
+      } else row.append(worded('p', text))
     }
     row.dataset.role = m.role
     rows.set(m, row)
@@ -162,7 +166,8 @@ export function goalChat(plan: { start(order: Order): boolean, planning(): boole
     const edited = mine.goal.trim() && mine.goal.trim() !== mine.written.trim()
     const said: Message = { role: 'user', text: edited ? text + '\n\n(내가 고친 현재 목표)\n' + mine.goal.trim() : text, shown: text }
     mine.messages = [...mine.messages, said]
-    mine.error = mine.returned = ''
+    mine.error = ''
+    mine.returned = ''
     mine.busy = true
     input.set('')
     draw()
@@ -173,7 +178,7 @@ export function goalChat(plan: { start(order: Order): boolean, planning(): boole
       const r = await GoalChat(path, mine.id, mine.messages.filter(m => !m.sent).map(({ role, text }) => judge.ChatMessage.createFrom({ role, text })))
       if (sessions.get(path) !== mine) return // 새 대화를 시작한 뒤 늦게 온 답
       mine.tokens += r.tokens
-      mine.messages = [...mine.messages, { role: 'assistant', text: r.goal ? (r.message ? r.message + '\n\n' : '') + '[쓴 목표]\n' + r.goal : r.message, shown: r.message || '아래에 목표를 썼습니다.' }]
+      mine.messages = [...mine.messages, { role: 'assistant', text: r.goal ? (r.message ? r.message + '\n\n' : '') + '[쓴 목표]\n' + r.goal : r.message, shown: r.message || (m => m.chat.wroteGoal) }]
       if (r.goal) {
         mine.written = r.goal
         // 답을 기다리는 동안 고친 목표는 덮어쓰지 않는다. 다음 말에 고친 목표로 함께 간다.
@@ -185,7 +190,7 @@ export function goalChat(plan: { start(order: Order): boolean, planning(): boole
     } catch (e) {
       if (sessions.get(path) !== mine) return
       mine.messages = mine.messages.filter(m => m !== said)
-      mine.error = errorText(e)
+      mine.error = () => errorText(e)
       giveBack(path, text) // 보낸 말을 잃지 않는다
     }
     mine.busy = false
@@ -216,7 +221,7 @@ export function goalChat(plan: { start(order: Order): boolean, planning(): boole
 
   // 목표를 넘겼으면 그 목표만 남기고, 다음 말은 새 대화로 보낸다. 화면의 지난 말은 그대로 둔다.
   // 넘긴 대화를 돌려준다. 계획에 실패하면 이것으로 되살린다.
-  function finish(mine: Session, text: string, result: string) {
+  function finish(mine: Session, text: string, result: Words) {
     const { id, tokens, written } = mine
     const row: Message = { role: 'goal', text, shown: result, sent: true }
     const said = mine.messages.filter(m => !m.sent)
@@ -272,13 +277,14 @@ export function goalChat(plan: { start(order: Order): boolean, planning(): boole
     const path = project
     const text = session.goal.trim()
     session.error = ''
-    const passed = finish(session, text, '계획으로 넘긴 목표')
+    const passed = finish(session, text, m => m.chat.handedOver)
     plan.start({
       goal: text, chat: passed.id,
       made() {
-        passed.row.shown = '✓ 계획을 세웠습니다'
+        const text: Words = m => m.chat.planned
+        passed.row.shown = text
         const status = rows.get(passed.row)?.querySelector('.card-status')
-        if (status) status.textContent = passed.row.shown
+        if (status) say(status, text)
       },
       back() { takeBack(path, text, passed); return true },
     })
@@ -293,13 +299,13 @@ export function goalChat(plan: { start(order: Order): boolean, planning(): boole
     render()
     if (design(text, (made, last) => {
       if (made) {
-        if (sessions.get(path) === mine) finish(mine, last || text, '✓ 단계로 나눴습니다')
+        if (sessions.get(path) === mine) finish(mine, last || text, m => m.chat.split)
         return
       }
       mine.goal = last
       if (mine === session) { goal.value = last; render() }
     })) return
-    mine.error = '다른 처리가 끝난 뒤 다시 눌러 주세요.'
+    mine.error = m => m.busy
     render()
   }
 

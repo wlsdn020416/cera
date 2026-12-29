@@ -57,6 +57,8 @@ export function Land(arg1:string,arg2:number,arg3:boolean,arg4:string):Promise<d
 
 export function LandPreview(arg1:string,arg2:number):Promise<daemon.LandPreview>;
 
+export function Language():Promise<string>;
+
 export function NotificationsEnabled():Promise<boolean>;
 
 export function Notify(arg1:string,arg2:string,arg3:string):Promise<void>;
@@ -90,6 +92,8 @@ export function Send(arg1:string,arg2:string,arg3:string):Promise<daemon.SendRes
 export function SetAutoUpdateCheck(arg1:boolean):Promise<void>;
 
 export function SetConcurrency(arg1:string,arg2:number):Promise<number>;
+
+export function SetLanguage(arg1:string,arg2:string):Promise<void>;
 
 export function SetNotifications(arg1:boolean):Promise<void>;
 

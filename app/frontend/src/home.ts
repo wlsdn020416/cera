@@ -1,3 +1,4 @@
+import { sayPage } from './i18n'
 import { dismissPopup } from './popup'
 import { bee } from './sprites'
 import { byId } from './ui'
@@ -11,6 +12,7 @@ export function homeButton(go: () => void) {
   for (const dialog of Array.from(document.querySelectorAll('dialog'))) {
     const copy = home.cloneNode(true) as HTMLButtonElement
     copy.removeAttribute('id')
+    sayPage(copy) // 묶은 글은 복제되지 않는다
     copy.querySelector('[data-bee]')!.replaceChildren(bee('')) // canvas 그림은 복제되지 않는다
     copy.onclick = press
     dialog.append(copy)

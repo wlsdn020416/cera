@@ -87,6 +87,8 @@ export function backend(overrides = {}) {
     Goals: async () => [],
     Cost: async () => ({}),
     CheckSetup: async () => [{ id: 'git', name: 'git', state: 'ok', required: true, why: '' }],
+    Language: async () => 'ko',
+    SetLanguage: async () => {},
     NotificationsEnabled: async () => false,
     Notify: async () => {},
     Concurrency: async () => 2,
@@ -111,7 +113,8 @@ export function backend(overrides = {}) {
   }
 }
 
-export async function openApp(app) {
+// system은 운영체제 언어, storage는 앱을 다시 켜기 전에 남아 있던 localStorage 값이다.
+export async function openApp(app, { system = 'ko-KR', storage = {}, wait = true } = {}) {
   const html = (await readFile(root + 'index.html', 'utf8')).replace(/<script type="module".*<\/script>/, '')
   const ui = await page(html, app)
   // 앱이 보내는 이벤트 흉내. 연 주소는 urls에 남는다.
@@ -122,12 +125,10 @@ export async function openApp(app) {
     EventsOnMultiple(name, callback) { listeners.set(name, callback); return () => listeners.delete(name) },
     BrowserOpenURL: url => ui.urls.push(url),
   }
-  const { startBridge } = await ui.load('/src/bridge.ts')
-  const { workspace } = await ui.load('/src/runs.ts')
-  const { setupDialog } = await ui.load('/src/setup.ts')
-  const { paintIcons } = await ui.load('/src/pixel.ts')
-  paintIcons(ui.window.document)
-  startBridge(workspace())
-  setupDialog()
+  Object.defineProperty(ui.window.navigator, 'language', { value: system, configurable: true })
+  for (const [key, value] of Object.entries(storage)) ui.window.localStorage.setItem(key, value)
+  await ui.load('/src/main.ts')
+  ui.shown = () => ui.window.document.body.style.visibility !== 'hidden'
+  if (wait) await until(ui.shown, '화면')
   return ui
 }

@@ -32,6 +32,10 @@ export function savedChoice(project: string): Choice {
 }
 export const saveChoice = (project: string, choice: Choice) => save('choice:' + project, choice)
 
+// 마지막으로 저장한 언어. 원본은 데몬 쪽에 있고, 읽지 못했을 때만 쓴다.
+export const rememberedLanguage = () => load('language')
+export const rememberLanguage = (choice: string) => save('language', choice)
+
 // 사이드바와 작업 패널을 펼쳐 두었는지
 export function savedPanels() {
   const value = load('panels') as { side?: unknown, work?: unknown } | null

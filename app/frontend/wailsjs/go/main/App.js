@@ -98,6 +98,10 @@ export function LandPreview(arg1, arg2) {
   return window['go']['main']['App']['LandPreview'](arg1, arg2);
 }
 
+export function Language() {
+  return window['go']['main']['App']['Language']();
+}
+
 export function NotificationsEnabled() {
   return window['go']['main']['App']['NotificationsEnabled']();
 }
@@ -164,6 +168,10 @@ export function SetAutoUpdateCheck(arg1) {
 
 export function SetConcurrency(arg1, arg2) {
   return window['go']['main']['App']['SetConcurrency'](arg1, arg2);
+}
+
+export function SetLanguage(arg1, arg2) {
+  return window['go']['main']['App']['SetLanguage'](arg1, arg2);
 }
 
 export function SetNotifications(arg1) {

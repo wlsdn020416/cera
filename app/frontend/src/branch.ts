@@ -1,6 +1,7 @@
 import { Branches } from '../wailsjs/go/main/App'
 import { engine, type daemon } from '../wailsjs/go/models'
 import { errorText } from './bridge'
+import { messages, say, worded, type Words } from './i18n'
 import { targetBranch } from './state'
 import { element } from './ui'
 
@@ -54,24 +55,25 @@ export function branchPicks(changed: () => void) {
     changed()
   }
 
-  function options(pick: Pick): [string, string][] {
+  function options(pick: Pick): [string, Words][] {
     const { view } = pick
-    const now = view?.current ? '지금 브랜치 · ' + view.current
-      : view?.detached ? '지금 브랜치 없음 · 분리된 HEAD ' + view.commit.slice(0, 8) : '지금 브랜치'
+    const now: Words = m => view?.current ? m.branch.currentOf(view.current)
+      : view?.detached ? m.branch.detached(view.commit.slice(0, 8)) : m.branch.current
     const names = (view?.branches ?? []).map(b => b.name)
-    const list: [string, string][] = [['current', now], ['new', '새 브랜치 만들기']]
-    for (const name of names) if (name !== view?.current || name === pick.name) list.push(['=' + name, name])
+    const list: [string, Words][] = [['current', now], ['new', m => m.branch.create]]
+    for (const name of names) if (name !== view?.current || name === pick.name) list.push(['=' + name, () => name])
     // 고른 뒤 없어진 브랜치도 말없이 다른 값으로 바꾸지 않는다.
-    if (pick.name && !names.includes(pick.name)) list.push(['=' + pick.name, pick.name + ' · 없는 브랜치'])
+    const gone = pick.name
+    if (gone && !names.includes(gone)) list.push(['=' + gone, m => m.branch.missing(gone)])
     return list
   }
 
-  function hint(pick: Pick) {
-    const { view } = pick
-    if (pick.error) return '브랜치 목록을 읽지 못했습니다 · ' + pick.error
-    if (pick.mode === 'new' && view?.current) return '지금 브랜치 ' + view.current + '에서 만듭니다.'
-    if (pick.mode === 'new' && view?.detached) return '지금 커밋 ' + view.commit.slice(0, 8) + '에서 만듭니다.'
-    if (pick.mode === 'current' && view?.detached) return '합칠 때 체크아웃된 브랜치에 합칩니다.'
+  function hint(pick: Pick): Words | '' {
+    const { view, error } = pick
+    if (error) return m => m.branch.unread(error)
+    if (pick.mode === 'new' && view?.current) return m => m.branch.fromBranch(view.current)
+    if (pick.mode === 'new' && view?.detached) return m => m.branch.fromCommit(view.commit.slice(0, 8))
+    if (pick.mode === 'current' && view?.detached) return m => m.branch.whenMerging
     return ''
   }
 
@@ -79,12 +81,12 @@ export function branchPicks(changed: () => void) {
     const node = element('div', undefined, 'branch')
     const label = element('label')
     const select = element('select')
-    label.append(element('span', '합칠 브랜치'), select)
+    label.append(worded('span', m => m.branch.label), select)
     const input = element('input')
     input.spellcheck = false
     input.autocomplete = 'off'
     input.setAttribute('autocapitalize', 'off')
-    input.setAttribute('aria-label', '새 브랜치 이름')
+    say(input, m => m.branch.name, 'aria-label')
     const note = element('small')
     const fixed = element('p')
     node.append(label, input, note, fixed)
@@ -115,27 +117,30 @@ export function branchPicks(changed: () => void) {
         if (!draft) {
           pick = undefined
           input.hidden = note.hidden = true
-          fixed.textContent = fixed.title = '합칠 브랜치 · ' + target
+          say(fixed, m => m.branch.target(target))
+          say(fixed, m => m.branch.target(target), 'title')
           return
         }
         pick = of(path, run.id)
         const list = options(pick)
-        // 바뀌지 않았으면 다시 만들지 않아 펼친 목록이 닫히지 않는다.
-        const key = JSON.stringify(list)
+        // 바뀌지 않았으면 다시 만들지 않아 펼친 목록이 닫히지 않는다. 언어만 바뀐 것은 say가 고친다.
+        const key = JSON.stringify(list.map(([value, text]) => [value, text(messages.ko)]))
         if (key !== drawn) {
           drawn = key
-          select.replaceChildren(...list.map(([value, text]) => new Option(text, value)))
+          select.replaceChildren(...list.map(([value, text]) => say(new Option('', value), text)))
         }
         select.value = pick.mode === 'existing' ? '=' + pick.name : pick.mode
-        select.title = select.selectedOptions[0]?.text ?? ''
+        say(select, list.find(([value]) => value === select.value)?.[1] ?? '', 'title')
         select.disabled = locked
         input.hidden = pick.mode !== 'new'
         input.readOnly = locked
         const name = newName(pick)
         if (input.value !== name) input.value = name // 같으면 건드리지 않아 커서가 남는다
         input.title = name
-        note.textContent = note.title = hint(pick)
-        note.hidden = !note.textContent
+        const text = hint(pick)
+        say(note, text)
+        say(note, text, 'title')
+        note.hidden = !text
       },
     }
   }

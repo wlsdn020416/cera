@@ -1,3 +1,5 @@
+import { lookup, say, worded, words, type Messages } from './i18n'
+
 export function byId<T extends HTMLElement = HTMLElement>(id: string) {
   return document.getElementById(id) as T
 }
@@ -9,12 +11,19 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: st
   return node
 }
 
-/** 브랜치 이름이 든 버튼. 길면 이름만 …로 줄이고 뒤의 할 일(에 합치기)은 늘 보인다. 전체는 title에 있다. */
-export function branchButton(button: HTMLButtonElement, label: string, branch: string) {
-  if (button.title === label && button.textContent === label) return
-  button.title = label
-  if (branch && label.startsWith(branch)) button.replaceChildren(element('span', branch, 'branch-name'), element('span', label.slice(branch.length), 'branch-rest'))
-  else button.textContent = label
+/** 브랜치 이름이 든 버튼. 길면 이름만 …로 줄이고 앞뒤의 할 일(에 합치기)은 늘 보인다. 전체는 title에 있다. */
+export function branchButton(button: HTMLButtonElement, label: (m: Messages, branch: string) => string, branch: string) {
+  const text = label(words(), branch)
+  if (button.title === text && button.textContent === text) return
+  say(button, m => label(m, branch), 'title')
+  if (!branch) {
+    say(button, m => label(m, ''))
+    return
+  }
+  // 이름이 놓이는 자리는 언어마다 다르다.
+  const part = (index: number) => worded('span', m => label(m, '\0').split('\0')[index], 'branch-rest')
+  say(button, '')
+  button.replaceChildren(part(0), element('span', branch, 'branch-name'), part(1))
 }
 
 /** 이미 제자리에 있는 것은 건드리지 않고 자식을 이 순서로 맞춘다(초점과 스크롤이 유지된다). */
@@ -24,18 +33,11 @@ export function arrange(parent: HTMLElement, nodes: HTMLElement[]) {
   nodes.forEach((node, i) => { if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] ?? null) })
 }
 
-const states =new Map(Object.entries({
-  planned: '○ 계획', ready: '◇ 준비', dispatched: '↗ 배정', working: '◆ 작업 중',
-  blocked: '! 막힘', reported: '▤ 보고', testing: '◷ 검사 중', tested: '✦ 리뷰 대기',
-  waiting_user: '✓ 확인 대기', merging: '↳ 병합 중', merged: '✓ 병합 완료',
-  conflict: '! 충돌', send_failed: '! 전송 실패', failed: '× 실패', interrupted: '⏸ 중단됨', timed_out: '! 시간 초과',
-  test_failed: '× 검사 실패', review: '✦ 리뷰 중', changes_requested: '↺ 수정 요청',
-}))
-
 // 계획 상태인데 먼저 끝나야 할 작업이 있으면 무엇을 기다리는지 보여 준다(실행 중인데 왜 안 도는지 알 수 있게).
 export function statusText(state: string, depends?: number[]) {
-  if (state === 'planned' && depends?.length) return '⏳ ' + depends.map(d => '#' + d).join('·') + ' 끝나면 시작'
-  return states.get(state) || '· ' + state
+  const { tasks } = words()
+  if (state === 'planned' && depends?.length) return tasks.after(depends.map(d => '#' + d).join('·'))
+  return lookup(tasks.states, state) || '· ' + state
 }
 
 export function canDecide(state: string) {

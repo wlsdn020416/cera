@@ -1,3 +1,4 @@
+import { say } from './i18n'
 import { popupOpen } from './popup'
 import { savedPanels, savePanels } from './remember'
 import { bee } from './sprites'
@@ -36,7 +37,7 @@ export function panels(review: () => void) {
     const place = !work.hidden ? 'work' : !rail.hidden && (side.hidden || !narrow.matches) ? 'rail' : 'hud'
     for (const [name, button] of Object.entries(needs)) {
       button.hidden = !waiting || name !== place
-      button.textContent = '확인 필요 ' + waiting
+      say(button, m => m.needsYou(waiting))
     }
   }
 
@@ -83,7 +84,7 @@ export function panels(review: () => void) {
         const key = next.agents.join()
         if (key !== flying) byId('rail-bees').replaceChildren(...next.agents.slice(0, 4).map(agent => bee(agent)))
         flying = key
-        byId('rail-text').textContent = '진행 중 ' + next.agents.length + ' · 합침 ' + next.merged + '/' + next.total
+        say(byId('rail-text'), m => m.runs.progress(next.agents.length, next.merged, next.total))
       }
       render()
     },

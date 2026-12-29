@@ -73,7 +73,7 @@ dd { font-family: var(--font-mono); }
 .note { padding: 8px 10px; border-left: 2px solid var(--honey); background: var(--raised); }
 #decision { padding: 14px; border-top: 1px solid var(--line); flex-shrink: 0; }
 #actions { display: flex; flex-wrap: wrap; gap: 8px; }
-#actions button { padding: 8px 12px; flex: 1; }
+#actions button { padding: 8px 12px; flex: 1; min-width: max-content; } /* 글이 길면 다음 줄로 넘긴다 */
 #rejection { display: grid; gap: 8px; }
 #rejection > div { display: flex; justify-content: flex-end; gap: 8px; }
 #resolve:enabled { color: var(--honey); border-color: #7a5a1e; }

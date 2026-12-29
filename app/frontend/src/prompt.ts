@@ -1,4 +1,4 @@
-import { planningNote } from './planjobs'
+import { say } from './i18n'
 import { byId } from './ui'
 
 // 아래 입력창: Enter로 대화에 보내고, [바로 계획]은 대화 없이 적은 글로 계획을 세운다.
@@ -8,7 +8,6 @@ export function composer(send: (text: string) => void, plan: (text: string) => v
   const button = byId<HTMLButtonElement>('send')
   const direct = byId<HTMLButtonElement>('direct-plan')
   let composing = false
-  const hint = direct.title
   let state = { project: false, ready: false, busy: false, planning: false }
 
   function fit() {
@@ -20,7 +19,7 @@ export function composer(send: (text: string) => void, plan: (text: string) => v
     input.disabled = !state.project
     button.disabled = !usable || state.busy
     direct.disabled = !usable || state.planning
-    direct.title = state.planning ? planningNote : hint
+    say(direct, state.planning ? m => m.goals.planning : m => m.page.directHint, 'title')
   }
   function submit(action = send) {
     if (!composing) action(input.value.trim())
