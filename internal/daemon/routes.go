@@ -165,6 +165,7 @@ func (d *Daemon) routes(s *api.Server) {
 
 	d.languageRoutes(s)
 	d.agentRoutes(s)
+	d.quotaRoutes(s)
 	d.engineRoutes(s)
 	d.keysRoute(s)
 	d.costRoute(s)
