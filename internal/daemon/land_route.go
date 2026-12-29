@@ -161,7 +161,7 @@ func (d *Daemon) syncRoutes(s *api.Server) {
 
 // startResolver는 실행 worktree에서 충돌 해결 작업자 터미널을 띄운다(앱에서 띄운 세션과 같은 취급).
 func (d *Daemon) startResolver(ctx context.Context, project string, v engine.SyncResult, agent string) (Worker, error) {
-	prompt := engine.ResolvePrompt(v)
+	prompt := engine.ResolvePrompt(v, d.resolvedLanguage())
 	argv := []string{"claude", "--permission-mode", "acceptEdits", prompt}
 	if agent == "codex" {
 		argv = []string{"codex", "--no-daemon", prompt}

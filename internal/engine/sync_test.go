@@ -70,7 +70,10 @@ func TestSyncRunConflictBlocksLandUntilResolved(t *testing.T) {
 	if err != nil || len(r.Conflicts) != 1 || r.Target != "main" || r.Branch != "cera/run-1" {
 		t.Fatalf("sync = %+v %v", r, err)
 	}
-	if p := ResolvePrompt(r); !strings.Contains(p, "index.html") || strings.ContainsAny(p, "\r\n") {
+	if p := ResolvePrompt(r, "ko"); !strings.Contains(p, "index.html") || strings.ContainsAny(p, "\r\n") {
+		t.Fatalf("prompt = %q", p)
+	}
+	if p := ResolvePrompt(r, "en"); !strings.Contains(p, "index.html") || !strings.Contains(p, "Respond in English") || strings.ContainsAny(p, "\r\n") {
 		t.Fatalf("prompt = %q", p)
 	}
 	p, err := e.LandPreview(ctx, run.ID)

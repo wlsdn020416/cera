@@ -25,6 +25,11 @@ func planClient(t *testing.T) (*api.Client, string, *store.Store, *engine.Engine
 	st := d.projects[root]
 	e := engine.New(engine.DefaultConfig(root, "cera"), st, nil, nil, nil, nil, nil)
 	d.engines[root] = e
+	return daemonClient(t, d), root, st, e
+}
+
+func daemonClient(t *testing.T, d *Daemon) *api.Client {
+	t.Helper()
 	l, err := api.Listen(d.cfg.Socket)
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +51,7 @@ func planClient(t *testing.T) (*api.Client, string, *store.Store, *engine.Engine
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
-	return c, root, st, e
+	return c
 }
 
 func TestEditPlanRPC(t *testing.T) {

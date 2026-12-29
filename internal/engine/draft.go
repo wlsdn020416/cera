@@ -57,7 +57,7 @@ func (e *Engine) EditPlan(ctx context.Context, runID int64, edit PlanEdit) error
 	// DB가 원본이다. 지시 파일은 확정 시에도 다시 쓰므로 저장된 편집을 재시도하지 않는다.
 	for _, t := range tasks {
 		if t.ID == edit.Task {
-			if err := e.writeSpec(t); err != nil {
+			if err := e.writeSpec(t, e.language()); err != nil {
 				e.log.Printf("작업 %d 지시 파일 갱신 실패: %v", t.ID, err)
 			}
 		}

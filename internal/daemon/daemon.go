@@ -428,11 +428,15 @@ func (d *Daemon) saveProjectsLocked() error {
 		paths = append(paths, p)
 	}
 	sort.Strings(paths)
-	b, err := json.MarshalIndent(paths, "", "  ")
+	return saveJSON(d.projectsFile(), paths)
+}
+
+func saveJSON(path string, value any) error {
+	b, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(d.cfg.Home, "projects-*.tmp")
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+"-*.tmp")
 	if err != nil {
 		return err
 	}
@@ -441,7 +445,7 @@ func (d *Daemon) saveProjectsLocked() error {
 	if err := errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), d.projectsFile())
+	return os.Rename(f.Name(), path)
 }
 
 // projectPath는 이미 등록한 경로의 표기를 유지한다. 호출 시 d.mu를 잡거나 단독으로 복원 중이어야 한다.

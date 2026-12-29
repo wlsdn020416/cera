@@ -48,10 +48,11 @@ func (d *Daemon) engineFor(ctx context.Context, project string) (string, *engine
 	exe, _ := os.Executable()
 	cfg, err := engine.LoadConfig(abs, exe)
 	cfg.WorkerFile = d.workerFile()
+	cfg.Language = d.resolvedLanguage
 	if err != nil {
 		return "", nil, api.Errorf("bad_config", "%v", err)
 	}
-	j := judge.New(judge.Config{}, st)
+	j := d.newJudge(st)
 	project = abs
 	notify := func() {
 		d.mu.Lock()
@@ -363,6 +364,10 @@ func (g gitAdapter) Merge(ctx context.Context, wt, target, sha, msg string) (eng
 }
 
 // ---- judge → engine.Judge ----
+
+func (d *Daemon) newJudge(st *store.Store) *judge.Judge {
+	return judge.New(judge.Config{Language: d.resolvedLanguage}, st)
+}
 
 type judgeAdapter struct{ j *judge.Judge }
 

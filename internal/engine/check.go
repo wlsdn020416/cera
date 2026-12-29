@@ -64,7 +64,7 @@ func (e *Engine) runTaskCheck(ctx context.Context, t store.TaskRow) {
 			e.mu.Lock()
 			defer e.mu.Unlock()
 			c.Type = "task.test_failed"
-			if _, err := e.requestChanges(ctx, t, c, "test_failed", "완료 조건 검사가 실패했습니다. 출력: "+path); err != nil {
+			if _, err := e.requestChanges(ctx, t, c, "test_failed", e.language()); err != nil {
 				e.log.Printf("task %d: %v", t.ID, err)
 			}
 			return

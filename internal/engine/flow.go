@@ -261,9 +261,6 @@ func (e *Engine) recheckWorker(ctx context.Context, t store.TaskRow) {
 
 // dispatch는 worktree를 만들고 작업자를 띄운다. 키 라벨로 먼저 찾아 같은 작업자를 두 번 띄우지 않는다.
 func (e *Engine) dispatch(ctx context.Context, run store.Run, t store.TaskRow) error {
-	if err := e.writeSpec(t); err != nil {
-		return err
-	}
 	key := e.dispatchKey(t)
 	wt, br := e.taskWorktree(t.ID), taskBranch(t.ID)
 	if err := e.git.EnsureBranch(ctx, br, run.Branch); err != nil {
@@ -308,7 +305,12 @@ func (e *Engine) dispatch(ctx context.Context, run store.Run, t store.TaskRow) e
 	}
 	model := t.Model
 	if w == nil || !w.Live {
-		argv, sessionID, err := e.agentArgv(t)
+		// 재연결한 작업자의 지시는 그대로 둔다. 새 작업자는 파일과 첫 지시에 같은 언어를 쓴다.
+		lang := e.language()
+		if err := e.writeSpec(t, lang); err != nil {
+			return err
+		}
+		argv, sessionID, err := e.agentArgv(t, lang)
 		model = e.modelLabel(t)
 		if err != nil {
 			return err
@@ -337,7 +339,7 @@ func (e *Engine) dispatch(ctx context.Context, run store.Run, t store.TaskRow) e
 }
 
 // agentArgv는 에이전트 실행 명령에 첫 지시(한 줄)를 붙인다. Claude는 대화 기록을 잇게 session id를 정한다.
-func (e *Engine) agentArgv(t store.TaskRow) ([]string, string, error) {
+func (e *Engine) agentArgv(t store.TaskRow, lang string) ([]string, string, error) {
 	base, ok := e.cfg.Agents[t.Agent]
 	if !ok || len(base) == 0 {
 		return nil, "", fmt.Errorf("unknown agent %q (set it in .cera/config.json)", t.Agent)
@@ -382,7 +384,9 @@ func (e *Engine) agentArgv(t store.TaskRow) ([]string, string, error) {
 	}
 	first := fmt.Sprintf("작업 지시 파일 %s 을 읽고 그대로 작업하세요. 끝나면 그 파일 맨 아래 '보고' 절의 명령을 실행해야 작업이 끝난 것으로 처리됩니다.", t.SpecPath)
 	if t.Resume {
-		first = e.resumePrompt(t)
+		first = e.resumePrompt(t, lang)
+	} else if lang == "en" {
+		first = fmt.Sprintf("Read the task file %s and follow its instructions. To finish, run the command in the 'Report' section at the bottom. Respond and write the report summary in English.", t.SpecPath)
 	}
 	if old != "" && t.Agent == "codex" {
 		argv = append(append([]string{argv[0], "resume"}, argv[1:]...), old)
@@ -936,15 +940,20 @@ func (e *Engine) Decide(ctx context.Context, taskID int64, approve bool, comment
 	if !in(t.State, StWaitingUser, StConflict) {
 		return t, staleMsg(store.ErrStale, t.State, "반려")
 	}
-	path := e.ceraDir("feedback", fmt.Sprintf("t%d-a%d.md", t.ID, t.Attempt+1))
+	lang := e.language()
+	path := e.feedbackPath(t.ID, t.Attempt+1)
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return t, err
 	}
-	if err := os.WriteFile(path, []byte("# 작업 "+fmt.Sprint(t.ID)+" 반려 의견\n\n"+strings.TrimSpace(comment)+"\n"), 0644); err != nil {
+	title := fmt.Sprintf("# 작업 %d 반려 의견", t.ID)
+	if lang == "en" {
+		title = fmt.Sprintf("# Feedback on task %d", t.ID)
+	}
+	if err := os.WriteFile(path, []byte(title+"\n\n"+strings.TrimSpace(comment)+"\n"), 0644); err != nil {
 		return t, err
 	}
 	c := store.Change{From: []string{StWaitingUser, StConflict}, Key: keyOr(key, "decide:", ""), Data: map[string]any{"decision": "reject", "comment": comment}}
-	return e.requestChanges(ctx, t, c, "rejected", "사용자가 반려했습니다. 의견: "+path)
+	return e.requestChanges(ctx, t, c, "rejected", lang)
 }
 
 func keyOr(key, prefix, def string) string {

@@ -425,7 +425,7 @@ func contains(s []string, v string) bool {
 // Claude 실행 명령: 값을 여러 개 받는 --add-dir 뒤에 곧바로 첫 지시가 오면 폴더로 먹힌다.
 func TestClaudeArgvKeepsFirstMessageLast(t *testing.T) {
 	e := &Engine{cfg: DefaultConfig(t.TempDir(), "cera")}
-	argv, sid, err := e.agentArgv(store.TaskRow{Agent: "claude", SpecPath: "/p/.cera/tasks/1.md"})
+	argv, sid, err := e.agentArgv(store.TaskRow{Agent: "claude", SpecPath: "/p/.cera/tasks/1.md"}, "ko")
 	if err != nil || sid == "" {
 		t.Fatalf("sid=%q err=%v", sid, err)
 	}
@@ -486,7 +486,7 @@ func TestSizeEscalationAndModelArgs(t *testing.T) {
 			t.Errorf("size %q attempt %d = %s, want %s", c.size, c.attempt, got, c.want)
 		}
 	}
-	argv, _, err := e.agentArgv(store.TaskRow{Agent: "claude", Size: "small", SpecPath: "/p/.cera/tasks/1.md"})
+	argv, _, err := e.agentArgv(store.TaskRow{Agent: "claude", Size: "small", SpecPath: "/p/.cera/tasks/1.md"}, "ko")
 	if err != nil || argv[3] != "--model" || argv[4] != "haiku" {
 		t.Fatalf("claude small argv = %q (err %v)", argv, err)
 	}

@@ -163,6 +163,7 @@ func (d *Daemon) routes(s *api.Server) {
 		return st, nil
 	})
 
+	d.languageRoutes(s)
 	d.engineRoutes(s)
 	d.keysRoute(s)
 	d.costRoute(s)

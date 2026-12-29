@@ -231,6 +231,18 @@ func (a *App) call(timeout time.Duration, method string, params any, out any) er
 	return cli.Call(ctx, method, params, out)
 }
 
+// Language는 화면에서 고른 값(system, ko, en)을 돌려준다.
+func (a *App) Language() (string, error) {
+	var choice string
+	err := a.call(15*time.Second, "language.get", nil, &choice)
+	return choice, err
+}
+
+// SetLanguage는 화면이 시스템 언어까지 확인한 결과를 함께 저장한다.
+func (a *App) SetLanguage(choice, resolved string) error {
+	return a.call(15*time.Second, "language.set", map[string]string{"choice": choice, "resolved": resolved}, nil)
+}
+
 // Runs는 프로젝트의 최근 실행과 작업이다.
 func (a *App) Runs(project string) ([]daemon.RunView, error) {
 	var out []daemon.RunView
