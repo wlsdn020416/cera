@@ -67,6 +67,9 @@ func printRun(v daemon.RunView) {
 	if v.Branch != "" {
 		fmt.Printf("  실행 브랜치: %s\n", v.Branch)
 	}
+	if v.TargetBranch != "" {
+		fmt.Printf("  합칠 브랜치: %s\n", v.TargetBranch)
+	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 	fmt.Fprintln(w, "  작업\t상태\t에이전트\t크기·모델\t의존\t제목\t안내")
 	for _, t := range v.Tasks {
@@ -114,12 +117,16 @@ func cmdPlan(args []string) error {
 			return nil
 		}
 	}
-	return runOp("run.start", v.ID, project)
+	return runOp("run.start", v.ID, project, nil)
 }
 
-func runOp(method string, id int64, project string) error {
+func runOp(method string, id int64, project string, branch *engine.BranchChoice) error {
 	var v daemon.RunView
-	if err := call(time.Minute, method, map[string]any{"project": project, "run": id}, &v); err != nil {
+	params := map[string]any{"project": project, "run": id}
+	if branch != nil {
+		params["branch"] = branch
+	}
+	if err := call(time.Minute, method, params, &v); err != nil {
 		return err
 	}
 	printRun(v)
@@ -138,16 +145,50 @@ func cmdRun(args []string, method string) error {
 		}
 		for _, r := range runs {
 			if (method == "run.start" && (r.State == "draft" || r.State == "queued" || r.State == "paused")) || (method == "run.stop" && r.State == "running") {
-				return runOp(method, r.ID, project)
+				return runOp(method, r.ID, project, nil)
 			}
 		}
 		return errors.New("대상 실행이 없습니다 (cera runs로 확인)")
 	}
-	id, _, err := parseID(args, "실행")
+	id, rest, err := parseID(args, "실행")
 	if err != nil {
 		return err
 	}
-	return runOp(method, id, project)
+	var branch *engine.BranchChoice
+	if method == "run.start" {
+		if branch, err = parseBranch(rest); err != nil {
+			return err
+		}
+	}
+	return runOp(method, id, project, branch)
+}
+
+// parseBranch는 cera run의 브랜치 옵션을 읽는다. 없으면 nil(지금 체크아웃된 브랜치).
+func parseBranch(args []string) (*engine.BranchChoice, error) {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	existing := fs.String("branch", "", "결과를 합칠 기존 브랜치")
+	created := fs.String("new-branch", "", "새로 만들어 결과를 합칠 브랜치")
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	if fs.NArg() > 0 {
+		return nil, fmt.Errorf("알 수 없는 인자: %s", fs.Arg(0))
+	}
+	var out []*engine.BranchChoice
+	fs.Visit(func(f *flag.Flag) { // 빈 값을 준 것도 고른 것으로 보고 데몬이 거절하게 한다
+		if f.Name == "branch" {
+			out = append(out, &engine.BranchChoice{Mode: engine.BranchExisting, Name: *existing})
+		} else {
+			out = append(out, &engine.BranchChoice{Mode: engine.BranchNew, Name: *created})
+		}
+	})
+	switch len(out) {
+	case 0:
+		return nil, nil
+	case 1:
+		return out[0], nil
+	}
+	return nil, errors.New("--branch와 --new-branch는 함께 쓸 수 없습니다")
 }
 
 func cmdRuns(args []string) error {

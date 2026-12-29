@@ -31,8 +31,11 @@ type Run struct {
 	State      string `json:"state"` // draft, queued, running, paused, done, cancelled
 	CreatedMs  int64  `json:"created_ms"`
 	FinishedMs int64  `json:"finished_ms,omitempty"`
-	// BaseBranch는 실행을 시작할 때 체크아웃돼 있던 브랜치다(main에 합칠 대상). 예전 실행은 빈 값.
+	// BaseBranch는 결과를 합칠 브랜치다: 고르거나 새로 만든 브랜치, 고르지 않았으면 처음 시작할 때 체크아웃돼 있던 브랜치.
+	// 예전 실행과 분리된 HEAD에서 시작한 실행은 빈 값.
 	BaseBranch string `json:"base_branch,omitempty"`
+	// BranchSuggestion은 계획이 제안한 새 브랜치 이름 원본이다. 화면에는 겹침을 피한 이름을 따로 준다.
+	BranchSuggestion string `json:"-"`
 	// Landed*는 결과를 대상 브랜치에 합친 기록이다.
 	LandedInto   string `json:"landed_into,omitempty"`
 	LandedCommit string `json:"landed_commit,omitempty"`
@@ -158,11 +161,11 @@ func nonNil(v []string) []string {
 	return v
 }
 
-const runCols = `id, goal, summary, repo, COALESCE(base_commit,''), COALESCE(branch,''), state, created_ms, COALESCE(finished_ms,0), base_branch, landed_into, landed_commit, landed_ms, auto_merge, archived_ms`
+const runCols = `id, goal, summary, repo, COALESCE(base_commit,''), COALESCE(branch,''), state, created_ms, COALESCE(finished_ms,0), base_branch, landed_into, landed_commit, landed_ms, auto_merge, archived_ms, branch_suggestion`
 
 func scanRun(sc interface{ Scan(...any) error }) (Run, error) {
 	var r Run
-	err := sc.Scan(&r.ID, &r.Goal, &r.Summary, &r.Repo, &r.BaseCommit, &r.Branch, &r.State, &r.CreatedMs, &r.FinishedMs, &r.BaseBranch, &r.LandedInto, &r.LandedCommit, &r.LandedMs, &r.AutoMerge, &r.ArchivedMs)
+	err := sc.Scan(&r.ID, &r.Goal, &r.Summary, &r.Repo, &r.BaseCommit, &r.Branch, &r.State, &r.CreatedMs, &r.FinishedMs, &r.BaseBranch, &r.LandedInto, &r.LandedCommit, &r.LandedMs, &r.AutoMerge, &r.ArchivedMs, &r.BranchSuggestion)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
@@ -228,6 +231,12 @@ func (s *Store) SetRun(ctx context.Context, id int64, from []string, to string, 
 		}
 		return insertEvent(tx, ctx, &id, nil, "engine", "run."+to, "", data)
 	})
+}
+
+// SetBranchSuggestion은 계획이 제안한 브랜치 이름을 남긴다.
+func (s *Store) SetBranchSuggestion(ctx context.Context, id int64, name string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE runs SET branch_suggestion = ? WHERE id = ?`, name, id)
+	return err
 }
 
 // MarkLanded는 실행 결과를 대상 브랜치에 합친 기록을 남긴다(run.landed 이벤트). 이미 기록돼 있으면 ErrStale.

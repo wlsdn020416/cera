@@ -22,6 +22,10 @@ export function ArchivedRuns(arg1) {
   return window['go']['main']['App']['ArchivedRuns'](arg1);
 }
 
+export function Branches(arg1, arg2) {
+  return window['go']['main']['App']['Branches'](arg1, arg2);
+}
+
 export function CancelUpdate() {
   return window['go']['main']['App']['CancelUpdate']();
 }
@@ -180,6 +184,10 @@ export function StartPlannedRun(arg1, arg2, arg3) {
 
 export function StartRun(arg1, arg2) {
   return window['go']['main']['App']['StartRun'](arg1, arg2);
+}
+
+export function StartRunOnBranch(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['StartRunOnBranch'](arg1, arg2, arg3, arg4);
 }
 
 export function StartSession(arg1) {

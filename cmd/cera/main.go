@@ -86,10 +86,12 @@ func usage() {
   status [--all] [--json] 작업·터미널 상태(--all: 모든 hc 터미널)
   plan "<목표>" [--yes]   계획 확인 후 실행(--yes: 확인 생략)
   run [<실행>]            실행 시작·재개
+  run <실행> --branch <기존 브랜치> | --new-branch <새 이름>
+                          합칠 브랜치를 골라 실행 시작
   stop [<실행>]           새 작업 배정 중지(진행 중인 작업은 계속)
   remove [<폴더>]         프로젝트 등록 해제(폴더와 .cera 기록 유지)
-  land [<실행>] [--yes] [--keep]  시작 브랜치에 병합(--keep: worktree·브랜치 유지)
-  sync <실행> [--agent claude|codex|none] [--abort]  시작 브랜치의 변경 사항 가져오기
+  land [<실행>] [--yes] [--keep]  합칠 브랜치에 병합(--keep: worktree·브랜치 유지)
+  sync <실행> [--agent claude|codex|none] [--abort]  합칠 브랜치의 변경 사항 가져오기
   runs [--json]           실행과 작업 목록
   cost [실행] [--json]    작업·판단 토큰 사용량
   task <작업> [diff]      작업 상세, 변경 내용

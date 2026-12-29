@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -90,7 +91,10 @@ func (d *Daemon) startEngines(ctx context.Context) {
 		if st == nil || d.engines[p] != nil {
 			continue
 		}
-		if runs, err := st.Runs(ctx, "running", "paused"); err == nil && len(runs) > 0 {
+		runs, err := st.Runs(ctx, "running", "paused", "queued")
+		// 브랜치를 골라 확정한 직후 꺼진 실행도 이어서 시작한다(엔진의 continueStarts).
+		live := slices.ContainsFunc(runs, func(r store.Run) bool { return r.State != "queued" || r.BaseBranch != "" })
+		if err == nil && live {
 			paths = append(paths, p)
 		}
 	}
@@ -260,6 +264,29 @@ func (r *hcRuntime) Tail(ctx context.Context, addr string, lines int) (string, e
 type gitAdapter struct{ r *gitx.Repo }
 
 func (g gitAdapter) CurrentBranch(ctx context.Context) (string, error) { return g.r.CurrentBranch(ctx) }
+func (g gitAdapter) Branches(ctx context.Context) ([]engine.Branch, error) {
+	list, err := g.r.Branches(ctx)
+	out := make([]engine.Branch, len(list))
+	for i, b := range list {
+		out[i] = engine.Branch{Name: b.Name, SHA: b.SHA}
+	}
+	return out, err
+}
+func (g gitAdapter) CheckBranchName(ctx context.Context, name string) error {
+	return g.r.CheckBranchName(ctx, name)
+}
+func (g gitAdapter) CreateBranch(ctx context.Context, name, sha, mark string) error {
+	return g.r.CreateBranch(ctx, name, sha, mark)
+}
+func (g gitAdapter) Untouched(ctx context.Context, name, mark string) bool {
+	return g.r.Untouched(ctx, name, mark)
+}
+func (g gitAdapter) DeleteNewBranch(ctx context.Context, name, sha, mark string) error {
+	return g.r.DeleteNewBranch(ctx, name, sha, mark)
+}
+func (g gitAdapter) CheckedOut(ctx context.Context) (map[string]string, error) {
+	return g.r.CheckedOut(ctx)
+}
 func (g gitAdapter) PlanLand(ctx context.Context, target, branch string) (engine.LandCheck, error) {
 	p, err := g.r.PlanLand(ctx, target, branch)
 	return engine.LandCheck{TargetSHA: p.TargetSHA, BranchSHA: p.BranchSHA, Already: p.Already, FastForward: p.FastForward,
@@ -344,7 +371,7 @@ func (a judgeAdapter) Plan(ctx context.Context, goal, summary, rules string) (en
 	if err != nil {
 		return engine.PlanDraft{}, err
 	}
-	d := engine.PlanDraft{Summary: p.Summary}
+	d := engine.PlanDraft{Summary: p.Summary, Branch: p.Branch}
 	for _, t := range p.Tasks {
 		d.Tasks = append(d.Tasks, store.NewTask{Title: t.Title, Spec: t.Spec, Scope: t.Scope, DependsOn: t.DependsOn, Agent: strings.ToLower(t.Agent), Check: t.Check, Size: t.Size})
 	}

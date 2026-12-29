@@ -4,11 +4,10 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
-// 실행 결과를 대상 브랜치(보통 main)에 합치기.
+// 실행 결과를 대상 브랜치에 합치기.
 // 충돌은 merge-tree로 미리 알아내므로 충돌이 있으면 아무 파일도 건드리지 않는다.
 
 var (
@@ -36,11 +35,12 @@ type LandOutcome struct {
 
 // CurrentBranch는 주 작업 폴더에 체크아웃된 브랜치 이름이다(분리된 HEAD면 빈 값).
 func (r *Repo) CurrentBranch(ctx context.Context) (string, error) {
-	out, err := git(ctx, r.Root, "symbolic-ref", "--quiet", "--short", "HEAD")
+	// --short는 같은 이름의 태그가 있으면 "heads/main"을 돌려주므로 쓰지 않는다.
+	out, err := git(ctx, r.Root, "symbolic-ref", "--quiet", "HEAD")
 	if exitCodeIs(err, 1) {
 		return "", nil
 	}
-	return strings.TrimSpace(out), err
+	return strings.TrimPrefix(strings.TrimSpace(out), "refs/heads/"), err
 }
 
 // PlanLand는 branch를 target에 합칠 수 있는지 본다. 아무것도 바꾸지 않는다.
@@ -175,22 +175,8 @@ func (r *Repo) mergeTree(ctx context.Context, a, b string) (tree string, conflic
 
 // checkedOut은 branch가 체크아웃된 작업 폴더 경로다.
 func (r *Repo) checkedOut(ctx context.Context, branch string) (string, error) {
-	list, err := git(ctx, r.Root, "worktree", "list", "--porcelain", "-z")
-	if err != nil {
-		return "", err
-	}
-	for _, record := range strings.Split(list, "\x00\x00") {
-		dir := ""
-		for _, field := range strings.Split(record, "\x00") {
-			if v, ok := strings.CutPrefix(field, "worktree "); ok {
-				dir = v
-			}
-			if field == "branch refs/heads/"+branch && dir != "" {
-				return filepath.Clean(filepath.FromSlash(dir)), nil
-			}
-		}
-	}
-	return "", nil
+	all, err := r.CheckedOut(ctx)
+	return all[branch], err
 }
 
 // trackedChanges는 추적 중인 파일의 커밋 안 된 변경과 진행 중인 병합을 알려 준다.
