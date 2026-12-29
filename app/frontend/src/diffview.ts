@@ -1,12 +1,13 @@
 import type { engine } from '../wailsjs/go/models'
+import { worded } from './i18n'
 import { element } from './ui'
 
 export function diffView(data: engine.TaskDiff) {
   const root = element('div', undefined, 'diff')
   const files = data.files ?? []
-  if (!files.length && !data.diff) return element('p', '변경된 파일이 없습니다.', 'hint')
+  if (!files.length && !data.diff) return worded('p', m => m.diff.empty, 'hint')
   const nav = element('div', undefined, 'files')
-  nav.append(element('strong', '변경 파일 ' + files.length))
+  nav.append(worded('strong', m => m.diff.files(files.length)))
   const code = element('pre')
   const headers: HTMLElement[] = []
   let hunk = false
@@ -37,7 +38,7 @@ export function diffView(data: engine.TaskDiff) {
     })
     nav.append(link)
   })
-  if (data.truncated) nav.append(element('em', '일부 변경만 표시됩니다.'))
+  if (data.truncated) nav.append(worded('em', m => m.diff.truncated))
   root.append(nav, code)
   return root
 }

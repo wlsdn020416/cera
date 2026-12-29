@@ -2,11 +2,10 @@ import { CheckSetup, FixSetup } from '../wailsjs/go/main/App'
 import type { envsetup } from '../wailsjs/go/models'
 import { BrowserOpenURL } from '../wailsjs/runtime/runtime'
 import { errorText } from './bridge'
+import { lookup, say, worded, type Words } from './i18n'
 import { saveSetupSeen, savedSetupSeen } from './remember'
 import { onIdle, popup, popupOpen } from './popup'
 import { byId, element } from './ui'
-
-const labels = new Map([['ok', '✓ 준비됨'], ['missing', '설치 필요'], ['login', '로그인 필요'], ['init', '초기화 필요']])
 
 // 환경 점검: 앱을 켤 때 필요한 프로그램을 확인하고, 빠진 것이 있으면 창을 띄워 고른 것만 설정한다.
 // 필수 항목이 빠졌으면 켤 때마다, 선택 항목은 한 번만 묻는다. 실행할 명령은 화면에 그대로 보여 준다.
@@ -39,11 +38,11 @@ export function setupDialog() {
     again.disabled = later.disabled = busy
     apply.disabled = busy || !chosen().length
     apply.hidden = !pending().some(i => i.command)
-    later.textContent = pending().length ? '나중에' : '닫기'
+    say(later, pending().length ? m => m.setup.later : m => m.close)
     list.querySelectorAll('input').forEach(box => { box.disabled = busy })
   }
 
-  function render(text = '') {
+  function render(text?: Words) {
     list.replaceChildren(...items.map(item => {
       const row = element('li')
       row.dataset.state = item.state
@@ -59,13 +58,14 @@ export function setupDialog() {
         }
         head.append(box)
       }
-      head.append(element('strong', item.name), element('small', item.required ? '필수' : '선택'), element('span', labels.get(item.state) ?? item.state))
+      head.append(element('strong', item.name), worded('small', item.required ? m => m.setup.required : m => m.setup.optional),
+        worded('span', m => lookup(m.setup.states, item.state) ?? item.state))
       row.append(head)
       if (item.state !== 'ok') row.append(element('p', item.why))
       if (item.detail) row.append(element('p', item.detail))
       if (item.command) row.append(element('code', item.command))
       else if (item.state === 'missing') {
-        const link = element('button', '설치 안내 열기')
+        const link = worded('button', m => m.setup.guide)
         link.type = 'button'
         link.onclick = () => { waiting = true; BrowserOpenURL(item.link) }
         row.append(link)
@@ -73,29 +73,30 @@ export function setupDialog() {
       return row
     }))
     const left = pending()
-    status.textContent = text || (!left.length ? '모두 준비되었습니다.'
-      : left.some(i => i.required) ? '필수 항목이 준비되어야 작업을 맡길 수 있습니다.' : '필수 항목은 모두 준비되었습니다.')
     const required = left.filter(i => i.required)
-    state.textContent = unread ? '확인하지 못했습니다' : !left.length ? '모두 준비됨'
-      : (required.length ? '필수 준비 필요 · ' : '선택 항목 준비 안 됨 · ') + (required.length ? required : left).map(i => i.name).join(', ')
+    const names = (required.length ? required : left).map(i => i.name).join(', ')
+    const failed = unread
+    say(status, text ?? (m => !left.length ? m.setup.allReady : required.length ? m.setup.needRequired : m.setup.requiredReady))
+    say(state, m => failed ? m.setup.unknown : !left.length ? m.setup.ready
+      : required.length ? m.setup.requiredLeft(names) : m.setup.optionalLeft(names))
     state.dataset.attention = String(!!required.length || unread)
     alert.hidden = !required.length && !unread
-    alert.textContent = required.length ? '필수 프로그램 준비 필요 · ' + required.map(i => i.name).join(', ') : '환경 점검 실패 · 다시 확인'
+    say(alert, m => required.length ? m.setup.alert(names) : m.setup.alertUnknown)
     controls()
   }
 
-  async function check(text = '확인하는 중…') {
+  async function check() {
     if (busy) return
     busy = true
-    status.textContent = text
+    say(status, m => m.setup.checking)
     controls()
     try {
       items = await CheckSetup()
-      error.textContent = ''
+      say(error, '')
       unread = false
     } catch (e) {
       unread = true
-      error.textContent = '확인하지 못했습니다 · ' + errorText(e)
+      say(error, m => m.setup.failed(errorText(e)))
     } finally {
       busy = false
       if (!pending().length) waiting = false
@@ -111,14 +112,14 @@ export function setupDialog() {
     if (busy) return
     busy = true
     waiting = false
-    error.textContent = ''
+    say(error, '')
     const failed: string[] = []
     for (const id of chosen().map(i => i.id)) {
       // 설치 → 로그인·초기화처럼 다음 단계가 생기면 이어서 한다. 상태가 그대로면 사용자를 기다린다.
       for (let step = 0; step < 3; step++) {
         const item = items.find(i => i.id === id)
         if (!item || item.state === 'ok' || !item.command) break
-        render(`${item.name} 설정 중… ${item.state === 'missing' ? '설치에는 몇 분 걸릴 수 있습니다.' : ''}`)
+        render(m => item.state === 'missing' ? m.setup.installing(item.name) : m.setup.fixing(item.name))
         try {
           items = await FixSetup(id)
         } catch (e) {
@@ -132,8 +133,8 @@ export function setupDialog() {
       }
     }
     busy = false
-    error.textContent = failed.join('\n')
-    render(waiting && pending().length ? '열린 창에서 마무리하고 돌아오면 다시 확인합니다.' : '')
+    say(error, failed.join('\n'))
+    render(waiting && pending().length ? m => m.setup.waiting : undefined)
   }
 
   // 로그인이나 설치를 마치고 돌아오면 스스로 다시 확인한다.

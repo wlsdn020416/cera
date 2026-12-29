@@ -1,6 +1,7 @@
 import type { daemon } from '../wailsjs/go/models'
 import { sameProject, type HcTerminal } from './bridge'
 import type { BlockedWorker } from './blocked'
+import { words } from './i18n'
 
 /** 설정의 터미널 목록에서 고르는 작업자나 터미널 */
 export interface Recipient {
@@ -71,7 +72,8 @@ export function workerList(changed: () => void) {
       const session = w.labels?.['cera.session'] === '1'
       list.push({
         address: w.address, project: owner, task, agent: session ? undefined : w.agent, kind: w.kind || '', msg: w.msg || '',
-        label: session ? '⌨ ' + (w.labels?.['cera.title'] || w.name || w.address) : [task && '작업 #' + task, w.agent, w.address].filter(Boolean).join(' · '),
+        // 읽을 때마다 지금 언어로 만든다.
+        get label() { return session ? '⌨ ' + (w.labels?.['cera.title'] || w.name || w.address) : [task && words().workers.task(task), w.agent, w.address].filter(Boolean).join(' · ') },
       })
     }
     return list

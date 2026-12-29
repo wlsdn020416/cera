@@ -1,13 +1,12 @@
 import { Cost } from '../wailsjs/go/main/App'
 import type { daemon, store } from '../wailsjs/go/models'
+import { say, worded, type Messages, type Words } from './i18n'
 
 // 설정의 작업·판단 토큰. 고른 실행의 데몬 측정(cost.get) 값을 그대로 보여 준다.
-const fmt = new Intl.NumberFormat('ko-KR')
-
-function compact(n: number) {
+function compact(m: Messages, n: number) {
   if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + 'M'
   if (n >= 10_000) return Math.round(n / 1000) + 'k'
-  return fmt.format(n)
+  return m.number(n)
 }
 
 let project = ''
@@ -21,41 +20,36 @@ function gauges() {
   return { root, honey, wax }
 }
 
-function paint(el: HTMLElement | undefined, label: string, tokens: number, share: number, detail: string) {
+function paint(el: HTMLElement | undefined, label: Words, tokens: number, share: number, detail: Words | string) {
   if (!el) return
-  const b = document.createElement('b')
-  b.textContent = label
-  const value = document.createElement('span')
-  value.textContent = `${compact(tokens)} tok · ${share.toFixed(1)}%`
-  const more = document.createElement('small')
-  more.textContent = detail
-  el.replaceChildren(b, value, more)
+  el.replaceChildren(worded('b', label), worded('span', m => `${compact(m, tokens)} tok · ${share.toFixed(1)}%`), worded('small', detail))
   el.style.setProperty('--fill', `${Math.max(0, Math.min(100, share))}%`)
 }
 
-function show(v?: daemon.CostView, error?: string) {
+function show(v?: daemon.CostView, failed = false) {
   const { root, honey, wax } = gauges()
   if (!root) return
   const note = document.getElementById('cost-run')!
   const c = v?.run && v.run.run_id ? v.run : undefined
   if (!c) {
     root.setAttribute('aria-disabled', 'true')
-    note.textContent = error || '측정된 실행이 없습니다'
-    paint(honey, '작업', 0, 0, '')
-    paint(wax, '판단', 0, 0, '')
+    say(note, m => failed ? m.cost.unread : m.cost.empty)
+    paint(honey, m => m.cost.tasks, 0, 0, '')
+    paint(wax, m => m.cost.judgment, 0, 0, '')
     return
   }
   root.removeAttribute('aria-disabled')
   const h = c.honey.total, w = c.wax.total, all = h + w
   const pct = (n: number) => (all ? (n * 100) / all : 0)
-  note.textContent = `실행 #${c.run_id}` + (v?.limits
-    ? ` · Codex 한도: ${Math.round(v.limits.primary_window_min / 60)}시간 ${v.limits.primary_percent}%, 주간 ${v.limits.weekly_percent}%`
-    : '')
-  const detail = (t: store.Tokens, kind: string) =>
-    `${kind}\n전체 ${fmt.format(t.total)} 토큰\n입력(캐시 제외) ${fmt.format(t.input)}, 출력 ${fmt.format(t.output)}\n` +
-    `캐시 읽기 ${fmt.format(t.cache_read)}, 캐시 쓰기 ${fmt.format(t.cache_write)}`
-  paint(honey, '작업', h, pct(h), detail(c.honey, `세션 ${c.honey.calls}개`))
-  paint(wax, '판단', w, pct(w), detail(c.wax, `호출 ${c.wax.calls}번`))
+  const limits = v?.limits
+  const id = c.run_id!
+  say(note, m => m.cost.run(id) + (limits
+    ? m.cost.limits(Math.round(limits.primary_window_min / 60), limits.primary_percent, limits.weekly_percent)
+    : ''))
+  const detail = (t: store.Tokens, kind: Words): Words => m =>
+    [kind(m), m.cost.total(t.total), m.cost.inOut(t.input, t.output), m.cost.cache(t.cache_read, t.cache_write)].join('\n')
+  paint(honey, m => m.cost.tasks, h, pct(h), detail(c.honey, m => m.cost.sessions(c.honey.calls)))
+  paint(wax, m => m.cost.judgment, w, pct(w), detail(c.wax, m => m.cost.calls(c.wax.calls)))
 }
 
 async function refreshCost() {
@@ -65,7 +59,7 @@ async function refreshCost() {
     const v = await Cost(project, run)
     if (request === generation) show(v)
   } catch (e) {
-    if (request === generation) show(undefined, '측정값을 읽지 못함')
+    if (request === generation) show(undefined, true)
   }
 }
 

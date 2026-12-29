@@ -1,5 +1,6 @@
 import { CheckFolder, GitInit, OpenProject, PickFolder, RemoveProject } from '../wailsjs/go/main/App'
 import { errorText } from './bridge'
+import { say, WordsError, type Words } from './i18n'
 import { popup } from './popup'
 import { byId } from './ui'
 
@@ -51,13 +52,12 @@ export function folderOpener() {
         await register()
         return
       }
-      text.textContent = info.git
-        ? `${path} 은(는) git 저장소지만 커밋이 하나도 없습니다. 빈 첫 커밋을 만들까요? (파일은 커밋하지 않습니다)`
-        : `${path} 은(는) git 저장소가 아닙니다. git 저장소를 만들고 빈 첫 커밋을 만들까요? (파일은 커밋하지 않습니다)`
+      say(text, m => info.git ? m.folder.noCommit(info.path) : m.folder.noGit(info.path))
       error.textContent = ''
-      if (!pop.open(from)) throw new Error('다른 처리가 끝난 뒤 다시 여세요.')
+      if (!pop.open(from)) throw new WordsError(m => m.folder.busy)
     } catch (e) {
-      window.dispatchEvent(new CustomEvent('cera:notice', { detail: '폴더 열기 실패 · ' + errorText(e) }))
+      const detail: Words = m => m.folder.failed(errorText(e))
+      window.dispatchEvent(new CustomEvent('cera:notice', { detail }))
     }
   }
   byId<HTMLButtonElement>('open-folder').onclick = () => void open(byId('project-menu'))
@@ -80,9 +80,9 @@ export function projectRemover() {
   new MutationObserver(sync).observe(select, { childList: true })
   select.addEventListener('change', sync)
   button.onclick = () => {
-    path = select.value
+    const chosen = path = select.value
     if (!path) return
-    text.textContent = `${path} 을(를) Cera 프로젝트 목록에서 뺄까요?`
+    say(text, m => m.folder.remove(chosen))
     error.textContent = ''
     pop.open(byId('project-menu'))
   }

@@ -1,5 +1,6 @@
 import type { daemon, store } from '../wailsjs/go/models'
 import { errorText } from './bridge'
+import { say, worded } from './i18n'
 import { canArchive, isFinished, runStatus, runTitle } from './state'
 import { arrange, byId, element, statusText } from './ui'
 
@@ -24,7 +25,7 @@ export function runList(choose: (run: daemon.RunView) => void, review: (task: st
   const rows = new Map<number, Row>()
   const tasks = element('div', undefined, 'side-tasks')
   tasks.setAttribute('role', 'group')
-  tasks.setAttribute('aria-label', '고른 실행의 작업')
+  say(tasks, m => m.side.tasks, 'aria-label')
   let drawn = ''
 
   const tidy = byId<HTMLButtonElement>('runs-tidy')
@@ -39,12 +40,12 @@ export function runList(choose: (run: daemon.RunView) => void, review: (task: st
   async function move(ids: number[], away: boolean) {
     if (busy || !ids.length) return
     busy = true
-    error.textContent = ''
+    say(error, '')
     tidy.disabled = true
     try {
       await archive(ids, away)
     } catch (e) {
-      error.textContent = errorText(e)
+      say(error, () => errorText(e))
     } finally {
       busy = tidy.disabled = false
     }
@@ -54,15 +55,16 @@ export function runList(choose: (run: daemon.RunView) => void, review: (task: st
 
   function showArchived() {
     toggle.hidden = !archived.length
-    toggle.textContent = '치운 실행 ' + archived.length
+    const count = archived.length
+    say(toggle, m => m.side.archived(count))
     toggle.setAttribute('aria-expanded', String(open))
     old.hidden = !open || !archived.length
     old.replaceChildren(...archived.map(r => {
       const row = element('div')
-      const title = element('span', runTitle(r))
-      title.title = '#' + r.id + ' ' + runTitle(r)
-      const back = element('button', '되돌리기')
-      back.setAttribute('aria-label', runTitle(r) + ' 되돌리기')
+      const title = worded('span', () => runTitle(r))
+      say(title, () => '#' + r.id + ' ' + runTitle(r), 'title')
+      const back = worded('button', m => m.side.restore)
+      say(back, m => m.side.restoreOf(runTitle(r)), 'aria-label')
       back.onclick = () => void move([r.id], false)
       row.append(title, back)
       return row
@@ -80,12 +82,12 @@ export function runList(choose: (run: daemon.RunView) => void, review: (task: st
       const row = element('button')
       row.title = t.title
       row.dataset.state = t.state
-      row.append(element('span', t.title), element('span', statusText(t.state, t.depends_on), 'badge'))
+      row.append(element('span', t.title), worded('span', () => statusText(t.state, t.depends_on), 'badge'))
       row.onclick = () => review(t)
       return row
     }))
     if (run && canArchive(run)) {
-      const away = element('button', '목록에서 치우기', 'side-archive')
+      const away = worded('button', m => m.side.archive, 'side-archive')
       away.onclick = () => void move([run.id], true)
       tasks.append(away)
     }
@@ -109,16 +111,16 @@ export function runList(choose: (run: daemon.RunView) => void, review: (task: st
         if (!row) rows.set(r.id, row = sideRow())
         const waiting = needs.get(r.id) ?? 0
         row.node.dataset.run = String(r.id)
-        row.node.title = runTitle(r)
+        say(row.node, () => runTitle(r), 'title')
         row.node.onclick = () => choose(r)
         row.node.setAttribute('aria-current', String(r.id === selected))
-        row.title.textContent = runTitle(r)
-        row.status.textContent = '#' + r.id + ' · ' + runStatus(r)
-        row.need.textContent = waiting ? '확인 필요 ' + waiting : ''
+        say(row.title, () => runTitle(r))
+        say(row.status, () => '#' + r.id + ' · ' + runStatus(r))
+        say(row.need, waiting ? m => m.needsYou(waiting) : '')
         nodes.push(row.node)
         if (r.id === selected && tasks.childElementCount) nodes.push(tasks)
       }
-      arrange(list, nodes.length ? nodes : [element('small', '없음')])
+      arrange(list, nodes.length ? nodes : [worded('small', m => m.none)])
     },
   }
 }
