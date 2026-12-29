@@ -82,7 +82,7 @@ test('바로 계획: 팝업 없이 카드가 놓이고, 같은 자리에서 계�
   assert.deepEqual(log(), [made, 'user', 'assistant'])
   assert.deepEqual([...card(made).querySelectorAll('button')].map(b => b.textContent), ['자세히', '실행'])
   assert.deepEqual(opened(), [])
-  assert.equal(count('StartPlannedRun'), 0)
+  assert.equal(count('StartRunOnBranch'), 0)
 })
 
 test('대화로 만든 목표: 계획 중에 보낸 말은 새 대화로 가고, 계획과 토큰은 넘긴 대화에 묶인다', async () => {

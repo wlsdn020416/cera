@@ -167,11 +167,11 @@ test('자세히에서 고른 조건부 자동 병합은 카드의 실행에도 �
   await until(() => !opened().length)
   assert.match(card('run1').textContent, /조건부 자동 병합/)
   const started = active(task(1, { state: 'working' }), task(2))
-  app.StartPlannedRun = async () => started
+  app.StartRunOnBranch = async () => started
   app.Runs = async () => [started]
   press(card('run1'), '실행')
   await until(() => !$('work').hidden, '작업 패널')
-  assert.deepEqual(calls.findLast(c => c[0] === 'StartPlannedRun').slice(1), ['/p/one', 1, true])
+  assert.deepEqual(calls.findLast(c => c[0] === 'StartRunOnBranch').slice(1, 4), ['/p/one', 1, true])
   assert.deepEqual(labels(card('run1')), [])
   assert.equal($('rail').hidden, true)
   assert.equal($('sky').children.length, 1)
@@ -564,7 +564,7 @@ test('로고는 팝업과 겹친 패널을 닫고 메인 대화로 가며, 처�
   $('direct-plan').click()
   await until(() => card('run31'))
   let fail
-  app.StartPlannedRun = () => new Promise((_, reject) => { fail = () => reject(new Error('시작 실패')) })
+  app.StartRunOnBranch = () => new Promise((_, reject) => { fail = () => reject(new Error('시작 실패')) })
   press(card('run31'), '자세히')
   $('submit-plan').click()
   await until(() => fail)
