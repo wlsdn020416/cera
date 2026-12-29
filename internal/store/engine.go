@@ -65,7 +65,11 @@ type TaskRow struct {
 	StartTurn        uint64   `json:"start_turn"`
 	Note             string   `json:"note,omitempty"`
 	Updated          int64    `json:"updated_ms"`
+	ReportedBlock    bool     `json:"reported_block,omitempty"` // 작업자가 막힘을 보고함(터미널에서 답을 기다리는 막힘은 false). 읽을 때 정한다
 }
+
+// ReportNote는 작업자가 직접 보고한 사유 앞에 붙는다. 승인 대기 같은 터미널 상태의 막힘과 구분하는 데도 쓴다.
+const ReportNote = "작업자 보고: "
 
 // Sizes는 작업 크기 순서다(작은 것부터).
 var Sizes = []string{"small", "medium", "large"}
@@ -255,6 +259,7 @@ func scanTask(sc interface{ Scan(...any) error }) (TaskRow, error) {
 	if err != nil {
 		return t, err
 	}
+	t.ReportedBlock = t.State == "blocked" && strings.HasPrefix(t.Note, ReportNote)
 	_ = json.Unmarshal([]byte(scope), &t.Scope)
 	_ = json.Unmarshal([]byte(deps), &t.DependsOn)
 	if t.Scope == nil {
