@@ -466,14 +466,14 @@ func TestCacheKeyIncludesCommandAndEnvironment(t *testing.T) {
 	calls := 0
 	h.e.runChecks = func(context.Context, string, string, time.Duration) (string, bool, error) {
 		calls++
-		return fmt.Sprint(calls), false, nil
+		return fmt.Sprint(calls), true, nil
 	}
 	for i, cmd := range []string{"test", "test", "test2", "test", "test2"} {
 		if i == 4 {
 			t.Setenv("CERA_TEST_CACHE", "different")
 		}
 		row.Check = cmd
-		if ok, err := h.e.checkCommit(h.ctx, row, "old", h.e.checkOutputPath(row)); ok || err != nil {
+		if ok, err := h.e.checkCommit(h.ctx, row, "old", h.e.checkOutputPath(row)); !ok || err != nil {
 			t.Fatal(ok, err)
 		}
 		if i == 3 && readFileLimit(h.e.checkOutputPath(row), 100) != "$ test\n1" {
@@ -482,5 +482,35 @@ func TestCacheKeyIncludesCommandAndEnvironment(t *testing.T) {
 	}
 	if calls != 3 {
 		t.Fatal(calls)
+	}
+}
+
+// 저장된 실패는 재사용하지 않고 다시 검사하며, 통과한 뒤에는 그 결과를 재사용한다.
+func TestOnlyPassedCheckIsReused(t *testing.T) {
+	h := newHarness(t, []store.NewTask{{Check: "test"}})
+	h.start()
+	h.git.commits[taskBranch(1)] = []string{"old"}
+	h.report(1, "done")
+	row, err := h.st.UpdateTask(h.ctx, 1, store.Change{To: StTesting})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	h.e.runChecks = func(context.Context, string, string, time.Duration) (string, bool, error) {
+		calls++
+		return fmt.Sprint(calls), calls >= 3, nil
+	}
+	path := h.e.checkOutputPath(row)
+	for i, want := range []struct {
+		ok    bool
+		calls int
+	}{{false, 1}, {false, 2}, {true, 3}, {true, 3}} {
+		ok, err := h.e.checkCommit(h.ctx, row, "old", path)
+		if err != nil || ok != want.ok || calls != want.calls {
+			t.Fatalf("%d: ok=%v calls=%d err=%v", i, ok, calls, err)
+		}
+		if got := readFileLimit(path, 100); got != fmt.Sprintf("$ test\n%d", want.calls) {
+			t.Fatalf("%d: %q", i, got)
+		}
 	}
 }

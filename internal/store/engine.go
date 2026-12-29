@@ -301,6 +301,13 @@ func (s *Store) CountTasks(ctx context.Context, states ...string) (int, error) {
 	return n, err
 }
 
+// CountNoted는 해당 상태이면서 note가 prefix로 시작하는 작업 수를 센다.
+func (s *Store) CountNoted(ctx context.Context, state, prefix string) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE state = ? AND substr(note, 1, length(?)) = ?`, state, prefix, prefix).Scan(&n)
+	return n, err
+}
+
 // TaskByTerminal은 hc 터미널 주소로 작업을 찾는다(가장 최근 것).
 func (s *Store) TaskByTerminal(ctx context.Context, terminal string) (TaskRow, error) {
 	return scanTask(s.db.QueryRowContext(ctx, `SELECT `+taskCols+` FROM tasks WHERE terminal = ? ORDER BY id DESC LIMIT 1`, terminal))
