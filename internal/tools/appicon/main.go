@@ -1,6 +1,6 @@
-// appicon은 앱 상단의 픽셀 꿀벌(app/frontend/src/sprites.ts)로 앱 아이콘을 그린다.
+// appicon은 앱 상단의 픽셀 꿀벌(app/frontend/src/sprites.ts)로 앱 아이콘과 README 배너를 그린다.
 //
-//	go run ./internal/tools/appicon   # app/build/appicon.png, app/build/windows/icon.ico
+//	go run ./internal/tools/appicon   # app/build/appicon.png, app/build/windows/icon.ico, docs/banner.gif
 //
 // macOS의 icns는 wails build가 appicon.png로 만든다.
 package main
@@ -120,6 +120,7 @@ func main() {
 			draw(256, 4, 10, true), draw(128, 2, 5, true), draw(64, 0, 4, false),
 			draw(48, 0, 3, false), draw(32, 0, 2, false), draw(16, 0, 1, false),
 		}),
+		filepath.Join("docs", "banner.gif"): banner(),
 	}
 	for path, data := range files {
 		if err := os.WriteFile(path, data, 0o644); err != nil {
