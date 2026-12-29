@@ -37,6 +37,7 @@ type Daemon struct {
 	log     *log.Logger
 	started time.Time
 	stop    context.CancelFunc
+	gate    Gate // 진행 중인 긴 요청
 
 	mu         sync.Mutex
 	hcc        *hc.Client
@@ -132,6 +133,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		watcher.Go(func() { watchPath(ctx) })
 	}
 	srv := api.NewServer()
+	srv.Begin = d.gate.Begin
 	d.routes(srv)
 	err = srv.Serve(ctx, l)
 	d.stop()

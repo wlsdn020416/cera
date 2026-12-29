@@ -32,7 +32,9 @@ type Job struct {
 	ParentPID int    `json:"parent_pid"`
 	HelperPID int    `json:"helper_pid"`
 	Phase     string `json:"phase"`
-	CreatedMs int64  `json:"created_ms"`
+	// RestoreLater면 되돌리지 못해 다음 로그인 때 다시 한다. 그때까지 백업을 지우지 않는다.
+	RestoreLater bool  `json:"restore_later,omitempty"`
+	CreatedMs    int64 `json:"created_ms"`
 }
 
 // Result는 지난 설치의 결과다.
@@ -55,6 +57,11 @@ type platform interface {
 	apply(ctx context.Context, j Job) error
 	// restore는 바뀐 것이 있을 때만 이전 버전으로 되돌린다. 여러 번 불러도 된다.
 	restore(ctx context.Context, j Job) error
+	// restoreLater는 다음 로그인 때 다시 되돌리도록 예약한다. 할 수 없으면 오류다.
+	restoreLater(j Job) error
+	cancelRestore()
+	// installed는 j.Version이 온전히 설치돼 있는지 확인한다.
+	installed(ctx context.Context, j Job) error
 	// launch는 앱을 켠다. exited는 그 앱이 꺼지면 닫히고, release는 앱을 두고 기다리기만 그만둔다.
 	launch(j Job) (exited <-chan struct{}, release func(), err error)
 }
@@ -136,6 +143,11 @@ func RunHelper(ctx context.Context, args []string, stop func(context.Context) er
 		if j.Phase != phaseApplying {
 			return nil
 		}
+		// 그 사이에 켠 앱이 끝난 설치로 보고 백업을 지우지 않게, 진행 중임을 먼저 남긴다.
+		j.CreatedMs = time.Now().UnixMilli()
+		if err := h.save(&j, phaseApplying); err != nil {
+			return err
+		}
 		return h.fail(ctx, j, errors.New("설치가 중간에 끊겼습니다"))
 	}
 	return h.run(ctx, j)
@@ -209,11 +221,23 @@ func (h helper) fail(ctx context.Context, j Job, cause error) error {
 	if j.Phase == phaseLaunching {
 		_ = h.stop(ctx) // 새 버전이 띄운 데몬이 있으면 되돌리기 전에 멈춘다
 	}
-	if err := h.p.restore(ctx, j); err != nil {
+	err := h.p.restore(ctx, j)
+	for i := 0; err != nil && i < 4; i++ { // 백신 검사처럼 잠깐 잠긴 파일은 곧 풀린다
+		time.Sleep(10 * h.poll)
+		err = h.p.restore(ctx, j)
+	}
+	j.RestoreLater = false
+	if err != nil {
 		h.log.Printf("restore: %v", err)
 		cause = fmt.Errorf("%w. 이전 버전으로 되돌리지 못했습니다: %w", cause, err)
+		if later := h.p.restoreLater(j); later != nil {
+			h.log.Printf("restore later: %v", later)
+		} else {
+			j.RestoreLater = true
+			cause = fmt.Errorf("%w. 다음 로그인 때 다시 되돌립니다", cause)
+		}
 	}
-	err := h.finish(j, cause)
+	err = h.finish(j, cause)
 	_, release, launchErr := h.p.launch(j)
 	if launchErr != nil {
 		return errors.Join(err, launchErr)
@@ -222,10 +246,13 @@ func (h helper) fail(ctx context.Context, j Job, cause error) error {
 	return err
 }
 
-// finish는 다음에 켠 앱이 읽을 실패 이유를 남긴다.
+// finish는 다음에 켠 앱이 읽을 실패 이유를 남긴다. 나중에 되돌릴 것이 있으면 job.json도 남긴다.
 func (h helper) finish(j Job, cause error) error {
 	h.log.Printf("failed: %v", cause)
 	err := writeJSON(resultFile(h.root), Result{From: j.From, Version: j.Version, Error: cause.Error(), AtMs: time.Now().UnixMilli()})
+	if j.RestoreLater {
+		return errors.Join(cause, err, h.save(&j, phaseApplying))
+	}
 	return errors.Join(cause, err, os.Remove(jobFile(h.root)))
 }
 

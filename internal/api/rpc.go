@@ -58,6 +58,9 @@ type Handler func(ctx context.Context, conn *Conn, params json.RawMessage) (any,
 
 // Server는 연결마다 줄 단위 JSON-RPC를 처리한다.
 type Server struct {
+	// Begin은 요청을 처리하기 전에 불린다. 오류면 거절하고, end는 처리가 끝나면 불린다. Serve 전에 정한다.
+	Begin func(method string) (end func(), err error)
+
 	mu       sync.RWMutex
 	handlers map[string]Handler
 	conns    map[*Conn]struct{}
@@ -169,6 +172,17 @@ type deferredReply struct {
 	after  func()
 }
 
+func (s *Server) handle(ctx context.Context, c *Conn, h Handler, m message) (any, error) {
+	if s.Begin != nil {
+		end, err := s.Begin(m.Method)
+		if err != nil {
+			return nil, err
+		}
+		defer end()
+	}
+	return h(ctx, c, m.Params)
+}
+
 func (s *Server) respond(ctx context.Context, c *Conn, m message) {
 	s.mu.RLock()
 	h := s.handlers[m.Method]
@@ -177,7 +191,7 @@ func (s *Server) respond(ctx context.Context, c *Conn, m message) {
 	reply := message{JSONRPC: "2.0", ID: m.ID}
 	if h == nil {
 		reply.Error = &Error{Code: -32601, Message: "method not found: " + m.Method}
-	} else if res, err := h(ctx, c, m.Params); err != nil {
+	} else if res, err := s.handle(ctx, c, h, m); err != nil {
 		if !errors.As(err, &reply.Error) {
 			reply.Error = &Error{Code: -32000, Message: err.Error()}
 		}

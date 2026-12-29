@@ -56,14 +56,14 @@ func (nsis) helper(j Job, exe string) (string, error) {
 	return to, copyFile(exe, to)
 }
 
-func (nsis) apply(ctx context.Context, j Job) error {
+func (p nsis) apply(ctx context.Context, j Job) error {
 	if err := VerifyFile(j.Installer, j.File); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	// 설치 도중 컴퓨터가 꺼지면 다음 로그인 때 이전 버전으로 되돌린다.
-	restoreAtLogon(filepath.Join(j.Work, "cera-update.exe"))
+	_ = p.restoreLater(j)
 	cmd := exec.CommandContext(ctx, j.Installer)
 	// /D는 맨 끝에 따옴표 없이 와야 한다(NSIS 규칙).
 	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + j.Installer + `" /S /D=` + j.App}
@@ -74,6 +74,14 @@ func (nsis) apply(ctx context.Context, j Job) error {
 		}
 		return fmt.Errorf("설치파일 실행 실패: %w", err)
 	}
+	if err := p.installed(ctx, j); err != nil {
+		return err
+	}
+	p.cancelRestore()
+	return nil
+}
+
+func (nsis) installed(ctx context.Context, j Job) error {
 	if _, err := os.Stat(filepath.Join(j.App, appExe)); err != nil {
 		return err
 	}
@@ -86,15 +94,14 @@ func (nsis) apply(ctx context.Context, j Job) error {
 	if got := strings.TrimSpace(string(out)); got != "cera "+j.Version {
 		return fmt.Errorf("설치된 버전(%s)이 %s와 다릅니다", got, j.Version)
 	}
-	cancelRestoreAtLogon()
 	return nil
 }
 
-func (nsis) restore(_ context.Context, j Job) error {
+func (p nsis) restore(_ context.Context, j Job) error {
 	if err := restoreFiles(backupDir(j), j.App, installedFiles); err != nil {
-		return err // 로그인할 때 다시 시도하도록 등록을 남긴다
+		return err
 	}
-	cancelRestoreAtLogon()
+	p.cancelRestore()
 	return nil
 }
 
@@ -109,18 +116,22 @@ func (nsis) launch(j Job) (<-chan struct{}, func(), error) {
 	return exited, func() {}, nil
 }
 
-func restoreAtLogon(helper string) {
+// restoreLater는 RunOnce에 등록한다. Windows는 등록을 지운 뒤 도우미를 켜므로 또 실패하면 다시 불러야 한다.
+func (nsis) restoreLater(j Job) error {
+	helper := filepath.Join(j.Work, "cera-update.exe")
 	line := `"` + helper + `" ` + HelperArg
 	if len(line) > 260 { // RunOnce가 받는 길이
-		return
+		return errors.New("도우미 경로가 너무 깁니다")
 	}
-	if k, _, err := registry.CreateKey(registry.CURRENT_USER, runOnceKey, registry.SET_VALUE); err == nil {
-		_ = k.SetStringValue(runOnceName, line)
-		k.Close()
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, runOnceKey, registry.SET_VALUE)
+	if err != nil {
+		return err
 	}
+	defer k.Close()
+	return k.SetStringValue(runOnceName, line)
 }
 
-func cancelRestoreAtLogon() {
+func (nsis) cancelRestore() {
 	if k, err := registry.OpenKey(registry.CURRENT_USER, runOnceKey, registry.SET_VALUE); err == nil {
 		_ = k.DeleteValue(runOnceName)
 		k.Close()

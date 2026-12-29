@@ -15,33 +15,48 @@ import (
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
-func TestWorkGate(t *testing.T) {
-	var g workGate
-	end, err := g.begin("plan.create")
+func TestCheckWork(t *testing.T) {
+	var g daemon.Gate
+	end, err := g.Begin("plan.create")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := g.check(true); err == nil || !strings.Contains(err.Error(), "계획") {
-		t.Fatalf("계획 중인데 설치를 막지 않았다: %v", err)
+	for _, lock := range []bool{false, true} {
+		if err := checkWork(&g, lock); err == nil || !strings.Contains(err.Error(), "계획") {
+			t.Fatalf("계획 중인데 설치를 막지 않았다: %v", err)
+		}
 	}
 	end()
-	if err := g.check(true); err != nil {
+	if err := checkWork(&g, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := g.begin("run.start"); err == nil {
+	if _, err := g.Begin("run.start"); err == nil {
 		t.Fatal("설치하려고 끄는 중에 실행을 시작했다")
 	}
-	if _, err := g.begin("state.get"); err != nil {
-		t.Fatal("읽기까지 막았다")
+}
+
+// CLI로 보낸 계획·합치기는 실행 목록에 없어도 데몬이 알려 준다.
+func TestDaemonRequestBlocksInstall(t *testing.T) {
+	socket, stopped := fakeDaemon(t, nil, nil, func(s *api.Server) {
+		s.Handle("daemon.status", func(context.Context, *api.Conn, json.RawMessage) (any, error) {
+			return daemon.Status{Busy: "결과를 합치는 중입니다"}, nil
+		})
+		s.Handle("daemon.hold", func(context.Context, *api.Conn, json.RawMessage) (any, error) {
+			return nil, api.Errorf("busy", "결과를 합치는 중입니다")
+		})
+	})
+	for _, err := range []error{daemonBusy(context.Background(), socket), stopDaemon(context.Background(), socket)} {
+		if err == nil || !strings.Contains(err.Error(), "합치는 중") {
+			t.Error(err)
+		}
 	}
-	g.unlock()
-	if _, err := g.begin("run.start"); err != nil {
-		t.Fatal(err)
+	if *stopped {
+		t.Error("합치는 중에 데몬을 껐다")
 	}
 }
 
 // fakeDaemon은 정해진 실행 목록을 돌려주는 데몬이다. 실제 데몬은 건드리지 않는다.
-func fakeDaemon(t *testing.T, workers []daemon.Worker, runs []daemon.RunView) (socket string, stopped *bool) {
+func fakeDaemon(t *testing.T, workers []daemon.Worker, runs []daemon.RunView, more ...func(*api.Server)) (socket string, stopped *bool) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		socket = `\\.\pipe\cera-update-test-` + filepath.Base(t.TempDir())
@@ -77,6 +92,9 @@ func fakeDaemon(t *testing.T, workers []daemon.Worker, runs []daemon.RunView) (s
 		*stopped = true
 		return map[string]bool{"stopping": true}, nil
 	})
+	for _, add := range more {
+		add(s)
+	}
 	done := make(chan struct{})
 	go func() { defer close(done); _ = s.Serve(ctx, l) }()
 	t.Cleanup(func() { cancel(); <-done })

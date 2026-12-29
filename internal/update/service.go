@@ -232,8 +232,13 @@ func (s *Service) ready(ctx context.Context) (string, error) {
 		return "", err
 	}
 	var j Job
-	if readJSON(jobFile(s.cfg.Root), &j) == nil && j.helperAlive() {
-		return "", errors.New("다른 Cera 창에서 설치하고 있습니다")
+	if readJSON(jobFile(s.cfg.Root), &j) == nil {
+		if j.helperAlive() {
+			return "", errors.New("다른 Cera 창에서 설치하고 있습니다")
+		}
+		if j.RestoreLater { // 지금 설치하면 섞인 파일이 새 백업이 된다
+			return "", errors.New("지난 설치를 아직 되돌리지 못했습니다. 다시 로그인하거나 설치파일로 설치하세요")
+		}
 	}
 	return app, s.cfg.Busy(ctx, false)
 }
@@ -350,7 +355,10 @@ func (s *Service) lastResult() *Result {
 // recover는 도우미가 끝내지 못한 설치를 정리하고 지난 결과를 읽는다.
 func (s *Service) recover() {
 	var j Job
-	if readJSON(jobFile(s.cfg.Root), &j) == nil && j.Version != s.cfg.Version && !j.helperAlive() {
+	if readJSON(jobFile(s.cfg.Root), &j) == nil && j.Version != s.cfg.Version && !j.helperAlive() && !(j.RestoreLater && j.From == s.cfg.Version) {
+		if j.RestoreLater {
+			s.p.cancelRestore() // 다른 버전을 직접 설치했으므로 되돌리지 않는다
+		}
 		_ = writeJSON(resultFile(s.cfg.Root), Result{From: j.From, Version: j.Version, Error: "설치가 중간에 끊겨 이전 버전을 유지했습니다", AtMs: time.Now().UnixMilli()})
 		os.Remove(jobFile(s.cfg.Root))
 		go s.clean(j)
@@ -365,6 +373,13 @@ func (s *Service) Confirm() {
 	var j Job
 	if readJSON(jobFile(s.cfg.Root), &j) != nil || j.Version != s.cfg.Version || (j.Phase != phaseLaunching && j.helperAlive()) {
 		return
+	}
+	if j.RestoreLater {
+		// 되돌리지 못해 파일이 섞였을 수 있다. 모두 새 버전일 때만 설치된 것으로 본다.
+		if s.p.installed(context.Background(), j) != nil {
+			return
+		}
+		s.p.cancelRestore()
 	}
 	r := &Result{From: j.From, Version: j.Version, OK: true, AtMs: time.Now().UnixMilli()}
 	_ = writeJSON(resultFile(s.cfg.Root), r)

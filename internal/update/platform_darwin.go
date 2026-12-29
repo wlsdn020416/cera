@@ -157,6 +157,19 @@ func (macApp) restore(ctx context.Context, j Job) error {
 	return unix.RenamexNp(j.Staged, j.App, unix.RENAME_SWAP)
 }
 
+// macOS는 두 앱을 한 번에 맞바꿔 파일이 섞이지 않으므로 나중에 되돌릴 일이 없다.
+func (macApp) restoreLater(Job) error {
+	return errors.New("로그인할 때 되돌리기는 지원하지 않습니다")
+}
+func (macApp) cancelRestore() {}
+
+func (macApp) installed(ctx context.Context, j Job) error {
+	if v := plist(ctx, j.App, "CFBundleShortVersionString"); v != j.Version {
+		return fmt.Errorf("설치된 버전(%s)이 %s와 다릅니다", v, j.Version)
+	}
+	return nil
+}
+
 func (macApp) launch(j Job) (<-chan struct{}, func(), error) {
 	// -W: 앱이 꺼질 때까지 open이 기다린다. open을 끝내도 앱은 그대로다.
 	cmd := exec.Command("/usr/bin/open", "-n", "-W", j.App)

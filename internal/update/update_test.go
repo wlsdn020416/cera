@@ -136,6 +136,8 @@ type fakePlatform struct {
 	onLaunch                                   func()
 	launched                                   []string // 켤 때의 앱 내용
 	partial                                    bool     // 실패하기 전에 앱을 망가뜨린다
+	restoreErr, laterErr                       error
+	later                                      bool // 다음 로그인 때 되돌리도록 예약했다
 }
 
 func (p *fakePlatform) target(string) (string, error) { return "app", p.targetErr }
@@ -154,7 +156,21 @@ func (p *fakePlatform) apply(_ context.Context, j Job) error {
 	return os.WriteFile(filepath.Join(j.App, "a"), []byte("new"), 0o600)
 }
 func (p *fakePlatform) restore(_ context.Context, j Job) error {
+	if p.restoreErr != nil {
+		return p.restoreErr
+	}
 	return restoreFiles(filepath.Join(j.Work, "backup"), j.App, []string{"a"})
+}
+func (p *fakePlatform) restoreLater(Job) error {
+	p.later = p.laterErr == nil
+	return p.laterErr
+}
+func (p *fakePlatform) cancelRestore() { p.later = false }
+func (p *fakePlatform) installed(_ context.Context, j Job) error {
+	if b, _ := os.ReadFile(filepath.Join(j.App, "a")); string(b) != "new" {
+		return errors.New("섞였다")
+	}
+	return nil
 }
 func (p *fakePlatform) launch(j Job) (<-chan struct{}, func(), error) {
 	b, _ := os.ReadFile(filepath.Join(j.App, "a"))
@@ -507,6 +523,77 @@ func TestHelperRestoresPreviousVersion(t *testing.T) {
 			}
 		})
 	}
+}
+
+// 되돌리지 못하면 기록과 백업을 남겨 다음 로그인 때 되돌린다.
+func TestHelperRestoresLater(t *testing.T) {
+	broken := func(t *testing.T) *helperRun {
+		r := newHelperRun(t)
+		r.p.applyErr, r.p.partial, r.p.restoreErr = errors.New("nsis"), true, errors.New("잠긴 파일")
+		if err := r.h.run(context.Background(), r.j); err == nil || !strings.Contains(err.Error(), "다음 로그인") {
+			t.Fatal(err)
+		}
+		if err := readJSON(jobFile(r.h.root), &r.j); err != nil || !r.p.later || !r.j.RestoreLater || r.j.Phase != phaseApplying {
+			t.Fatalf("다시 되돌릴 기록이 없다: %v %+v", err, r.j)
+		}
+		r.j.HelperPID = 0 // 도우미가 끝났다
+		if err := writeJSON(jobFile(r.h.root), r.j); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	open := func(r *helperRun, version string) *Service {
+		s := New(Config{Version: version, Root: r.h.root, Busy: func(context.Context, bool) error { return nil }})
+		s.p = r.p
+		s.recover()
+		s.Confirm()
+		return s
+	}
+	pending := func(r *helperRun) bool {
+		_, job := os.Stat(jobFile(r.h.root))
+		_, backup := os.Stat(filepath.Join(r.j.Work, "backup", "a"))
+		return job == nil && backup == nil && r.p.later
+	}
+	t.Run("다음 로그인", func(t *testing.T) {
+		r := broken(t)
+		for _, v := range []string{"0.9.0", "1.0.0"} { // 섞인 채로 켜도 백업을 지키고 새로 설치하지 않는다
+			s := open(r, v)
+			if !pending(r) {
+				t.Fatalf("%s를 켜자 되돌릴 수 없게 됐다", v)
+			}
+			if _, err := s.ready(context.Background()); err == nil {
+				t.Fatal("되돌리기 전에 새 설치를 시작했다")
+			}
+		}
+		r.p.restoreErr = nil
+		_ = r.h.fail(context.Background(), r.j, errors.New("끊김"))
+		if _, err := os.Stat(jobFile(r.h.root)); err == nil || r.content(t) != "old" {
+			t.Fatalf("되돌리지 못했다: %q", r.content(t))
+		}
+	})
+	t.Run("새 버전을 직접 설치", func(t *testing.T) {
+		r := broken(t)
+		if err := os.WriteFile(filepath.Join(r.app, "a"), []byte("new"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if s := open(r, "1.0.0"); pending(r) || r.p.later || !s.Status().Last.OK {
+			t.Fatal("직접 설치한 뒤에도 되돌리려 한다")
+		}
+	})
+	t.Run("다른 버전을 직접 설치", func(t *testing.T) {
+		r := broken(t)
+		if open(r, "1.1.0"); pending(r) || r.p.later {
+			t.Fatal("직접 설치한 뒤에도 되돌리려 한다")
+		}
+	})
+	t.Run("예약할 수 없음", func(t *testing.T) {
+		r := newHelperRun(t)
+		r.p.applyErr, r.p.restoreErr, r.p.laterErr = errors.New("a"), errors.New("b"), errors.New("c")
+		_ = r.h.run(context.Background(), r.j)
+		if _, err := os.Stat(jobFile(r.h.root)); err == nil {
+			t.Fatal("할 수 없는 예약을 남겨 다음 설치를 막는다")
+		}
+	})
 }
 
 func TestHelperKeepsAppThatDoesNotQuit(t *testing.T) {

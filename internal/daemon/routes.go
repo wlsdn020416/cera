@@ -25,6 +25,7 @@ type Status struct {
 	HC        HCStatus `json:"hc"`
 	Projects  []string `json:"projects"`
 	Terminals int      `json:"terminals"`
+	Busy      string   `json:"busy,omitempty"` // 기록에 아직 보이지 않는 진행 중인 요청(계획, 합치기 등)
 }
 
 // Worker는 state.get이 돌려주는 작업자(hc 터미널) 요약이다.
@@ -70,12 +71,24 @@ func (d *Daemon) routes(s *api.Server) {
 	s.Handle("daemon.status", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
-		st := Status{Version: d.cfg.Version, PID: os.Getpid(), StartedMs: d.started.UnixMilli(), Socket: d.cfg.Socket, HC: d.hcStatusLocked(), Terminals: len(d.terms)}
+		st := Status{Version: d.cfg.Version, PID: os.Getpid(), StartedMs: d.started.UnixMilli(), Socket: d.cfg.Socket, HC: d.hcStatusLocked(), Terminals: len(d.terms), Busy: d.gate.Busy()}
 		for p := range d.projects {
 			st.Projects = append(st.Projects, p)
 		}
 		sort.Strings(st.Projects)
 		return st, nil
+	})
+
+	// daemon.hold {}: 업데이트를 설치하려고 데몬을 끄기 전에 새 요청을 막는다. 부른 연결이 끊기면 풀린다.
+	s.Handle("daemon.hold", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {
+		if why := d.gate.Lock(); why != "" {
+			return nil, api.Errorf("busy", "%s", why)
+		}
+		go func() {
+			<-c.Done()
+			d.gate.Unlock()
+		}()
+		return map[string]bool{"held": true}, nil
 	})
 
 	s.Handle("daemon.stop", func(ctx context.Context, c *api.Conn, p json.RawMessage) (any, error) {

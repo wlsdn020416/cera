@@ -35,7 +35,7 @@ type App struct {
 	notes notifier
 	setup *envsetup.Checker
 
-	work    workGate
+	work    daemon.Gate
 	updater *update.Service
 }
 
@@ -217,7 +217,7 @@ func fileExists(p string) bool {
 // ---- 실행·작업(엔진) ----
 
 func (a *App) call(timeout time.Duration, method string, params any, out any) error {
-	end, err := a.work.begin(method)
+	end, err := a.work.Begin(method)
 	if err != nil {
 		return err
 	}

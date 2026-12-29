@@ -20,4 +20,7 @@ func (unsupported) prepare(context.Context, *Job, string) error { return errUnsu
 func (unsupported) helper(Job, string) (string, error)          { return "", errUnsupported }
 func (unsupported) apply(context.Context, Job) error            { return errUnsupported }
 func (unsupported) restore(context.Context, Job) error          { return nil }
+func (unsupported) restoreLater(Job) error                      { return errUnsupported }
+func (unsupported) cancelRestore()                              {}
+func (unsupported) installed(context.Context, Job) error        { return errUnsupported }
 func (unsupported) launch(Job) (<-chan struct{}, func(), error) { return nil, nil, errUnsupported }

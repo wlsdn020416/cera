@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -24,16 +23,16 @@ func (a *App) newUpdater() *update.Service {
 		Version: version,
 		Root:    filepath.Join(daemon.DefaultHome(), "update"),
 		Busy: func(ctx context.Context, last bool) error {
-			if err := a.work.check(last); err != nil {
+			if err := checkWork(&a.work, last); err != nil {
 				return err
 			}
 			err := daemonBusy(ctx, api.DefaultPath())
 			if err != nil && last {
-				a.work.unlock()
+				a.work.Unlock()
 			}
 			return err
 		},
-		Unlock:   a.work.unlock,
+		Unlock:   a.work.Unlock,
 		Quit:     func() { runtime.Quit(a.ctx) },
 		OnChange: func(st update.Status) { runtime.EventsEmit(a.ctx, "cera:update", st) },
 	})
@@ -65,63 +64,18 @@ func (a *App) OpenUpdatePage() {
 
 // ---- 작업 중 설치 막기 ----
 
-// 끝날 때까지 데몬 기록에 보이지 않는 요청들이다. 이 창에서 보낸 것을 직접 센다.
-var longCalls = map[string]string{
-	"goal.chat":   "답변을 기다리는 중입니다",
-	"goal.design": "단계를 나누는 중입니다",
-	"plan.create": "계획을 세우는 중입니다",
-	"stage.plan":  "계획을 세우는 중입니다",
-	"run.start":   "실행을 시작하는 중입니다",
-	"run.land":    "결과를 합치는 중입니다",
-	"run.sync":    "최신 내용을 받아오는 중입니다",
-	"task.decide": "승인·반려를 처리하는 중입니다",
-	"task.retry":  "작업을 다시 시작하는 중입니다",
-}
-
-// workGate는 이 창의 진행 중인 요청을 세고, 설치하려고 앱을 끄기 직전에는 새 요청을 막는다.
-type workGate struct {
-	mu     sync.Mutex
-	active map[string]int
-	locked bool
-}
-
-func (g *workGate) begin(method string) (end func(), err error) {
-	if _, ok := longCalls[method]; !ok {
-		return func() {}, nil
+// checkWork는 이 창에 진행 중인 요청이 있으면 이유를 돌려준다. 없고 lock이면 새 요청을 막는다.
+func checkWork(g *daemon.Gate, lock bool) error {
+	why := ""
+	if lock {
+		why = g.Lock()
+	} else {
+		why = g.Busy()
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.locked {
-		return nil, errors.New("업데이트를 설치하고 있습니다")
+	if why != "" {
+		return blocked(why)
 	}
-	if g.active == nil {
-		g.active = map[string]int{}
-	}
-	g.active[method]++
-	return func() {
-		g.mu.Lock()
-		g.active[method]--
-		g.mu.Unlock()
-	}, nil
-}
-
-// check는 진행 중인 요청이 있으면 이유를 돌려준다. 없고 lock이면 잠근다.
-func (g *workGate) check(lock bool) error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	for method, n := range g.active {
-		if n > 0 {
-			return blocked(longCalls[method])
-		}
-	}
-	g.locked = lock
 	return nil
-}
-
-func (g *workGate) unlock() {
-	g.mu.Lock()
-	g.locked = false
-	g.mu.Unlock()
 }
 
 func blocked(why string) error { return fmt.Errorf("%s. 끝난 뒤 설치하세요", why) }
@@ -144,6 +98,13 @@ func daemonBusy(ctx context.Context, socket string) error {
 func clientBusy(ctx context.Context, cli *api.Client) error {
 	fail := func(err error) error {
 		return fmt.Errorf("진행 중인 작업을 확인하지 못했습니다: %w", err)
+	}
+	var status daemon.Status
+	if err := cli.Call(ctx, "daemon.status", nil, &status); err != nil {
+		return fail(err)
+	}
+	if status.Busy != "" { // CLI나 다른 창이 보낸 계획·합치기
+		return blocked(status.Busy)
 	}
 	var st daemon.State
 	if err := cli.Call(ctx, "state.get", map[string]any{}, &st); err != nil {
@@ -210,8 +171,14 @@ func updateHelper(args []string) bool {
 	return true
 }
 
+// noMethod는 daemon.hold가 없는 이전 데몬인지다.
+func noMethod(err error) bool {
+	var e *api.Error
+	return errors.As(err, &e) && e.Code == -32601
+}
+
 // stopDaemon은 진행 중인 일이 없을 때만 데몬을 멈추고, 프로세스가 끝날 때까지 기다린다.
-// 확인과 종료를 한 연결에서 바로 이어서 한다. 터미널의 에이전트는 hc에서 계속 돈다.
+// 새 요청 막기, 확인, 종료를 한 연결에서 이어서 한다. 터미널의 에이전트는 hc에서 계속 돈다.
 func stopDaemon(ctx context.Context, socket string) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -226,6 +193,12 @@ func stopDaemon(ctx context.Context, socket string) error {
 	var st daemon.Status
 	if err := cli.Call(ctx, "daemon.status", nil, &st); err != nil {
 		return fmt.Errorf("데몬 상태를 확인하지 못했습니다: %w", err)
+	}
+	// 새 요청을 먼저 막고 확인해야 그 사이에 시작한 일을 놓치지 않는다. 여기서 실패하면 연결을 끊을 때 풀린다.
+	if err := cli.Call(ctx, "daemon.hold", nil, nil); api.IsKind(err, "busy") {
+		return blocked(err.Error())
+	} else if err != nil && !noMethod(err) {
+		return fmt.Errorf("데몬 요청을 막지 못했습니다: %w", err)
 	}
 	if err := clientBusy(ctx, cli); err != nil {
 		return err
