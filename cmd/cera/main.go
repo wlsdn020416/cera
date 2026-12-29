@@ -69,7 +69,7 @@ func main() {
 	case "retry":
 		err = cmdRetry(args)
 	default:
-		err = fmt.Errorf("아직 없는 명령입니다: %s (cera help)", cmd)
+		err = fmt.Errorf("알 수 없는 명령: %s (cera help)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cera:", err)
@@ -80,29 +80,26 @@ func main() {
 func usage() {
 	fmt.Println(`사용법: cera <명령>
 
-명령:
-  daemon                  데몬을 앞에서 띄운다(보통은 다른 명령이 자동으로 띄운다)
-  daemon status|stop      데몬 상태, 멈추기
-  init [<폴더>]           프로젝트 등록(.cera/ 만들기, .gitignore에 추가)
-  status [--all] [--json] 작업과 작업자 상태(--all: Cera가 띄우지 않은 hc 터미널도)
-  plan "<목표>" [--yes]    계획 세우기(판단 호출) → 확인 후 실행
+  daemon                  데몬 실행(기본은 자동 시작)
+  daemon status|stop      데몬 상태 확인·중지
+  init [<폴더>]           프로젝트 등록(.cera/ 생성, .gitignore에 추가)
+  status [--all] [--json] 작업·터미널 상태(--all: 모든 hc 터미널)
+  plan "<목표>" [--yes]   계획 확인 후 실행(--yes: 확인 생략)
   run [<실행>]            실행 시작·재개
-  stop [<실행>]           새 작업 배정 멈춤(작업자는 그대로)
-  remove [<폴더>]          프로젝트를 목록에서 빼기(폴더와 .cera 기록은 남김)
-  land [<실행>] [--yes] [--keep]  결과를 시작 브랜치(main)에 합치기(--keep: worktree·브랜치 남김)
-  sync <실행> [--agent claude|codex|none] [--abort]  main 최신 내용을 실행으로 받아오기(충돌은 해결 작업자가 품)
+  stop [<실행>]           새 작업 배정 중지(진행 중인 작업은 계속)
+  remove [<폴더>]         프로젝트 등록 해제(폴더와 .cera 기록 유지)
+  land [<실행>] [--yes] [--keep]  시작 브랜치에 병합(--keep: worktree·브랜치 유지)
+  sync <실행> [--agent claude|codex|none] [--abort]  시작 브랜치의 변경 사항 가져오기
   runs [--json]           실행과 작업 목록
-  cost [실행] [--json]    꿀(작업자)·밀랍(판단 호출) 토큰
+  cost [실행] [--json]    작업·판단 토큰 사용량
   task <작업> [diff]      작업 상세, 변경 내용
-  send <작업> "<글>"      작업자에게 프롬프트 보내기
+  send <작업> "<글>"      프롬프트 전송
   approve <작업>          승인(실행 브랜치에 병합)
-  reject <작업> --comment "<의견>"  반려(작업자에게 의견 전달)
-  retry <작업>            실패한 작업을 다음 시도로 다시 배정
+  reject <작업> --comment "<의견>"  반려 및 의견 전달
+  retry <작업>            실패한 작업 재배정
   report <작업> --status done|blocked|failed --summary "<한 줄>" [--file 보고.md]
-                          작업자가 부르는 보고 명령
-  version                 버전
-
-구현 예정: cost, app`)
+                          작업 결과 보고
+  version                 버전`)
 }
 
 // ---- daemon ----

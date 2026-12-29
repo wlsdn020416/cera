@@ -16,7 +16,7 @@ import (
 	"github.com/wlsdn020416/cera/internal/store"
 )
 
-// 큰 목표: 정찰벌이 단계로 나누고, 사람이 확인하고, 단계마다 따로 계획해 실행한다.
+// 큰 목표: 단계를 나눠 사용자 확인 후 단계별로 계획하고 실행한다.
 // 단계를 저절로 이어서 시작하지 않는다. 진행률은 DB에서 세므로 토큰이 들지 않는다.
 
 const docsLimit = 200 << 10 // 단계 설계에 함께 넘기는 문서 전체 크기
@@ -111,7 +111,7 @@ func readDocs(root string, paths []string) ([]judge.Doc, error) {
 	return out, nil
 }
 
-// stageBrief는 단계 하나를 계획할 때 정찰벌에게 주는 글이다. 지난 대화 전체 대신 끝난 단계의 요약만 넘긴다.
+// stageBrief는 단계별 계획에 쓰는 입력이다. 지난 대화 전체 대신 끝난 단계의 요약만 넘긴다.
 func stageBrief(g store.Goal, stages []store.Stage, cur store.Stage) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "큰 목표 중 이번 단계만 계획한다. 다른 단계의 일은 하지 않는다.\n\n# 이번 단계: %s\n%s\n", cur.Title, cur.Goal)

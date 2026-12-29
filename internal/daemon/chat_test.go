@@ -40,6 +40,13 @@ printf '{"structured_output":{"message":"할인 방식은요?","goal":"%s"},"usa
 		return c.Call(ctx, "goal.chat", map[string]any{"project": root, "chat": "c1", "messages": m}, &v)
 	}
 	u, a := msg{"role": "user", "text": "쿠폰"}, msg{"role": "assistant", "text": "질문"}
+	long := []msg{u}
+	for len(long) <= chatMessages {
+		long = append(long, a, u)
+	}
+	if err := say(long...); err == nil || !strings.Contains(err.Error(), "현재 목표로 계획을 세우거나 새 대화를 시작하세요") {
+		t.Fatalf("대화 한도 안내: %v", err)
+	}
 	if err := say(u); err != nil || v.Goal != "" || v.Message == "" || v.Tokens != 120 {
 		t.Fatalf("%+v %v", v, err)
 	}

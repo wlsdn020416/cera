@@ -58,7 +58,7 @@ func cmdSync(args []string) error {
 	default:
 		fmt.Printf("충돌 %d개: %s\n실행 worktree: %s\n", len(r.Conflicts), strings.Join(r.Conflicts, ", "), r.Worktree)
 		if r.Resolver != nil {
-			fmt.Printf("해결 작업자: %s (hc attach %s). 커밋이 끝나면 cera land %d\n", r.Resolver.Address, r.Resolver.Address, id)
+			fmt.Printf("충돌 해결 터미널: hc attach %s\n커밋 후 cera land %d\n", r.Resolver.Address, id)
 		} else {
 			fmt.Printf("그 폴더에서 충돌을 풀고 커밋하거나 cera sync %d --abort\n", id)
 		}
